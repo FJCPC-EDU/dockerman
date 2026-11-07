@@ -1,0 +1,80 @@
+export interface 容器 {
+  Id: string
+  Names: string[]
+  Image: string
+  ImageID: string
+  Command: string
+  Created: number
+  State: string
+  Status: string
+  Ports: { IP: string; PrivatePort: number; PublicPort: number; Type: string }[]
+  Labels: Record<string, string> | null
+}
+
+export interface 镜像 {
+  Id: string
+  RepoTags: string[]
+  Created: number
+  Size: number
+  Labels: Record<string, string> | null
+  Containers: number
+}
+
+export interface 卷 {
+  Name: string
+  Driver: string
+  Mountpoint: string
+  Labels: Record<string, string> | null
+  Scope: string
+}
+
+export interface 网络 {
+  Name: string
+  Id: string
+  Driver: string
+  Scope: string
+}
+
+export interface 编排项目 {
+  name: string
+  compose: string
+  status: string
+  createdAt: string
+  updatedAt: string
+}
+
+export interface 总览 {
+  engineVersion: string
+  os: string
+  arch: string
+  containers: number
+  running: number
+  paused: number
+  stopped: number
+  images: number
+  driver: string
+  operatingSystem: string
+  cpus: number
+  memory: number
+}
+
+export interface 设置 {
+  engine: string
+  apiVersion: string
+}
+
+export interface 健康 {
+  ok: boolean
+  engine: string
+  apiVersion?: string
+  error?: string
+}
+
+export interface 拉取进度 {
+  status?: string
+  id?: string
+  progress?: string
+  error?: string
+}
+
+export type 页面 = '总览' | '容器' | '镜像' | '编排' | '卷' | '网络' | '设置'

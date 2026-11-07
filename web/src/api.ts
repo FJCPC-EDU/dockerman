@@ -1,0 +1,76 @@
+import type { 容器, 镜像, 卷, 网络, 编排项目, 总览, 设置, 健康, 拉取进度 } from './types'
+
+async function 请求<T>(路径: string, 选项?: RequestInit): Promise<T> {
+  const 响应 = await fetch(`/api${路径}`, {
+    ...选项,
+    headers: { 'Content-Type': 'application/json', ...选项?.headers },
+  })
+  const 文本 = await 响应.text()
+  let 数据: unknown = null
+  if (文本) {
+    try { 数据 = JSON.parse(文本) } catch { 数据 = 文本 }
+  }
+  if (!响应.ok) {
+    const 消息 = (数据 as { error?: string } | null)?.error || `请求失败(${响应.status})`
+    throw new Error(消息)
+  }
+  return 数据 as T
+}
+
+export const api = {
+  健康: () => 请求<健康>('/health'),
+  总览: () => 请求<总览>('/overview'),
+  读取设置: () => 请求<设置>('/settings'),
+  保存设置: (engine: string) => 请求<设置>('/settings', { method: 'PUT', body: JSON.stringify({ engine }) }),
+
+  容器列表: () => 请求<容器[]>('/containers'),
+  容器详情: (id: string) => 请求<Record<string, unknown>>(`/containers/${编码(id)}`),
+  容器操作: (id: string, action: string) => 请求<{ message: string }>(`/containers/${编码(id)}/${action}`, { method: 'POST' }),
+  删除容器: (id: string, force = false) => 请求<{ message: string }>(`/containers/${编码(id)}?force=${force}`, { method: 'DELETE' }),
+  容器日志: (id: string) => 请求<{ logs: string }>(`/containers/${编码(id)}/logs`),
+
+  镜像列表: () => 请求<镜像[]>('/images'),
+  镜像详情: (id: string) => 请求<Record<string, unknown>>(`/images/${编码(id)}`),
+  删除镜像: (id: string, force = false) => 请求<{ message: string }>(`/images/${编码(id)}?force=${force}`, { method: 'DELETE' }),
+  打标签: (id: string, repo: string, tag: string) => 请求<{ message: string }>(`/images/${编码(id)}/tag`, { method: 'POST', body: JSON.stringify({ repo, tag }) }),
+
+  拉取镜像: async (image: string, 回调: (p: 拉取进度) => void): Promise<void> => {
+    const 响应 = await fetch('/api/images/pull', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ image }),
+    })
+    if (!响应.ok || !响应.body) throw new Error(`拉取请求失败(${响应.status})`)
+    const 读取器 = 响应.body.getReader()
+    const 解码 = new TextDecoder()
+    let 缓冲 = ''
+    for (;;) {
+      const { done, value } = await 读取器.read()
+      if (done) break
+      缓冲 += 解码.decode(value, { stream: true })
+      const 行 = 缓冲.split('\n')
+      缓冲 = 行.pop() || ''
+      for (const l of 行) {
+        if (!l.trim()) continue
+        const p = JSON.parse(l) as 拉取进度
+        if (p.error) throw new Error(p.error)
+        回调(p)
+      }
+    }
+    if (缓冲.trim()) 回调(JSON.parse(缓冲) as 拉取进度)
+  },
+
+  卷列表: () => 请求<卷[]>('/volumes'),
+  删除卷: (name: string) => 请求<{ message: string }>(`/volumes/${编码(name)}`, { method: 'DELETE' }),
+  网络列表: () => 请求<网络[]>('/networks'),
+  删除网络: (id: string) => 请求<{ message: string }>(`/networks/${编码(id)}`, { method: 'DELETE' }),
+
+  项目列表: () => 请求<编排项目[]>('/projects'),
+  项目详情: (name: string) => 请求<编排项目>(`/projects/${编码(name)}`),
+  创建项目: (name: string, compose: string) => 请求<编排项目>('/projects', { method: 'POST', body: JSON.stringify({ name, compose }) }),
+  更新项目: (name: string, compose: string) => 请求<编排项目>(`/projects/${编码(name)}`, { method: 'PUT', body: JSON.stringify({ compose }) }),
+  项目操作: (name: string, action: 'start' | 'stop') => 请求<{ message: string; output: string }>(`/projects/${编码(name)}/${action}`, { method: 'POST' }),
+  删除项目: (name: string) => 请求<{ message: string }>(`/projects/${编码(name)}`, { method: 'DELETE' }),
+}
+
+function 编码(s: string): string { return encodeURIComponent(s) }

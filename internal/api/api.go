@@ -1,0 +1,148 @@
+// Package api 提供 Dockerman 的 HTTP 接口。
+package api
+
+import (
+	"encoding/json"
+	"fmt"
+	"io"
+	"net/http"
+	"strings"
+	"sync"
+
+	"dockerman/internal/engine"
+	"dockerman/internal/store"
+)
+
+type Server struct {
+	mu     sync.RWMutex
+	Engine *engine.Client
+	Store  *store.Store
+	Web    http.FileSystem
+}
+
+// engine 在并发读时取当前引擎;切换地址时由写锁保护。
+func (s *Server) engine() *engine.Client {
+	s.mu.RLock(); defer s.mu.RUnlock()
+	return s.Engine
+}
+
+func (s *Server) Handler() http.Handler {
+	mux := http.NewServeMux()
+	mux.HandleFunc("GET /api/health", s.health)
+	mux.HandleFunc("GET /api/overview", s.overview)
+	mux.HandleFunc("GET /api/settings", s.getSettings)
+	mux.HandleFunc("PUT /api/settings", s.putSettings)
+
+	mux.HandleFunc("GET /api/containers", s.listContainers)
+	mux.HandleFunc("GET /api/containers/{id}", s.getContainer)
+	mux.HandleFunc("POST /api/containers/{id}/{action}", s.containerAction)
+	mux.HandleFunc("DELETE /api/containers/{id}", s.removeContainer)
+	mux.HandleFunc("GET /api/containers/{id}/logs", s.containerLogs)
+
+	mux.HandleFunc("GET /api/images", s.listImages)
+	mux.HandleFunc("GET /api/images/{id}", s.getImage)
+	mux.HandleFunc("POST /api/images/pull", s.pullImage)
+	mux.HandleFunc("POST /api/images/{id}/tag", s.tagImage)
+	mux.HandleFunc("DELETE /api/images/{id}", s.removeImage)
+
+	mux.HandleFunc("GET /api/volumes", s.listVolumes)
+	mux.HandleFunc("DELETE /api/volumes/{name}", s.removeVolume)
+	mux.HandleFunc("GET /api/networks", s.listNetworks)
+	mux.HandleFunc("DELETE /api/networks/{id}", s.removeNetwork)
+
+	mux.HandleFunc("GET /api/projects", s.listProjects)
+	mux.HandleFunc("POST /api/projects", s.createProject)
+	mux.HandleFunc("GET /api/projects/{name}", s.getProject)
+	mux.HandleFunc("PUT /api/projects/{name}", s.updateProject)
+	mux.HandleFunc("POST /api/projects/{name}/{action}", s.projectAction)
+	mux.HandleFunc("DELETE /api/projects/{name}", s.deleteProject)
+
+	mux.HandleFunc("GET /api/", func(w http.ResponseWriter, _ *http.Request) {
+		writeError(w, http.StatusNotFound, "接口不存在")
+	})
+
+	// 静态前端 + SPA 回退
+	if s.Web != nil {
+		fileServer := http.FileServer(s.Web)
+		mux.Handle("/", http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			if strings.HasPrefix(r.URL.Path, "/api/") {
+				writeError(w, http.StatusNotFound, "接口不存在")
+				return
+			}
+			p := strings.TrimPrefix(r.URL.Path, "/")
+			if p == "" { p = "index.html" }
+			if f, err := s.Web.Open(p); err == nil {
+				_ = f.Close()
+				fileServer.ServeHTTP(w, r)
+				return
+			}
+			// 未知前端路径回到入口页(支持刷新)
+			r2 := r.Clone(r.Context())
+			r2.URL.Path = "/"
+			fileServer.ServeHTTP(w, r2)
+		}))
+	} else {
+		mux.HandleFunc("/", func(w http.ResponseWriter, _ *http.Request) {
+			writeJSON(w, http.StatusOK, map[string]string{"message": "Dockerman 后端已运行;前端产物未加载"})
+		})
+	}
+	return recoverMiddleware(jsonMiddleware(mux))
+}
+
+func jsonMiddleware(next http.Handler) http.Handler {
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if strings.HasPrefix(r.URL.Path, "/api/") {
+			w.Header().Set("Content-Type", "application/json; charset=utf-8")
+		}
+		next.ServeHTTP(w, r)
+	})
+}
+
+func recoverMiddleware(next http.Handler) http.Handler {
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		defer func() {
+			if v := recover(); v != nil {
+				writeError(w, http.StatusInternalServerError, fmt.Sprintf("服务器内部错误: %v", v))
+			}
+		}()
+		next.ServeHTTP(w, r)
+	})
+}
+
+func writeJSON(w http.ResponseWriter, status int, v any) {
+	w.WriteHeader(status)
+	_ = json.NewEncoder(w).Encode(v)
+}
+
+func writeError(w http.ResponseWriter, status int, message string) {
+	writeJSON(w, status, map[string]string{"error": message})
+}
+
+// engineError 把引擎错误翻译成对用户友好的中文与合适状态码。
+func engineError(w http.ResponseWriter, err error) {
+	var ee *engine.Error
+	if ok := asEngineError(err, &ee); ok {
+		status := ee.Status
+		if status < 400 || status > 599 { status = http.StatusBadGateway }
+		writeError(w, status, "Docker 引擎返回错误: "+ee.Message)
+		return
+	}
+	writeError(w, http.StatusBadGateway, "无法连接 Docker 引擎: "+err.Error())
+}
+
+func asEngineError(err error, target **engine.Error) bool {
+	// errors.As 的轻量等价实现,避免引入包装误差。
+	for err != nil {
+		if e, ok := err.(*engine.Error); ok { *target = e; return true }
+		u, ok := err.(interface{ Unwrap() error })
+		if !ok { break }
+		err = u.Unwrap()
+	}
+	return false
+}
+
+func decodeJSON(r *http.Request, dst any) error {
+	dec := json.NewDecoder(io.LimitReader(r.Body, 1<<20))
+	if err := dec.Decode(dst); err != nil { return fmt.Errorf("请求体格式无效: %w", err) }
+	return nil
+}
