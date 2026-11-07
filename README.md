@@ -37,7 +37,8 @@ docker compose -f docker-compose.build.yml up -d --build
 `Dockerfile` 是多阶段构建:Go 编译后端、Node 编译前端,最终产物是一个带
 docker CLI 的 Alpine 运行镜像。构建上下文由 `.dockerignore` 排除本地工具链与缓存。
 
-> 私有仓库首次拉取 GHCR 镜像需要先登录:
+> 仓库保持私有,但 GHCR 镜像设为公开后,任何人都可以匿名拉取,无需登录。
+> 若镜像仍是私有状态,则需要先登录:
 > `docker login ghcr.io -u WJMA-GIT -p <有 read:packages 权限的 PAT>`
 
 ## 目录
