@@ -22,15 +22,15 @@ export function 编排页() {
     右侧: <button className="btn"><图标 名="文件" 尺寸={14} />Git 导入</button>,
     主按钮: { 标签: '新建项目', 图标: '加号' },
     列: [
-      { 键: '名', 标题: '名称', 排序: true, 渲染: r => <名称单元格 图标名="Compose" 名称={r.名} 副标题={r.短ID} /> },
-      { 键: '备注', 标题: '备注', 排序: true, 渲染: () => <span>-</span> },
-      { 键: '更新', 标题: '更新', 排序: true, 渲染: () => <span>-</span> },
-      { 键: '容器数', 标题: '容器数量', 排序: true, 渲染: r => <span>{r.容器数}</span> },
-      { 键: '资源', 标题: '资源', 渲染: () => <div className="res-cell">
+      { 键: '名', 标题: '名称', 排序: true, 宽: '220px', 渲染: r => <名称单元格 图标名="Compose" 名称={r.名} 副标题={r.短ID} /> },
+      { 键: '备注', 标题: '备注', 排序: true, 宽: '90px', 渲染: () => <span>-</span> },
+      { 键: '更新', 标题: '更新', 排序: true, 宽: '90px', 渲染: () => <span>-</span> },
+      { 键: '容器数', 标题: '容器数量', 排序: true, 宽: '100px', 渲染: r => <span>{r.容器数}</span> },
+      { 键: '资源', 标题: '资源', 宽: '150px', 渲染: () => <div className="res-cell">
         <span className="res-pill"><b>CPU</b>-</span><span className="res-pill"><b>MEM</b>-</span>
         <span className="res-pill"><b>NET</b>-</span><span className="res-pill"><b>I/O</b>-</span>
       </div> },
-      { 键: '路径', 标题: '项目路径', 排序: true, 渲染: r => <span className="mono">{r.路径}</span> },
+      { 键: '路径', 标题: '项目路径', 排序: true, 宽: '190px', 渲染: r => <span className="mono">{r.路径}</span> },
     ],
     行: 编排数据,
     详情: () => <详情面板
