@@ -7,7 +7,11 @@ import { 应用商店页 } from './pages/应用商店'
 import { 教程页 } from './pages/教程'
 import { 定时任务页 } from './pages/定时任务'
 import { 空间清理页 } from './pages/空间清理'
-import { 列表页视图 } from './pages/列表页'
+import { 容器页 } from './pages/容器'
+import { 镜像页 } from './pages/镜像'
+import { 编排页 } from './pages/编排'
+import { 数据卷页, 网络页 } from './pages/卷与网络'
+import { 端口页 } from './pages/端口'
 import { 设置页 } from './pages/设置'
 
 const 主题列表 = ['forest', 'violet', 'amber', 'periwinkle', 'magenta', 'mocha', 'orchid', 'tangerine']
@@ -18,7 +22,9 @@ export default function App() {
     return (导航.some(n => n.路径 === p) || p === '/settings') ? p : '/'
   })
   const [折叠, 设折叠] = useState(false)
+  const [移动展开, 设移动展开] = useState(false)
   const [主题序号, 设主题序号] = useState(0)
+
   const 主题 = 主题列表[主题序号]
   document.documentElement.setAttribute('data-theme', 主题)
 
@@ -36,17 +42,23 @@ export default function App() {
     case '/tutorials': 内容 = <教程页 />; break
     case '/scheduled-tasks': 内容 = <定时任务页 />; break
     case '/cleanup': 内容 = <空间清理页 />; break
+    case '/containers': 内容 = <容器页 />; break
+    case '/images': 内容 = <镜像页 />; break
+    case '/compose': 内容 = <编排页 />; break
+    case '/volumes': 内容 = <数据卷页 />; break
+    case '/networks': 内容 = <网络页 />; break
+    case '/ports': 内容 = <端口页 />; break
     case '/settings': 内容 = <设置页 />; break
-    default: 内容 = <列表页视图 路径={路径} />
+    default: 内容 = <仪表盘页 />
   }
 
   return <div className="layout">
-    <侧边栏 当前={路径} 切换={切换} 折叠={折叠} 切折叠={() => 设折叠(!折叠)} />
-    <div className={`layout-main ${折叠 ? 'sidebar-collapsed' : ''}`}>
-      <顶栏 当前={路径} 切换={切换} 切主题={() => 设主题序号((主题序号 + 1) % 主题列表.length)} />
-      <main className="layout-content" id="main-content">
-        <div className="content-wrapper"><div className="resource-workbench"><div className="resource-workbench__body">{内容}</div></div></div>
-      </main>
+    <侧边栏 当前={路径} 切换={切换} 折叠={折叠} 切折叠={() => 设折叠(!折叠)}
+      移动展开={移动展开} 关移动={() => 设移动展开(false)} />
+    <div className="layout-main">
+      <顶栏 当前={路径} 切换={切换} 切主题={() => 设主题序号((主题序号 + 1) % 主题列表.length)}
+        开移动={() => 设移动展开(true)} />
+      <main className="layout-content" id="main-content">{内容}</main>
     </div>
     <移动端底栏 当前={路径} 切换={切换} />
   </div>

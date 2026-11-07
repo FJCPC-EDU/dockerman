@@ -3,21 +3,22 @@ import { 导航 } from './data'
 import { 图标 } from './icons'
 import { api } from './api'
 
-export function 侧边栏({ 当前, 切换, 折叠, 切折叠 }: {
-  当前: string; 切换: (p: string) => void; 折叠: boolean; 切折叠: () => void
+export function 侧边栏({ 当前, 切换, 折叠, 切折叠, 移动展开, 关移动 }: {
+  当前: string; 切换: (p: string) => void; 折叠: boolean; 切折叠: () => void; 移动展开: boolean; 关移动: () => void
 }) {
   const 分组 = [...new Set(导航.map(n => n.分组))]
   const [在线, 设在线] = useState<boolean | null>(null)
   useEffect(() => { api.健康().then(h => 设在线(h.ok)).catch(() => 设在线(false)) }, [])
-  return <aside className={`sidebar ${折叠 ? 'collapsed' : ''}`} role="navigation" aria-label="主导航">
+
+  return <aside className={`sidebar ${折叠 ? 'collapsed' : ''} ${移动展开 ? 'open' : ''}`} role="navigation" aria-label="主导航">
     <div className="sidebar-header">
       <div className="logo" onClick={() => 切换('/')} tabIndex={0} role="button" aria-label="返回首页">
-        <div className="logo-icon">D</div>
+        <div className="logo-mark">D</div>
         {!折叠 && <span className="logo-text">Dockerman</span>}
       </div>
     </div>
-    <button className="collapse-btn" onClick={切折叠} title={折叠 ? '展开' : '收起'} aria-label={折叠 ? '展开侧边栏' : '收起侧边栏'}>
-      <图标 名={折叠 ? '右箭头' : '收起'} 尺寸={14} />
+    <button className="collapse-btn" onClick={切折叠} title={折叠 ? '展开侧边栏' : '收起侧边栏'} aria-label={折叠 ? '展开侧边栏' : '收起侧边栏'}>
+      <图标 名={折叠 ? '右箭头' : '左箭头'} 尺寸={12} />
     </button>
     <nav className="sidebar-nav" aria-label="侧边栏导航菜单">
       {分组.map(g => <div className="nav-section" key={g}>
@@ -26,49 +27,49 @@ export function 侧边栏({ 当前, 切换, 折叠, 切折叠 }: {
           {导航.filter(n => n.分组 === g).map(n => <li key={n.路径}
             className={`nav-item ${当前 === n.路径 ? 'nav-item-active' : ''}`}
             tabIndex={0} role="link" aria-label={n.标签} aria-current={当前 === n.路径 ? 'page' : undefined}
-            onClick={() => 切换(n.路径)} title={折叠 ? n.名称 : undefined}>
-            <div className="nav-icon"><图标 名={n.名称} 尺寸={20} /></div>
+            onClick={() => { 切换(n.路径); 关移动() }} title={折叠 ? n.名称 : undefined}>
+            <div className="nav-icon"><图标 名={n.名称} 尺寸={19} /></div>
             {!折叠 && <span className="nav-label">{n.名称}</span>}
           </li>)}
         </ul>
       </div>)}
     </nav>
     <div className="sidebar-footer">
-      <div className="footer-status">
-        <div className="footer-status-row">
-          <div className="status-item"><span className={`status-dot ${在线 ? 'is-success' : ''}`} /><span className="status-text">引擎状态</span></div>
-        </div>
-        {!折叠 && <span className="edition-label">本地版</span>}
+      <div className="footer-card">
+        <div className="footer-row"><span className={`status-dot ${在线 ? 'is-success' : 'is-warning'}`} /><span>{在线 === null ? '检测引擎…' : 在线 ? '商城 CDN' : '引擎未连接'}</span></div>
+        {!折叠 && <div className="edition-line">本地版</div>}
       </div>
     </div>
   </aside>
 }
 
-export function 顶栏({ 当前, 切换, 切主题 }: {
-  当前: string; 切换: (p: string) => void; 切主题: () => void
+export function 顶栏({ 当前, 切换, 切主题, 开移动 }: {
+  当前: string; 切换: (p: string) => void; 切主题: () => void; 开移动: () => void
 }) {
   const 项 = 导航.find(n => n.路径 === 当前)
+  const 标题 = 当前 === '/settings' ? '设置' : (项?.标签 || '概览')
   return <header className="header" role="banner">
     <div className="header-left">
-      <button className="menu-btn" aria-label="切换侧边栏"><图标 名="菜单" 尺寸={20} /></button>
+      <button className="menu-btn" aria-label="打开侧边栏" onClick={开移动}><图标 名="列表" 尺寸={18} /></button>
       <nav className="breadcrumb" aria-label="面包屑导航">
         <span className="breadcrumb-item" onClick={() => 切换('/')} tabIndex={0} role="link">首页</span>
-        <span className="breadcrumb-separator"><图标 名="右箭头" 尺寸={14} /></span>
-        <span className="breadcrumb-item current" aria-current="page">{项?.标签 || '概览'}</span>
+        <span className="breadcrumb-sep"><图标 名="右箭头" 尺寸={13} /></span>
+        <span className="breadcrumb-item current" aria-current="page">{标题}</span>
       </nav>
     </div>
-    <div className="header-center" tabIndex={0} role="button" aria-label="打开全局搜索">
-      <div className="search-trigger">
-        <图标 名="搜索" 尺寸={18} className="search-icon" />
+    <div className="header-center">
+      <div className="search-trigger" role="button" tabIndex={0} aria-label="打开全局搜索">
+        <图标 名="搜索" 尺寸={16} className="search-icon" />
         <span className="search-placeholder">全局搜索...</span>
-        <div className="search-shortcut-inline"><span className="key">⌘</span><span className="key">K</span></div>
+        <div className="kbd-group"><span className="kbd">⌘</span><span className="kbd">K</span></div>
       </div>
     </div>
     <div className="header-right">
-      <button className="header-btn" title="切换主题" aria-label="切换主题" onClick={切主题}><图标 名="主题" 尺寸={18} /></button>
-      <button className="header-btn" title="通知" aria-label="查看通知"><图标 名="通知" 尺寸={18} /></button>
-      <button className="header-btn" title="设置" aria-label="打开设置" onClick={() => 切换('/settings')}><图标 名="设置" 尺寸={18} /></button>
-      <button className="header-btn quick-action" title="快捷操作" aria-label="打开快捷操作菜单"><span className="quick-action-icon"><图标 名="加号" 尺寸={18} /></span></button>
+      <button className="pill-btn"><图标 名="信息圆" 尺寸={15} />加入交流群</button>
+      <button className="ghost-btn" title="切换主题" aria-label="切换主题" onClick={切主题}><图标 名="月亮" 尺寸={18} /></button>
+      <button className="ghost-btn" title="通知" aria-label="查看通知"><图标 名="铃铛" 尺寸={18} /><span className="badge-dot">1</span></button>
+      <button className="ghost-btn" title="设置" aria-label="打开设置" onClick={() => 切换('/settings')}><图标 名="设置" 尺寸={18} /></button>
+      <button className="plus-btn" title="快捷操作" aria-label="打开快捷操作菜单"><图标 名="加号" 尺寸={18} /></button>
     </div>
   </header>
 }
@@ -80,11 +81,11 @@ export function 移动端底栏({ 当前, 切换 }: { 当前: string; 切换: (p
   ]
   return <nav className="mobile-dock" role="navigation" aria-label="移动端底部导航">
     <div className="dock-items">
-      {项.map(i => <button key={i.路径} className={`dock-item ${当前 === i.路径 ? 'dock-item-active' : ''}`}
+      {项.map(i => <button key={i.路径} className={`dock-item ${当前 === i.路径 ? 'active' : ''}`}
         aria-label={i.名} aria-current={当前 === i.路径 ? 'page' : undefined} onClick={() => 切换(i.路径)}>
-        <div className="dock-icon"><图标 名={i.名} 尺寸={22} /></div><span className="dock-label">{i.名 === '应用商店' ? '商店' : i.名}</span>
+        <图标 名={i.名} 尺寸={20} /><span>{i.名 === '应用商店' ? '商店' : i.名}</span>
       </button>)}
-      <button className="dock-item" aria-label="更多"><div className="dock-icon"><图标 名="更多" 尺寸={22} /></div><span className="dock-label">更多</span></button>
+      <button className="dock-item" aria-label="更多"><图标 名="更多" 尺寸={20} /><span>更多</span></button>
     </div>
   </nav>
 }
