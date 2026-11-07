@@ -1,0 +1,15 @@
+# 本地工具链与缓存不进构建上下文
+.tools/
+.gopath/
+.gocache/
+.gotmp/
+.npm-cache/
+.e2e-data/
+data/
+.git/
+web/node_modules/
+web/dist/
+web/tsconfig.tsbuildinfo
+*.exe
+*.log
+*.err

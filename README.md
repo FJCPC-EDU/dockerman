@@ -5,23 +5,53 @@
 ## 功能
 
 - **总览**:引擎版本、容器/镜像数量、运行状态统计
-- **容器**:列表、详情、启动、停止、重启、暂停、恢复、删除、日志、实时事件
+- **容器**:列表、详情、启动、停止、重启、暂停、恢复、删除、日志
 - **镜像**:列表、详情、拉取(带进度)、删除、打标签
 - **编排**:项目列表、创建(粘贴 compose 文本)、启动、停止、删除
 - **卷**:列表、删除
 - **网络**:列表、删除
 - **设置**:引擎地址、状态
 
+## 快速部署
+
+两种方式二选一,都把面板开在 `http://localhost:8080`。
+
+### 方式一:用已发布的镜像(推荐)
+
+镜像由 `.github/workflows/ghcr.yml` 自动构建并发布到 GitHub Container Registry。
+
+```bash
+docker compose pull
+docker compose up -d
+```
+
+`docker-compose.yml` 使用 `ghcr.io/wjma-git/dockerman:latest`,并挂载宿主机的
+`/var/run/docker.sock`,让面板管理宿主机上的 Docker。
+
+### 方式二:本地从源码构建
+
+```bash
+docker compose -f docker-compose.build.yml up -d --build
+```
+
+`Dockerfile` 是多阶段构建:Go 编译后端、Node 编译前端,最终产物是一个带
+docker CLI 的 Alpine 运行镜像。构建上下文由 `.dockerignore` 排除本地工具链与缓存。
+
+> 私有仓库首次拉取 GHCR 镜像需要先登录:
+> `docker login ghcr.io -u WJMA-GIT -p <有 read:packages 权限的 PAT>`
+
 ## 目录
 
 ```
 cmd/dockerman/        程序入口
+cmd/testengine/       本地端到端测试用的兼容引擎服务
 internal/engine/      Docker Engine HTTP 客户端(可注入地址)
 internal/api/         HTTP 接口与路由
 internal/store/      本地 JSON 存储(编排项目等应用数据)
 internal/testengine/  内存版 Docker Engine 兼容服务(仅用于自动化测试)
 web/                  React + TypeScript 前端
-.tools/               便携 Go 工具链(本地构建用)
+.github/workflows/    GHCR 镜像构建工作流
+.tools/               便携 Go 工具链(本地构建用,不入库)
 ```
 
 ## 本地构建与运行
@@ -39,8 +69,24 @@ npm run build        # 产物 web/dist
 .\dockerman.exe -addr 127.0.0.1:8080 -engine tcp://127.0.0.1:2375 -web .\web\dist
 ```
 
-`-engine` 支持 `unix:///var/run/docker.sock`、`npipe:////./pipe/docker_engine`、`tcp://host:port`。
+`-engine` 支持 `unix:///var/run/docker.sock` 和 `tcp://host:port`。
 默认按平台自动选择本机 Docker 守护进程。前端开发模式用 `npm run dev`,Vite 会把 `/api` 代理到后端。
+
+容器内默认以 `-engine unix:///var/run/docker.sock` 运行;若你的 Docker 守护进程
+只暴露 TCP,可在 compose 里覆盖 `command`,例如:
+
+```yaml
+command: ["-addr", "0.0.0.0:8080", "-engine", "tcp://127.0.0.1:2375", "-web", "/app/web/dist", "-data", "/app/data"]
+```
+
+## GHCR 工作流
+
+`.github/workflows/ghcr.yml` 在以下时机触发:推送到 `main`、推送 `v*` 标签、手动运行。
+
+- 使用 `GITHUB_TOKEN` 登录 GHCR,权限 `packages: write`。
+- 用 Buildx 构建 `linux/amd64` 与 `linux/arm64` 两个架构。
+- 标签:`latest`(默认分支)、分支名、版本标签、提交 SHA。
+- 镜像名为 `ghcr.io/<仓库所有者>/<仓库名>`,即 `ghcr.io/wjma-git/dockerman`。
 
 ## 测试
 

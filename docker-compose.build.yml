@@ -1,0 +1,24 @@
+# 本地从源码构建并运行 Dockerman。
+# 用法: docker compose -f docker-compose.build.yml up -d --build
+services:
+  dockerman:
+    build:
+      context: .
+      dockerfile: Dockerfile
+    image: dockerman:local
+    container_name: dockerman
+    restart: unless-stopped
+    ports:
+      - "8080:8080"
+    environment:
+      TZ: Asia/Shanghai
+    volumes:
+      # 让面板管理宿主机的 Docker。编排页调用 docker compose 时需要可写访问。
+      - /var/run/docker.sock:/var/run/docker.sock
+      - ./data:/app/data
+    healthcheck:
+      test: ["CMD-SHELL", "wget -qO- http://127.0.0.1:8080/api/health || exit 1"]
+      interval: 30s
+      timeout: 3s
+      start_period: 5s
+      retries: 3
