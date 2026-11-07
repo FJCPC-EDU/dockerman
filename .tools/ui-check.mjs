@@ -13,7 +13,7 @@ check('HTML 语言为中文', html.includes('lang="zh-CN"'))
 check('页面标题含 Dockerman', html.includes('Dockerman'))
 check('JS 产物已生成', js.length > 10000, `${js.length}`)
 check('CSS 产物已生成', css.length > 1000, `${css.length}`)
-for (const label of ['总览', '容器', '镜像', '编排', '数据卷', '网络', '设置', '引擎已连接', '拉取镜像', '新建编排项目']) {
+for (const label of ['总览', '服务', '仪表盘', '导航页', '应用商店', '教程', '定时任务', 'Compose', '容器', '镜像', '数据卷', '网络', '端口', '空间清理', '设置', '快捷入口', '系统资源', '系统事件', '拉取镜像', '新建项目', '新建容器', '新建卷', '新建网络']) {
   check(`中文文案「${label}」`, js.includes(label))
 }
 const 旧名片段 = ['tra' + 'dis', 'cora' + 'coo', 'docker' + 'panel']

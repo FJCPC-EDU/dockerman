@@ -4,6 +4,11 @@
 .tools/*.log
 .tools/*.err
 .tools/*.zip
+# 浏览器抓取产物:含第三方页面内容,不入库
+.tools/shots/
+.tools/preview/
+.tools/browser/node_modules/
+.tools/browser/*.json
 .gopath/
 .gocache/
 .gotmp/
