@@ -21,3 +21,7 @@ data/
 
 web/tsconfig.tsbuildinfo
 
+
+# 编排项目目录(用户数据,宿主机映射)
+project/
+

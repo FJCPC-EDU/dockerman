@@ -33,14 +33,19 @@ export interface 网络 {
   Id: string
   Driver: string
   Scope: string
+  Containers?: Record<string, unknown>
+  IPAM?: { Config?: { Subnet?: string; Gateway?: string }[] }
 }
 
 export interface 编排项目 {
   name: string
-  compose: string
-  status: string
-  createdAt: string
+  root: string
+  composeFile: string
+  services: number
   updatedAt: string
+  containers: number
+  running: number
+  status: string
 }
 
 export interface 总览 {
@@ -52,6 +57,8 @@ export interface 总览 {
   paused: number
   stopped: number
   images: number
+  volumes: number
+  networks: number
   driver: string
   operatingSystem: string
   cpus: number
@@ -61,6 +68,7 @@ export interface 总览 {
 export interface 设置 {
   engine: string
   apiVersion: string
+  projectRoot: string
 }
 
 export interface 健康 {

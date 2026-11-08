@@ -10,14 +10,14 @@ import (
 	"sync"
 
 	"dockerman/internal/engine"
-	"dockerman/internal/store"
+	"dockerman/internal/project"
 )
 
 type Server struct {
-	mu     sync.RWMutex
-	Engine *engine.Client
-	Store  *store.Store
-	Web    http.FileSystem
+	mu       sync.RWMutex
+	Engine   *engine.Client
+	Projects *project.Manager
+	Web      http.FileSystem
 }
 
 // engine 在并发读时取当前引擎;切换地址时由写锁保护。
@@ -53,7 +53,8 @@ func (s *Server) Handler() http.Handler {
 	mux.HandleFunc("GET /api/projects", s.listProjects)
 	mux.HandleFunc("POST /api/projects", s.createProject)
 	mux.HandleFunc("GET /api/projects/{name}", s.getProject)
-	mux.HandleFunc("PUT /api/projects/{name}", s.updateProject)
+	mux.HandleFunc("GET /api/projects/{name}/compose", s.getProjectCompose)
+	mux.HandleFunc("PUT /api/projects/{name}/compose", s.saveProjectCompose)
 	mux.HandleFunc("POST /api/projects/{name}/{action}", s.projectAction)
 	mux.HandleFunc("DELETE /api/projects/{name}", s.deleteProject)
 

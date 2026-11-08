@@ -1,5 +1,32 @@
 import type { ReactNode } from 'react'
+import { useState } from 'react'
 import { 图标 } from './icons'
+
+// 通用"执行动作 + 提示"钩子:统一错误/成功提示,失败时返回 false。
+export function 用操作() {
+  const [错误, 设错误] = useState('')
+  const [消息, 设消息] = useState('')
+  const [忙, 设忙] = useState('')
+  async function 执行(标记: string, 动作: () => Promise<unknown>, 成功?: string) {
+    设错误(''); 设消息(''); 设忙(标记)
+    try {
+      await 动作()
+      if (成功) 设消息(成功)
+      return true
+    } catch (e) {
+      设错误((e as Error).message)
+      return false
+    } finally { 设忙('') }
+  }
+  return { 错误, 消息, 忙, 执行 }
+}
+
+export function 提示条({ 错误, 消息 }: { 错误: string; 消息: string }) {
+  return <>
+    {错误 && <div className="notice err">⚠ {错误}</div>}
+    {消息 && <div className="notice ok">✓ {消息}</div>}
+  </>
+}
 
 export type 色调 = 'green' | 'blue' | 'orange' | 'red' | 'gray' | 'violet' | 'cyan'
 
@@ -100,9 +127,9 @@ export function 状态文字({ 文本, 色调 = 'green' }: { 文本: string; 色
   return <span className="status-inline"><span className={`dot ${色调 === 'gray' ? 'gray' : 色调 === 'orange' ? 'orange' : ''}`} />{文本}</span>
 }
 
-export function 操作按钮组({ 项 }: { 项: { 图标名: string; 色调: 'green' | 'blue' | 'red' | 'gray'; 标题: string }[] }) {
+export function 操作按钮组({ 项 }: { 项: { 图标名: string; 色调: 'green' | 'blue' | 'red' | 'gray'; 标题: string; 点击?: () => void; 禁用?: boolean }[] }) {
   return <div className="row-actions">
-    {项.map((b, i) => <button key={i} className={`icon-btn ${b.色调 === 'green' ? 'is-green' : b.色调 === 'red' ? 'is-red' : b.色调 === 'blue' ? 'is-blue' : ''}`} title={b.标题}>
+    {项.map((b, i) => <button key={i} className={`icon-btn ${b.色调 === 'green' ? 'is-green' : b.色调 === 'red' ? 'is-red' : b.色调 === 'blue' ? 'is-blue' : ''}`} title={b.标题} onClick={e => { e.stopPropagation(); b.点击?.() }} disabled={b.禁用}>
       <图标 名={b.图标名} 尺寸={13} />
     </button>)}
   </div>
@@ -130,16 +157,17 @@ export function 空状态({ 图标名 = '扬声器', 标题, 说明, 按钮 }: {
   </div>
 }
 
-export function 详情面板({ 标题, 副标题, 图标名, 图标色调 = 'green', 按钮, 小卡, 信息卡, 关联, 日志 }: {
+export function 详情面板({ 标题, 副标题, 图标名, 图标色调 = 'green', 按钮, 小卡, 信息卡, 关联, 日志, 额外 }: {
   标题: string
   副标题?: string
   图标名?: string
   图标色调?: 色调
-  按钮?: { 标签: string; 图标名: string; 样式?: 'soft' | 'blue' | 'warn' | 'danger' | 'plain' }[]
+  按钮?: { 标签: string; 图标名: string; 样式?: 'soft' | 'blue' | 'warn' | 'danger' | 'plain'; 点击?: () => void }[]
   小卡?: { 标签: string; 值: ReactNode }[]
   信息卡?: { 标题: string; 行: { 键: string; 值: string }[] }[]
   关联?: { 标题: string; 计数: number; 项: { 名称: string; 说明: string }[] }
   日志?: { 标题: string; 行: { 谁: string; 时间: string; 内容: string }[]; 实时?: boolean }
+  额外?: ReactNode
 }) {
   return <aside className="detail">
     <div className="detail-head">
@@ -150,7 +178,7 @@ export function 详情面板({ 标题, 副标题, 图标名, 图标色调 = 'gre
       </div>
     </div>
     {按钮 && <div className="detail-actions">
-      {按钮.map((b, i) => <button key={i} className={`btn ${b.样式 === 'soft' ? 'btn-soft' : b.样式 === 'blue' ? 'btn-blue' : b.样式 === 'warn' ? 'btn-warn' : b.样式 === 'danger' ? 'btn-danger' : ''}`}>
+      {按钮.map((b, i) => <button key={i} className={`btn ${b.样式 === 'soft' ? 'btn-soft' : b.样式 === 'blue' ? 'btn-blue' : b.样式 === 'warn' ? 'btn-warn' : b.样式 === 'danger' ? 'btn-danger' : ''}`} onClick={b.点击}>
         <图标 名={b.图标名} 尺寸={13} />{b.标签}
       </button>)}
     </div>}
@@ -176,5 +204,6 @@ export function 详情面板({ 标题, 副标题, 图标名, 图标色调 = 'gre
         {日志.行.map((l, i) => <div className="l" key={i}><span className="who">{l.谁}</span><span className="when">{l.时间}</span><span className="msg">{l.内容}</span></div>)}
       </div>
     </div>}
+    {额外}
   </aside>
 }

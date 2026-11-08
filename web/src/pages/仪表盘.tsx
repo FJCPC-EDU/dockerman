@@ -4,12 +4,18 @@ import { 快捷入口, 系统资源, 系统事件 } from '../data'
 import { 图标 } from '../icons'
 import { 统计行 } from '../ui'
 
+function 格式化大小(字节: number): string {
+  if (!字节) return '—'
+  if (字节 < 1024 ** 3) return `${(字节 / 1024 ** 2).toFixed(1)} MB`
+  return `${(字节 / 1024 ** 3).toFixed(2)} GB`
+}
+
 export function 仪表盘页() {
-  const [实时, 设实时] = useState<{ containers: number; running: number; stopped: number; images: number; memory: number } | null>(null)
+  const [实时, 设实时] = useState<{ containers: number; running: number; stopped: number; images: number; volumes: number; networks: number; memory: number } | null>(null)
 
   useEffect(() => { api.总览().then(设实时).catch(() => {}) }, [])
 
-  const 值 = (k: 'containers' | 'running' | 'stopped' | 'images', 兜底: number) => 实时?.[k] ?? 兜底
+  const 值 = (k: 'containers' | 'running' | 'stopped' | 'images' | 'volumes' | 'networks', 兜底: number) => 实时?.[k] ?? 兜底
 
   return <div className="page dash">
     <统计行 列数={6} 图标在右 项={[
@@ -17,8 +23,8 @@ export function 仪表盘页() {
       { 图标名: '活动', 值: 值('running', 12), 标签: '运行中', 色调: 'green' },
       { 图标名: '方形', 值: 值('stopped', 1), 标签: '已停止', 色调: 'red' },
       { 图标名: '镜像', 值: 值('images', 17), 标签: '镜像总数', 色调: 'gray' },
-      { 图标名: '数据卷', 值: 0, 标签: '卷总数', 色调: 'blue' },
-      { 图标名: '网络', 值: 14, 标签: '网络总数', 色调: 'green' },
+      { 图标名: '数据卷', 值: 值('volumes', 0), 标签: '卷总数', 色调: 'blue' },
+      { 图标名: '网络', 值: 值('networks', 14), 标签: '网络总数', 色调: 'green' },
     ]} />
 
     <section>
@@ -37,7 +43,7 @@ export function 仪表盘页() {
 
     <div className="dash-bottom">
       <section>
-        <div className="section-head"><h2 className="section-title">系统资源</h2></div>
+        <div className="section-head"><h2 className="section-title">系统资源</h2><span className="chip chip-gray">示例</span></div>
         <div className="res-panel">
           {系统资源.map(r => <div className="res-item" key={r.名称}>
             <div className="res-top">
@@ -48,7 +54,7 @@ export function 仪表盘页() {
               <span className={`res-pct ${r.百分比 > 70 ? 'warn' : 'ok'}`}>{r.百分比}%</span>
             </div>
             <div className="bar"><div className={`bar-fill ${r.百分比 > 70 ? 'warn' : ''}`} style={{ width: `${r.百分比}%` }} /></div>
-            <div className="res-meta"><span>已用: {r.已用}</span><span>总量: {r.总量}</span></div>
+            <div className="res-meta"><span>已用: {r.已用}</span><span>总量: {实时 && r.名称 === '内存' ? 格式化大小(实时.memory) : r.总量}</span></div>
           </div>)}
         </div>
       </section>
@@ -57,6 +63,7 @@ export function 仪表盘页() {
         <div className="section-head">
           <h2 className="section-title">系统事件</h2>
           <span className="section-sub">（最近 30 条）</span>
+          <span className="chip chip-gray">示例</span>
         </div>
         <div className="events-panel">
           {系统事件.map((e, i) => <div className="event" key={i} title={`点击复制：${e.消息}`}>

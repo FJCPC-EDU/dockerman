@@ -1,5 +1,8 @@
 // 端到端检查:直接打真实运行的 dockerman.exe 的 HTTP 接口。
 const base = 'http://127.0.0.1:8080'
+const engineBase = 'http://127.0.0.1:2375'
+// 每次运行前重置测试引擎,避免上一次测试的数据污染
+await fetch(engineBase + '/v1.44/_reseed', { method: 'POST' }).catch(() => {})
 let pass = 0, fail = 0
 
 async function req(method, path, body) {
@@ -94,20 +97,25 @@ check('网络列表 1 条', r.status === 200 && r.json.length === 1, JSON.string
 r = await req('DELETE', '/api/networks/net001')
 check('删除网络成功', r.status === 200, `${r.status} ${r.text}`)
 
-// 11. 编排项目 CRUD
-const compose = 'services:\n  relay:\n    image: mawjgit/heart-rate-share:latest\n    ports:\n      - "8765:8765"\n'
+// 11. 编排项目:扫描项目根目录(每个子文件夹一份 compose)
+const compose = 'services:\n  relay:\n    image: mawjgit/heart-rate-share:latest\n    ports:\n      - "8765:8765"\n  worker:\n    image: alpine:3.19\n'
+r = await req('GET', '/api/projects')
+const 初始数 = Array.isArray(r.json) ? r.json.length : 0
+check('项目列表来自目录扫描', r.status === 200 && Array.isArray(r.json), `${r.status} ${r.text}`)
 r = await req('POST', '/api/projects', { name: 'heart', compose })
-check('创建编排项目', r.status === 201 && r.json.name === 'heart', `${r.status} ${r.text}`)
+check('创建编排项目(写目录)', r.status === 201 && r.json.name === 'heart', `${r.status} ${r.text}`)
+check('服务数解析正确', r.json.services === 2, JSON.stringify(r.json))
 r = await req('POST', '/api/projects', { name: 'heart', compose })
 check('重复项目返回 409', r.status === 409, `${r.status}`)
 r = await req('POST', '/api/projects', { name: '../evil', compose })
 check('非法名称返回 400', r.status === 400, `${r.status}`)
-r = await req('GET', '/api/projects/heart')
-check('项目详情可读', r.status === 200 && r.json.status === '未部署', `${r.status} ${r.text}`)
-r = await req('PUT', '/api/projects/heart', { compose: compose + '# 更新\n' })
-check('更新编排内容', r.status === 200 && r.json.compose.includes('# 更新'), `${r.status} ${r.text}`)
+r = await req('GET', '/api/projects/heart/compose')
+check('读取 compose 原文', r.status === 200 && r.json.compose.includes('relay'), `${r.status}`)
+r = await req('PUT', '/api/projects/heart/compose', { compose: compose + '# 更新\n' })
+check('保存 compose', r.status === 200, `${r.status} ${r.text}`)
 r = await req('GET', '/api/projects')
-check('项目列表 1 条', r.json.length === 1, JSON.stringify(r.json))
+check('项目数 +1', r.json.length === 初始数 + 1, JSON.stringify(r.json))
+check('新项目状态为未部署', r.json.find(p => p.name === 'heart')?.status === '未部署', JSON.stringify(r.json))
 r = await req('DELETE', '/api/projects/heart')
 check('删除项目', r.status === 200, `${r.status} ${r.text}`)
 

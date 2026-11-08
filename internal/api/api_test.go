@@ -6,12 +6,14 @@ import (
 	"io"
 	"net/http"
 	"net/http/httptest"
+	"os"
+	"path/filepath"
 	"strings"
 	"testing"
 
 	"dockerman/internal/api"
 	"dockerman/internal/engine"
-	"dockerman/internal/store"
+	"dockerman/internal/project"
 	"dockerman/internal/testengine"
 )
 
@@ -22,9 +24,14 @@ func setup(t *testing.T) (*httptest.Server, *testengine.State) {
 	state.Seed()
 	eng, err := engine.New(strings.Replace(engSrv.URL, "http://", "tcp://", 1))
 	if err != nil { t.Fatal(err) }
-	st, err := store.Open(t.TempDir())
+	root := t.TempDir()
+	// 预置一个含 compose 的项目目录,模拟宿主机映射的项目根目录。
+	dir := filepath.Join(root, "demo")
+	if err := os.MkdirAll(dir, 0o755); err != nil { t.Fatal(err) }
+	if err := os.WriteFile(filepath.Join(dir, "docker-compose.yml"), []byte("services:\n  relay:\n    image: alpine:3.19\n  worker:\n    image: alpine:3.19\n"), 0o644); err != nil { t.Fatal(err) }
+	pm, err := project.New(root)
 	if err != nil { t.Fatal(err) }
-	apiSrv := httptest.NewServer((&api.Server{Engine: eng, Store: st}).Handler())
+	apiSrv := httptest.NewServer((&api.Server{Engine: eng, Projects: pm}).Handler())
 	t.Cleanup(apiSrv.Close)
 	return apiSrv, state
 }
@@ -154,33 +161,55 @@ func TestVolumesAndNetworks(t *testing.T) {
 	if c := call(t, srv, "DELETE", "/api/networks/net001", nil, nil); c != 200 { t.Fatalf("删除网络失败: %d", c) }
 }
 
-func TestProjectCRUD(t *testing.T) {
+func TestProjectScanAndCRUD(t *testing.T) {
 	srv, _ := setup(t)
 	compose := "services:\n  relay:\n    image: mawjgit/heart-rate-share:latest\n    ports:\n      - \"8765:8765\"\n"
+
+	// 目录扫描:预置的 demo 项目应被读出来,并解析出 2 个服务
+	var list []map[string]any
+	if c := call(t, srv, "GET", "/api/projects", nil, &list); c != 200 || len(list) != 1 {
+		t.Fatalf("扫描项目失败: %d %v", c, list)
+	}
+	if list[0]["name"] != "demo" || list[0]["services"].(float64) != 2 {
+		t.Fatalf("服务数解析错误: %v", list[0])
+	}
+	if list[0]["status"] != "部分运行" { t.Fatalf("有 1/2 容器运行时应为部分运行: %v", list[0]["status"]) }
+	if list[0]["containers"].(float64) != 2 || list[0]["running"].(float64) != 1 {
+		t.Fatalf("容器统计错误: %v", list[0])
+	}
+
+	// 读取 compose 原文
+	var body map[string]string
+	if c := call(t, srv, "GET", "/api/projects/demo/compose", nil, &body); c != 200 || !strings.Contains(body["compose"], "relay") {
+		t.Fatalf("读取 compose 失败: %d %v", c, body)
+	}
+
+	// 新建项目:写目录 + compose
 	var p map[string]any
 	if c := call(t, srv, "POST", "/api/projects", map[string]string{"name": "heart", "compose": compose}, &p); c != 201 {
 		t.Fatalf("创建项目失败: %d %v", c, p)
 	}
-	var list []map[string]any
-	call(t, srv, "GET", "/api/projects", nil, &list)
-	if len(list) != 1 || list[0]["name"] != "heart" { t.Fatalf("项目列表错误: %v", list) }
-
-	// 重复创建应 409
 	if c := call(t, srv, "POST", "/api/projects", map[string]string{"name": "heart", "compose": compose}, nil); c != 409 {
 		t.Fatalf("重复项目应 409,得到 %d", c)
 	}
-	// 非法名称
-	if c := call(t, srv, "POST", "/api/projects", map[string]string{"name": "../evil", "compose": compose}, nil); c != 400 {
-		t.Fatalf("非法名称应 400,得到 %d", c)
+	// 非法名称(目录穿越)
+	for _, bad := range []string{"../evil", "a/b", ".hidden"} {
+		if c := call(t, srv, "POST", "/api/projects", map[string]string{"name": bad, "compose": compose}, nil); c != 400 {
+			t.Fatalf("非法名称 %q 应 400,得到 %d", bad, c)
+		}
 	}
-	// 详情 + 更新
-	var one map[string]any
-	if c := call(t, srv, "GET", "/api/projects/heart", nil, &one); c != 200 || one["status"] != "未部署" { t.Fatalf("项目详情错误: %v", one) }
-	if c := call(t, srv, "PUT", "/api/projects/heart", map[string]string{"compose": compose + "# 更新\n"}, &one); c != 200 { t.Fatalf("更新项目失败: %d", c) }
-	if !strings.Contains(one["compose"].(string), "# 更新") { t.Fatalf("更新未生效: %v", one) }
+
+	// 保存 compose 后再读回
+	if c := call(t, srv, "PUT", "/api/projects/heart/compose", map[string]string{"compose": compose + "# 更新\n"}, nil); c != 200 {
+		t.Fatalf("保存 compose 失败: %d", c)
+	}
+	call(t, srv, "GET", "/api/projects/heart/compose", nil, &body)
+	if !strings.Contains(body["compose"], "# 更新") { t.Fatalf("保存未生效: %v", body) }
+
+	// 删除项目(仅移除 compose 文件)
 	if c := call(t, srv, "DELETE", "/api/projects/heart", nil, nil); c != 200 { t.Fatalf("删除项目失败: %d", c) }
 	call(t, srv, "GET", "/api/projects", nil, &list)
-	if len(list) != 0 { t.Fatalf("删除后仍有项目: %v", list) }
+	if len(list) != 1 { t.Fatalf("删除后应只剩 demo: %v", list) }
 }
 
 func TestSettings(t *testing.T) {

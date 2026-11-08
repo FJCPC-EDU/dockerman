@@ -49,6 +49,48 @@ docker CLI 的 Alpine 运行镜像。构建上下文由 `.dockerignore` 排除�
 > 若镜像仍是私有状态,则需要先登录:
 > `docker login ghcr.io -u WJMA-GIT -p <有 read:packages 权限的 PAT>`
 
+## 编排项目怎么来的
+
+Dockerman **不维护自己的项目清单**,而是扫描宿主机上映射进来的项目根目录:
+根目录下每个子文件夹里放一份 compose 文件,就视为一个项目。
+
+```
+PROJECT_ROOT/
+  heart-rate-share/compose.yaml
+  vaultwarden/docker-compose.yml
+  litepan/compose.yml
+```
+
+- 识别的文件名(按优先级):`compose.yaml`、`compose.yml`、`docker-compose.yml`、`docker-compose.yaml`
+- 项目名 = 文件夹名(仅允许字母数字与 `. _ -`,防目录穿越)
+- 服务数从 compose 的 `services:` 段解析
+- 运行状态来自容器的 `com.docker.compose.project` 标签,不需要 docker CLI 也能显示
+- 启动/停止/重启调用 `docker compose`;CLI 不存在时接口明确报错,不会假装成功
+- 删除项目只移除 compose 文件,目录里的其他文件保留
+
+本地运行用 `-project-root` 指定目录:
+
+```powershell
+.\dockerman.exe -project-root .\project -engine tcp://127.0.0.1:2375 -web .\web\dist
+```
+
+容器里由 compose 把宿主机目录挂到 `/app/project` 并传 `-project-root /app/project`。
+
+## 关于在本机跑真实 Docker
+
+当前这台 Windows 是裁剪版镜像:WSL、Hyper-V、Containers 功能与二进制都不存在
+(DISM 报"未知功能名",`wsl.exe`/`vmcompute` 缺失,可选功能里也没有相关条目),
+所以本机无法启动真实的 Linux Docker 引擎。开发期的接口与界面验证走的是
+`internal/testengine` 内存兼容引擎 + 真实浏览器点击测试。
+
+换到任意有 Docker 的机器上,同一份二进制直接可用:
+
+```bash
+DOCKER_HOST=tcp://127.0.0.1:2375 go test ./internal/engine -run TestReal -v
+```
+
+该测试只读(版本/信息/容器/镜像/卷/网络列表),不会创建或删除资源。
+
 ## 目录
 
 ```

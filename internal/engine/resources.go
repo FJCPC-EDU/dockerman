@@ -200,10 +200,33 @@ func (c *Client) RemoveVolume(ctx context.Context, name string) error {
 
 // Network 是网络列表项。
 type Network struct {
-	Name   string   `json:"Name"`
-	ID     string   `json:"Id"`
-	Driver string   `json:"Driver"`
-	Scope  string   `json:"Scope"`
+	Name       string                     `json:"Name"`
+	ID         string                     `json:"Id"`
+	Driver     string                     `json:"Driver"`
+	Scope      string                     `json:"Scope"`
+	Containers map[string]json.RawMessage `json:"Containers,omitempty"`
+	IPAM       struct {
+		Config []struct {
+			Subnet  string `json:"Subnet"`
+			Gateway string `json:"Gateway"`
+		} `json:"Config"`
+	} `json:"IPAM"`
+}
+
+// Subnet 返回第一个子网,没有则返回 "-"。
+func (n Network) Subnet() string {
+	for _, c := range n.IPAM.Config {
+		if c.Subnet != "" { return c.Subnet }
+	}
+	return "-"
+}
+
+// Gateway 返回第一个网关,没有则返回 "-"。
+func (n Network) Gateway() string {
+	for _, c := range n.IPAM.Config {
+		if c.Gateway != "" { return c.Gateway }
+	}
+	return "-"
 }
 
 func (c *Client) ListNetworks(ctx context.Context) ([]Network, error) {

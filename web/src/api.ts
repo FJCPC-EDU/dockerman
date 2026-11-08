@@ -67,9 +67,10 @@ export const api = {
 
   项目列表: () => 请求<编排项目[]>('/projects'),
   项目详情: (name: string) => 请求<编排项目>(`/projects/${编码(name)}`),
+  读compose: (name: string) => 请求<{ compose: string }>(`/projects/${编码(name)}/compose`),
+  存compose: (name: string, compose: string) => 请求<{ message: string }>(`/projects/${编码(name)}/compose`, { method: 'PUT', body: JSON.stringify({ compose }) }),
   创建项目: (name: string, compose: string) => 请求<编排项目>('/projects', { method: 'POST', body: JSON.stringify({ name, compose }) }),
-  更新项目: (name: string, compose: string) => 请求<编排项目>(`/projects/${编码(name)}`, { method: 'PUT', body: JSON.stringify({ compose }) }),
-  项目操作: (name: string, action: 'start' | 'stop') => 请求<{ message: string; output: string }>(`/projects/${编码(name)}/${action}`, { method: 'POST' }),
+  项目操作: (name: string, action: 'start' | 'stop' | 'restart') => 请求<{ message: string; output: string }>(`/projects/${编码(name)}/${action}`, { method: 'POST' }),
   删除项目: (name: string) => 请求<{ message: string }>(`/projects/${编码(name)}`, { method: 'DELETE' }),
 }
 

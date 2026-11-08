@@ -1,14 +1,17 @@
 package api
 
 import (
+	"context"
 	"encoding/json"
+	"errors"
 	"net/http"
 	"os/exec"
+	"path/filepath"
 	"strconv"
 	"strings"
 
 	"dockerman/internal/engine"
-	"dockerman/internal/store"
+	"dockerman/internal/project"
 )
 
 func (s *Server) health(w http.ResponseWriter, r *http.Request) {
@@ -25,6 +28,10 @@ func (s *Server) overview(w http.ResponseWriter, r *http.Request) {
 	if err != nil { engineError(w, err); return }
 	images, err := s.engine().ListImages(r.Context())
 	if err != nil { engineError(w, err); return }
+	volumes, err := s.engine().ListVolumes(r.Context())
+	if err != nil { volumes = nil }
+	networks, err := s.engine().ListNetworks(r.Context())
+	if err != nil { networks = nil }
 	info, err := s.engine().Info(r.Context())
 	if err != nil { engineError(w, err); return }
 	v, _ := s.engine().Ping(r.Context())
@@ -40,7 +47,7 @@ func (s *Server) overview(w http.ResponseWriter, r *http.Request) {
 		"engineVersion": v.Version,
 		"os": v.OS, "arch": v.Arch,
 		"containers": len(containers), "running": running, "paused": paused, "stopped": stopped,
-		"images": len(images), "driver": info.Driver,
+		"images": len(images), "volumes": len(volumes), "networks": len(networks), "driver": info.Driver,
 		"operatingSystem": info.OperatingSystem,
 		"cpus": info.NCPU, "memory": info.MemTotal,
 	})
@@ -48,7 +55,7 @@ func (s *Server) overview(w http.ResponseWriter, r *http.Request) {
 
 func (s *Server) getSettings(w http.ResponseWriter, _ *http.Request) {
 	e := s.engine()
-	writeJSON(w, http.StatusOK, map[string]any{"engine": e.Host, "apiVersion": e.APIVer})
+	writeJSON(w, http.StatusOK, map[string]any{"engine": e.Host, "apiVersion": e.APIVer, "projectRoot": s.Projects.Root})
 }
 
 func (s *Server) putSettings(w http.ResponseWriter, r *http.Request) {
@@ -163,70 +170,115 @@ func (s *Server) removeNetwork(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, http.StatusOK, map[string]string{"message": "网络已删除"})
 }
 
-func (s *Server) listProjects(w http.ResponseWriter, _ *http.Request) {
-	writeJSON(w, http.StatusOK, s.Store.List())
+// listProjects 扫描项目根目录,并用 Docker 里 compose 项目的标签补运行状态。
+func (s *Server) listProjects(w http.ResponseWriter, r *http.Request) {
+	items, err := s.Projects.Scan()
+	if err != nil { writeError(w, http.StatusInternalServerError, "扫描项目目录失败: "+err.Error()); return }
+	s.fillProjectStatus(r.Context(), items)
+	writeJSON(w, http.StatusOK, items)
+}
+
+// fillProjectStatus 用容器的 com.docker.compose.project 标签统计每个项目的容器数。
+func (s *Server) fillProjectStatus(ctx context.Context, items []project.Project) {
+	containers, err := s.engine().ListContainers(ctx, true)
+	if err != nil {
+		for i := range items { items[i].Status = "未知" }
+		return
+	}
+	byProject := map[string][2]int{} // [容器数, 运行数]
+	for _, c := range containers {
+		name := c.Labels["com.docker.compose.project"]
+		if name == "" { continue }
+		cur := byProject[name]
+		cur[0]++
+		if c.State == "running" { cur[1]++ }
+		byProject[name] = cur
+	}
+	for i := range items {
+		v, ok := byProject[items[i].Name]
+		items[i].Containers, items[i].Running = v[0], v[1]
+		switch {
+		case !ok || v[0] == 0:
+			items[i].Status = "未部署"
+		case v[1] == v[0]:
+			items[i].Status = "运行中"
+		case v[1] == 0:
+			items[i].Status = "已停止"
+		default:
+			items[i].Status = "部分运行"
+		}
+	}
 }
 
 func (s *Server) createProject(w http.ResponseWriter, r *http.Request) {
 	var req struct { Name string `json:"name"`; Compose string `json:"compose"` }
 	if err := decodeJSON(r, &req); err != nil { writeError(w, http.StatusBadRequest, err.Error()); return }
-	req.Name = strings.TrimSpace(req.Name)
-	if req.Name == "" || strings.ContainsAny(req.Name, "/\\..") {
-		writeError(w, http.StatusBadRequest, "项目名称无效(不能为空或含路径字符)"); return
+	p, err := s.Projects.Create(strings.TrimSpace(req.Name), req.Compose)
+	if errors.Is(err, project.ErrInvalidName) { writeError(w, http.StatusBadRequest, "项目名称无效(仅字母数字与 . _ -,不能以符号开头)"); return }
+	if err != nil {
+		if strings.Contains(err.Error(), "已存在") { writeError(w, http.StatusConflict, err.Error()); return }
+		writeError(w, http.StatusInternalServerError, err.Error()); return
 	}
-	if strings.TrimSpace(req.Compose) == "" { writeError(w, http.StatusBadRequest, "编排内容不能为空"); return }
-	if _, ok := s.Store.Get(req.Name); ok { writeError(w, http.StatusConflict, "项目已存在"); return }
-	p := store.Project{Name: req.Name, Compose: req.Compose, Status: "未部署"}
-	if err := s.Store.Put(p); err != nil { writeError(w, http.StatusInternalServerError, err.Error()); return }
 	writeJSON(w, http.StatusCreated, p)
 }
 
 func (s *Server) getProject(w http.ResponseWriter, r *http.Request) {
-	p, ok := s.Store.Get(r.PathValue("name"))
-	if !ok { writeError(w, http.StatusNotFound, "项目不存在"); return }
+	p, err := s.Projects.Get(r.PathValue("name"))
+	if errors.Is(err, project.ErrInvalidName) { writeError(w, http.StatusBadRequest, err.Error()); return }
+	if err != nil { writeError(w, http.StatusNotFound, "项目不存在"); return }
+	s.fillProjectStatus(r.Context(), []project.Project{p})
 	writeJSON(w, http.StatusOK, p)
 }
 
-func (s *Server) updateProject(w http.ResponseWriter, r *http.Request) {
-	name := r.PathValue("name")
-	p, ok := s.Store.Get(name)
-	if !ok { writeError(w, http.StatusNotFound, "项目不存在"); return }
+func (s *Server) getProjectCompose(w http.ResponseWriter, r *http.Request) {
+	content, err := s.Projects.ReadCompose(r.PathValue("name"))
+	if errors.Is(err, project.ErrInvalidName) { writeError(w, http.StatusBadRequest, err.Error()); return }
+	if err != nil { writeError(w, http.StatusNotFound, "项目不存在或无法读取 compose"); return }
+	writeJSON(w, http.StatusOK, map[string]string{"compose": content})
+}
+
+func (s *Server) saveProjectCompose(w http.ResponseWriter, r *http.Request) {
 	var req struct { Compose string `json:"compose"` }
 	if err := decodeJSON(r, &req); err != nil { writeError(w, http.StatusBadRequest, err.Error()); return }
-	if strings.TrimSpace(req.Compose) == "" { writeError(w, http.StatusBadRequest, "编排内容不能为空"); return }
-	p.Compose = req.Compose
-	if err := s.Store.Put(p); err != nil { writeError(w, http.StatusInternalServerError, err.Error()); return }
-	writeJSON(w, http.StatusOK, p)
+	if err := s.Projects.SaveCompose(r.PathValue("name"), req.Compose); err != nil {
+		writeError(w, http.StatusBadRequest, err.Error()); return
+	}
+	writeJSON(w, http.StatusOK, map[string]string{"message": "编排内容已保存"})
 }
 
 // projectAction 调用 docker compose CLI。CLI 不可用时明确报错,不假装成功。
 func (s *Server) projectAction(w http.ResponseWriter, r *http.Request) {
 	name, action := r.PathValue("name"), r.PathValue("action")
-	if action != "start" && action != "stop" { writeError(w, http.StatusBadRequest, "不支持的操作"); return }
-	p, ok := s.Store.Get(name)
-	if !ok { writeError(w, http.StatusNotFound, "项目不存在"); return }
-	if _, err := exec.LookPath("docker"); err != nil {
-		writeError(w, http.StatusBadRequest, "未找到 docker 命令,无法执行编排部署"); return
+	if action != "start" && action != "stop" && action != "restart" {
+		writeError(w, http.StatusBadRequest, "不支持的操作"); return
 	}
-	args := append([]string{"compose", "-p", name, "-f", "-"}, actionToComposeArgs(action)...)
+	p, err := s.Projects.Get(name)
+	if err != nil { writeError(w, http.StatusNotFound, "项目不存在"); return }
+	if _, err := exec.LookPath("docker"); err != nil {
+		writeError(w, http.StatusBadRequest, "未找到 docker 命令,无法执行编排操作"); return
+	}
+	args := append([]string{"compose", "-p", p.Name, "-f", p.ComposeFile}, actionToComposeArgs(action)...)
 	cmd := exec.CommandContext(r.Context(), "docker", args...)
-	cmd.Stdin = strings.NewReader(p.Compose)
+	cmd.Dir = filepath.Dir(p.ComposeFile)
 	out, err := cmd.CombinedOutput()
 	if err != nil {
 		writeError(w, http.StatusBadGateway, "编排命令执行失败: "+string(out)); return
 	}
-	status := map[string]string{"start": "运行中", "stop": "已停止"}[action]
-	_ = s.Store.SetStatus(name, status)
-	writeJSON(w, http.StatusOK, map[string]string{"message": "操作成功", "status": status, "output": string(out)})
+	writeJSON(w, http.StatusOK, map[string]string{"message": "操作成功", "output": string(out)})
 }
 
 func actionToComposeArgs(a string) []string {
-	if a == "start" { return []string{"up", "-d"} }
-	return []string{"down"}
+	switch a {
+	case "start": return []string{"up", "-d"}
+	case "restart": return []string{"restart"}
+	default: return []string{"down"}
+	}
 }
 
 func (s *Server) deleteProject(w http.ResponseWriter, r *http.Request) {
-	if err := s.Store.Delete(r.PathValue("name")); err != nil { writeError(w, http.StatusNotFound, err.Error()); return }
-	writeJSON(w, http.StatusOK, map[string]string{"message": "项目已删除"})
+	if err := s.Projects.Remove(r.PathValue("name")); err != nil {
+		writeError(w, http.StatusNotFound, "项目不存在或无法删除: "+err.Error()); return
+	}
+	writeJSON(w, http.StatusOK, map[string]string{"message": "项目已删除(仅移除 compose 文件)"})
 }
 

@@ -12,9 +12,9 @@ export interface 资源页配置 {
   分组?: { 项: { 标签: string; 数量?: number }[]; 当前?: string; 变更?: (v: string) => void }[]
   右侧上?: ReactNode
   右侧?: ReactNode
-  主按钮?: { 标签: string; 图标?: string }
+  主按钮?: { 标签: string; 图标?: string; 点击?: () => void }
   单行工具栏?: boolean
-  列: { 键: string; 标题: string; 排序?: boolean; 宽?: string; 渲染: (行: any) => ReactNode }[]
+  列: { 键: string; 标题: string; 排序?: boolean; 宽?: string; 渲染: (行: any, i: number) => ReactNode }[]
   行: any[]
   详情?: (行: any) => ReactNode
   空文本?: string
@@ -22,8 +22,10 @@ export interface 资源页配置 {
   空按钮?: string
 }
 
-export function 资源页({ 配置 }: { 配置: 资源页配置 }) {
-  const [选中, 设选中] = useState(0)
+export function 资源页({ 配置, 选中: 外部选中, on选中 }: { 配置: 资源页配置; 选中?: number; on选中?: (i: number) => void }) {
+  const [内部选中, 设内部选中] = useState(0)
+  const 选中 = 外部选中 ?? 内部选中
+  const 设选中 = (i: number) => { 设内部选中(i); on选中?.(i) }
   const 行数 = 配置.行.length
   return <div className="page">
     <统计行 项={配置.统计} 列数={配置.统计列数 ?? 4} />
@@ -38,7 +40,7 @@ export function 资源页({ 配置 }: { 配置: 资源页配置 }) {
         <视图切换 />
         <button className="icon-btn" title="刷新"><图标 名="刷新" 尺寸={15} /></button>
         <button className="icon-btn" title="更多"><图标 名="更多竖" 尺寸={15} /></button>
-        {配置.主按钮 && <button className="btn btn-primary"><图标 名={配置.主按钮.图标 || '加号'} 尺寸={15} />{配置.主按钮.标签}</button>}
+        {配置.主按钮 && <button className="btn btn-primary" onClick={配置.主按钮.点击}><图标 名={配置.主按钮.图标 || '加号'} 尺寸={15} />{配置.主按钮.标签}</button>}
       </div> : <>
         <div className="toolbar-row">
           <搜索框 占位={配置.搜索占位} />
@@ -53,7 +55,7 @@ export function 资源页({ 配置 }: { 配置: 资源页配置 }) {
           <视图切换 />
           <button className="icon-btn" title="刷新"><图标 名="刷新" 尺寸={15} /></button>
           <button className="icon-btn" title="更多"><图标 名="更多竖" 尺寸={15} /></button>
-          {配置.主按钮 && <button className="btn btn-primary"><图标 名={配置.主按钮.图标 || '加号'} 尺寸={15} />{配置.主按钮.标签}</button>}
+          {配置.主按钮 && <button className="btn btn-primary" onClick={配置.主按钮.点击}><图标 名={配置.主按钮.图标 || '加号'} 尺寸={15} />{配置.主按钮.标签}</button>}
         </div>
       </>}
     </div>
@@ -71,7 +73,7 @@ export function 资源页({ 配置 }: { 配置: 资源页配置 }) {
               </td></tr>
                 : 配置.行.map((行, i) => <tr key={i} className={i === 选中 ? 'selected' : ''} onClick={() => 设选中(i)}>
                   <td className="col-check cell-check"><input type="checkbox" aria-label="选择" onClick={e => e.stopPropagation()} /></td>
-                  {配置.列.map(c => <td key={c.键} style={c.宽 ? { width: c.宽 } : undefined}>{c.渲染(行)}</td>)}
+                  {配置.列.map(c => <td key={c.键} style={c.宽 ? { width: c.宽 } : undefined}>{c.渲染(行, i)}</td>)}
                 </tr>)}
             </tbody>
           </table>

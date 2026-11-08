@@ -15,14 +15,14 @@ import (
 
 	"dockerman/internal/api"
 	"dockerman/internal/engine"
-	"dockerman/internal/store"
+	"dockerman/internal/project"
 )
 
 func main() {
 	addr := flag.String("addr", "127.0.0.1:8080", "监听地址")
 	engineHost := flag.String("engine", "", "Docker 引擎地址(tcp://host:port 或 unix://路径)")
 	webDir := flag.String("web", "", "前端产物目录,为空则自动探测 ./web/dist")
-	dataDir := flag.String("data", "data", "应用数据目录")
+	projectRoot := flag.String("project-root", "project", "编排项目根目录:每个子目录放一份 compose 即一个项目")
 	flag.Parse()
 
 	if *webDir == "" {
@@ -32,11 +32,11 @@ func main() {
 	if err != nil {
 		log.Fatalf("引擎配置错误: %v", err)
 	}
-	st, err := store.Open(*dataDir)
+	projects, err := project.New(*projectRoot)
 	if err != nil {
-		log.Fatalf("数据目录初始化失败: %v", err)
+		log.Fatalf("项目根目录初始化失败: %v", err)
 	}
-	srv := &api.Server{Engine: eng, Store: st}
+	srv := &api.Server{Engine: eng, Projects: projects}
 	if info, err := os.Stat(*webDir); err == nil && info.IsDir() {
 		srv.Web = http.Dir(filepath.Clean(*webDir))
 		log.Printf("已加载前端产物: %s", *webDir)
@@ -51,7 +51,7 @@ func main() {
 		IdleTimeout:       90 * time.Second,
 	}
 	go func() {
-		log.Printf("Dockerman 已启动: http://%s (引擎: %s)", *addr, eng.Host)
+		log.Printf("Dockerman 已启动: http://%s (引擎: %s, 项目目录: %s)", *addr, eng.Host, projects.Root)
 		if err := httpServer.ListenAndServe(); err != nil && !errors.Is(err, http.ErrServerClosed) {
 			log.Fatalf("服务启动失败: %v", err)
 		}

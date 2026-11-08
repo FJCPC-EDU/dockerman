@@ -366,3 +366,9 @@ table.ports tr:last-child td { border-bottom: 0; }
   .toolbar-row { flex-wrap: wrap; }
   .search-field { max-width: none; flex: 1 1 100%; }
 }
+/* 编排 compose 编辑区 */
+.compose-input { width: 100%; min-height: 220px; border: 1px solid var(--line-2); border-radius: var(--radius-sm); padding: 10px 12px; background: #fbfdff; color: var(--ink); font-family: var(--font-mono); font-size: .76rem; line-height: 1.7; resize: vertical; }
+.compose-input:focus { outline: none; border-color: var(--green-500); box-shadow: 0 0 0 3px rgba(16,185,129,.12); }
+.compose-view { margin: 0; padding: 12px 14px; border: 1px solid var(--line); border-radius: var(--radius-sm); background: #fbfdff; font-family: var(--font-mono); font-size: .74rem; line-height: 1.75; white-space: pre; max-height: 320px; overflow: auto; color: var(--ink-2); }
+
+.mono-nowrap { font-family: var(--font-mono); font-size: .74rem; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
