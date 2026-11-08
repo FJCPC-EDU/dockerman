@@ -70,7 +70,7 @@ const 页面 = [
   ['/navigation', '导航页', '.nav-app, .group-panel'],
   ['/appstore', '应用商店', '.app-card'],
   ['/tutorials', '教程', '.tutorial-layout'],
-  ['/scheduled-tasks', '定时任务', '.card'],
+  ['/scheduled-tasks', '定时任务', '.table-card'],
   ['/compose', '编排', 'table.data'],
   ['/containers', '容器', 'table.data'],
   ['/images', '镜像', 'table.data'],
