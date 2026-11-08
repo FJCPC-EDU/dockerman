@@ -134,6 +134,43 @@ func (s *State) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		running := 0
 		for _, c := range s.containers { if c.State == "running" { running++ } }
 		write(w, map[string]any{"Containers": len(s.containers), "ContainersRunning": running, "ContainersPaused": 0, "ContainersStopped": len(s.containers) - running, "Images": len(s.images), "Driver": "overlay2", "OperatingSystem": "测试引擎", "ServerVersion": "27.0.0-test", "MemTotal": int64(8 << 30), "NCPU": 4})
+	case p == "/containers/create" && r.Method == http.MethodPost:
+		var req struct {
+			Image string `json:"Image"`
+		}
+		raw, _ := io.ReadAll(r.Body)
+		_ = json.Unmarshal(raw, &req)
+		if req.Image == "" { fail(w, 400, "镜像不能为空"); return }
+		name := q.Get("name")
+		if name == "" { name = "container" + fmt.Sprint(len(s.containers)+1) }
+		id := s.nextID("c")
+		s.containers[id] = &container{ID: id, Names: []string{"/" + name}, Image: req.Image, ImageID: "sha256:img001",
+			Created: time.Now().Unix(), State: "created", Status: "Created", Ports: []any{}, Labels: map[string]string{}}
+		write(w, map[string]any{"Id": id})
+	case p == "/containers/prune" && r.Method == http.MethodPost:
+		n := 0
+		for id, c := range s.containers {
+			if c.State != "running" { delete(s.containers, id); n++ }
+		}
+		write(w, map[string]any{"ContainersDeleted": make([]string, n), "SpaceReclaimed": n * 1024})
+	case p == "/images/prune" && r.Method == http.MethodPost:
+		n := 0
+		for id, i := range s.images {
+			if i.Containers == 0 { delete(s.images, id); n++ }
+		}
+		write(w, map[string]any{"ImagesDeleted": make([]any, n), "SpaceReclaimed": n * 1024})
+	case p == "/volumes/prune" && r.Method == http.MethodPost:
+		n := 0
+		for name := range s.volumes { delete(s.volumes, name); n++ }
+		write(w, map[string]any{"VolumesDeleted": make([]string, n), "SpaceReclaimed": n * 1024})
+	case p == "/networks/prune" && r.Method == http.MethodPost:
+		n := 0
+		for id, net := range s.networks {
+			if len(net.Containers) == 0 { delete(s.networks, id); n++ }
+		}
+		write(w, map[string]any{"NetworksDeleted": make([]string, n)})
+	case p == "/build/prune" && r.Method == http.MethodPost:
+		write(w, map[string]any{"CachesDeleted": []string{}, "SpaceReclaimed": 0})
 	case p == "/containers/json":
 		all := q.Get("all") == "true"
 		out := []container{}
@@ -201,6 +238,24 @@ func (s *State) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		if _, ok := s.images[id]; !ok { fail(w, 404, "没有这个镜像: "+id); return }
 		delete(s.images, id)
 		w.WriteHeader(http.StatusNoContent)
+	case p == "/volumes/create" && r.Method == http.MethodPost:
+		var req struct{ Name, Driver string }
+		raw, _ := io.ReadAll(r.Body)
+		_ = json.Unmarshal(raw, &req)
+		if req.Name == "" { fail(w, 400, "卷名称不能为空"); return }
+		if _, ok := s.volumes[req.Name]; ok { fail(w, 409, "卷已存在"); return }
+		s.volumes[req.Name] = &volume{Name: req.Name, Driver: "local", Mountpoint: "/var/lib/docker/volumes/" + req.Name + "/_data", Scope: "local"}
+		write(w, s.volumes[req.Name])
+	case p == "/networks/create" && r.Method == http.MethodPost:
+		var req struct {
+			Name string `json:"Name"`
+		}
+		raw, _ := io.ReadAll(r.Body)
+		_ = json.Unmarshal(raw, &req)
+		if req.Name == "" { fail(w, 400, "网络名称不能为空"); return }
+		id := s.nextID("net")
+		s.networks[id] = &network{Name: req.Name, ID: id, Driver: "bridge", Scope: "local"}
+		write(w, map[string]any{"Id": id})
 	case p == "/volumes":
 		out := struct{ Volumes []volume `json:"Volumes"` }{Volumes: []volume{}}
 		for _, v := range s.volumes { out.Volumes = append(out.Volumes, *v) }

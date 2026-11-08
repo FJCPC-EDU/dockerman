@@ -17,7 +17,7 @@ export function 定时任务页() {
         <button className="btn btn-primary"><图标 名="加号" 尺寸={15} />新建任务</button>
       </div>
     </div>
-    <section className="card" style={{ flex: 1, display: 'flex', minHeight: 400 }}>
+    <section className="card" style={{ minHeight: 400 }}>
       <空状态 图标名="立方体" 标题="暂无定时任务" 说明="创建任务后，系统会按调度计划在后台执行" 按钮="新建任务" />
     </section>
   </div>

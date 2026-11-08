@@ -2,11 +2,13 @@ import { useEffect, useState } from 'react'
 import { api } from '../api'
 import type { 卷, 网络 } from '../types'
 import { 资源页 } from '../资源页'
-import { 名称单元格, 操作按钮组, 详情面板, 用操作, 提示条 } from '../ui'
+import { 名称单元格, 操作按钮组, 详情面板, 用操作, 提示条, 表单弹窗 } from '../ui'
 import { 网络数据 } from '../data'
 
 export function 数据卷页() {
   const [实时, 设实时] = useState<卷[] | null>(null)
+  const [新建中, 设新建中] = useState(false)
+  const [提交中, 设提交中] = useState(false)
   const { 错误, 消息, 执行 } = 用操作()
 
   const 刷新 = () => api.卷列表().then(设实时).catch(e => 执行('load', () => Promise.reject(e)))
@@ -21,6 +23,19 @@ export function 数据卷页() {
 
   return <>
     <提示条 错误={错误} 消息={消息} />
+    {新建中 && <表单弹窗 标题="新建数据卷" 提交文案="创建" 提交中={提交中}
+      字段={[{ 键: 'name', 标签: '卷名称', 占位: '例如 app-data', 必填: true },
+        { 键: 'driver', 标签: '驱动', 默认: 'local', 提示: '通常保持 local' }]}
+      on取消={() => 设新建中(false)}
+      on提交={async 值 => {
+        设提交中(true)
+        const 成功 = await 执行('create', async () => {
+          await api.创建卷(值.name.trim(), 值.driver.trim() || 'local')
+          await 刷新()
+        }, '数据卷已创建')
+        设提交中(false)
+        if (成功) 设新建中(false)
+      }} />}
     <资源页 配置={{
       统计: [
         { 图标名: '数据卷', 值: 行.length, 标签: '数据卷', 提示: `${行.length} 个匹配`, 色调: 'blue' },
@@ -31,8 +46,10 @@ export function 数据卷页() {
       单行工具栏: true,
       搜索占位: '搜索卷名称...',
       排序: '默认排序',
+      排序选项: ['默认排序', '按名称', '按驱动', '按挂载点'],
+      on刷新: 刷新,
       分组: [{ 项: [{ 标签: '全部' }, { 标签: '已使用' }, { 标签: '未使用' }] }],
-      主按钮: { 标签: '新建卷', 图标: '加号' },
+      主按钮: { 标签: '新建卷', 图标: '加号', 点击: () => 设新建中(true) },
       列: [
         { 键: '名', 标题: '名称', 排序: true, 宽: '200px', 渲染: r => <名称单元格 图标名="数据卷" 色调="blue" 名称={r.名} 副标题={r.驱动} /> },
         { 键: '驱动', 标题: '驱动', 宽: '100px', 渲染: r => <span>{r.驱动}</span> },
@@ -61,6 +78,8 @@ export function 数据卷页() {
 
 export function 网络页() {
   const [实时, 设实时] = useState<网络[] | null>(null)
+  const [新建中, 设新建中] = useState(false)
+  const [提交中, 设提交中] = useState(false)
   const { 错误, 消息, 执行 } = 用操作()
 
   const 刷新 = () => api.网络列表().then(设实时).catch(e => 执行('load', () => Promise.reject(e)))
@@ -92,6 +111,20 @@ export function 网络页() {
 
   return <>
     <提示条 错误={错误} 消息={消息} />
+    {新建中 && <表单弹窗 标题="新建网络" 提交文案="创建" 提交中={提交中}
+      字段={[{ 键: 'name', 标签: '网络名称', 占位: '例如 my-net', 必填: true },
+        { 键: 'subnet', 标签: '子网', 占位: '例如 172.30.0.0/16', 提示: '留空则由 Docker 自动分配' },
+        { 键: 'gateway', 标签: '网关', 占位: '例如 172.30.0.1' }]}
+      on取消={() => 设新建中(false)}
+      on提交={async 值 => {
+        设提交中(true)
+        const 成功 = await 执行('create', async () => {
+          await api.创建网络({ name: 值.name.trim(), subnet: 值.subnet.trim(), gateway: 值.gateway.trim() })
+          await 刷新()
+        }, '网络已创建')
+        设提交中(false)
+        if (成功) 设新建中(false)
+      }} />}
     <资源页 配置={{
     统计: [
       { 图标名: '网络', 值: 行.length, 标签: '网络总数', 提示: `${行.length} 个匹配`, 色调: 'blue' },
@@ -102,8 +135,10 @@ export function 网络页() {
     单行工具栏: true,
     搜索占位: '搜索网络名称...',
     排序: '默认排序',
+    排序选项: ['默认排序', '按名称', '按类型', '按子网', '按容器数'],
+    on刷新: 刷新,
     分组: [{ 项: [{ 标签: '全部' }, { 标签: '已使用' }, { 标签: '未使用' }] }],
-    主按钮: { 标签: '新建网络', 图标: '加号' },
+    主按钮: { 标签: '新建网络', 图标: '加号', 点击: () => 设新建中(true) },
     列: [
       { 键: '名', 标题: '名称', 排序: true, 宽: '240px', 渲染: r => <名称单元格 图标名="网络" 色调="blue" 名称={r.名} 副标题={r.副} 标签={r.系统 ? '系统' : undefined} 标签色="orange" /> },
       { 键: '类型', 标题: '类型', 排序: true, 宽: '110px', 渲染: r => <span>{r.类型}</span> },
@@ -121,6 +156,7 @@ export function 网络页() {
       图标名="网络"
       图标色调="blue"
       按钮={[
+        { 标签: '编辑', 图标名: '编辑', 样式: 'blue', 点击: () => void 执行('edit', () => Promise.reject(new Error('编辑网络需要在引擎侧重建,当前版本未开放'))) },
         { 标签: '删除', 图标名: '删除', 样式: 'danger', 点击: () => 删除(r) },
       ]}
       小卡={[

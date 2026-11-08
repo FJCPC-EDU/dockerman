@@ -18,7 +18,7 @@ export function 用操作() {
       return false
     } finally { 设忙('') }
   }
-  return { 错误, 消息, 忙, 执行 }
+  return { 错误, 消息, 忙, 执行, 设消息, 设错误 }
 }
 
 export function 提示条({ 错误, 消息 }: { 错误: string; 消息: string }) {
@@ -26,6 +26,74 @@ export function 提示条({ 错误, 消息 }: { 错误: string; 消息: string }
     {错误 && <div className="notice err">⚠ {错误}</div>}
     {消息 && <div className="notice ok">✓ {消息}</div>}
   </>
+}
+
+export interface 表单字段 {
+  键: string
+  标签: string
+  占位?: string
+  默认?: string
+  必填?: boolean
+  提示?: string
+  多行?: boolean
+}
+
+// 通用表单弹窗:用于新建容器 / 卷 / 网络等。
+export function 表单弹窗({ 标题, 字段, 提交文案, 提交中, on提交, on取消 }: {
+  标题: string
+  字段: 表单字段[]
+  提交文案?: string
+  提交中?: boolean
+  on提交: (值: Record<string, string>) => void
+  on取消: () => void
+}) {
+  const [值, 设值] = useState<Record<string, string>>(() =>
+    Object.fromEntries(字段.map(f => [f.键, f.默认 ?? ''])))
+  const 缺必填 = 字段.some(f => f.必填 && !String(值[f.键] ?? '').trim())
+
+  return <div className="modal-mask" onClick={on取消}>
+    <div className="modal" onClick={e => e.stopPropagation()} role="dialog" aria-modal="true" aria-label={标题}>
+      <div className="modal-head">
+        <h3 className="modal-title">{标题}</h3>
+        <button className="icon-btn" onClick={on取消} title="关闭">✕</button>
+      </div>
+      <div className="modal-body">
+        {字段.map(f => <label className="form-field" key={f.键}>
+          <span className="form-label">{f.标签}{f.必填 && <em className="req">*</em>}</span>
+          {f.多行
+            ? <textarea className="input" rows={4} value={值[f.键]} placeholder={f.占位}
+              onChange={e => 设值({ ...值, [f.键]: e.target.value })} />
+            : <input className="input" value={值[f.键]} placeholder={f.占位}
+              onChange={e => 设值({ ...值, [f.键]: e.target.value })} />}
+          {f.提示 && <span className="form-hint">{f.提示}</span>}
+        </label>)}
+      </div>
+      <div className="modal-foot">
+        <button className="btn" onClick={on取消}>取消</button>
+        <button className="btn btn-primary" disabled={缺必填 || 提交中} onClick={() => on提交(值)}>
+          {提交中 ? '提交中…' : (提交文案 || '确定')}
+        </button>
+      </div>
+    </div>
+  </div>
+}
+
+// 应用图标:按名称稳定映射到一组配色,避免所有应用都显示同一个通用图标。
+const 图标配色 = [
+  ['#e0f2fe', '#0369a1'], ['#dcfce7', '#15803d'], ['#fef3c7', '#b45309'],
+  ['#ede9fe', '#6d28d9'], ['#fee2e2', '#b91c1c'], ['#cffafe', '#0e7490'],
+  ['#ffe4e6', '#be123c'], ['#e0e7ff', '#4338ca'],
+]
+
+export function 应用图标({ 名称, 尺寸 = 40 }: { 名称: string; 尺寸?: number }) {
+  let h = 0
+  for (let i = 0; i < 名称.length; i++) h = (h * 31 + 名称.charCodeAt(i)) >>> 0
+  const [bg, fg] = 图标配色[h % 图标配色.length]
+  const 字 = (名称.replace(/[^a-zA-Z0-9\u4e00-\u9fa5]/g, '')[0] || '?').toUpperCase()
+  return <div style={{
+    width: 尺寸, height: 尺寸, borderRadius: 尺寸 * 0.26, background: bg, color: fg,
+    display: 'grid', placeItems: 'center', fontWeight: 800, fontSize: 尺寸 * 0.44, flex: '0 0 auto',
+  }} aria-hidden="true">{字}</div>
 }
 
 export type 色调 = 'green' | 'blue' | 'orange' | 'red' | 'gray' | 'violet' | 'cyan'
@@ -37,7 +105,8 @@ export function 统计卡({ 图标名, 值, 标签, 提示, 色调 = 'green', �
   return <div className="stat-card">
     {!图标在右 && 图标元素}
     <div className="stat-body">
-      <div className="stat-line"><span className="stat-value">{值}</span><span className="stat-label">{标签}</span></div>
+      <div className="stat-value">{值}</div>
+      <div className="stat-label">{标签}</div>
       {提示 && <div className="stat-hint">{提示}</div>}
     </div>
     {图标在右 && 图标元素}
@@ -57,8 +126,15 @@ export function 搜索框({ 占位, 值, 变更 }: { 占位: string; 值?: strin
   </div>
 }
 
-export function 排序按钮({ 当前 }: { 当前: string }) {
-  return <button className="sort-btn"><图标 名="排序" 尺寸={14} /><span>{当前}</span><图标 名="下箭头" 尺寸={14} /></button>
+export function 排序按钮({ 当前, 选项, 变更 }: { 当前: string; 选项?: string[]; 变更?: (v: string) => void }) {
+  const 列表 = 选项 && 选项.length ? 选项 : ['默认排序']
+  return <div className="sort-wrap">
+    <图标 名="排序" 尺寸={14} />
+    <select className="sort-select" value={当前} onChange={e => 变更?.(e.target.value)}>
+      {列表.map(o => <option key={o} value={o}>{o}</option>)}
+    </select>
+    <图标 名="下箭头" 尺寸={13} />
+  </div>
 }
 
 export function 分段({ 项, 当前, 变更 }: { 项: { 标签: string; 数量?: number }[]; 当前?: string; 变更?: (v: string) => void }) {

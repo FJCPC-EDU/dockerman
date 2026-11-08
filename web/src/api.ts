@@ -24,6 +24,8 @@ export const api = {
   保存设置: (engine: string) => 请求<设置>('/settings', { method: 'PUT', body: JSON.stringify({ engine }) }),
 
   容器列表: () => 请求<容器[]>('/containers'),
+  创建容器: (data: { name?: string; image: string; ports?: string[]; env?: string[]; command?: string[]; restart?: string; volumes?: string[] }) =>
+    请求<{ message: string; id: string }>('/containers', { method: 'POST', body: JSON.stringify(data) }),
   容器详情: (id: string) => 请求<Record<string, unknown>>(`/containers/${编码(id)}`),
   容器操作: (id: string, action: string) => 请求<{ message: string }>(`/containers/${编码(id)}/${action}`, { method: 'POST' }),
   删除容器: (id: string, force = false) => 请求<{ message: string }>(`/containers/${编码(id)}?force=${force}`, { method: 'DELETE' }),
@@ -61,9 +63,14 @@ export const api = {
   },
 
   卷列表: () => 请求<卷[]>('/volumes'),
+  创建卷: (name: string, driver = 'local') => 请求<{ message: string }>('/volumes', { method: 'POST', body: JSON.stringify({ name, driver }) }),
   删除卷: (name: string) => 请求<{ message: string }>(`/volumes/${编码(name)}`, { method: 'DELETE' }),
   网络列表: () => 请求<网络[]>('/networks'),
+  创建网络: (data: { name: string; driver?: string; subnet?: string; gateway?: string }) =>
+    请求<{ message: string }>('/networks', { method: 'POST', body: JSON.stringify(data) }),
   删除网络: (id: string) => 请求<{ message: string }>(`/networks/${编码(id)}`, { method: 'DELETE' }),
+  清理: (kind: 'containers' | 'images' | 'volumes' | 'networks' | 'build') =>
+    请求<{ message: string; deleted: number; spaceReclaimed: number }>('/prune', { method: 'POST', body: JSON.stringify({ kind }) }),
 
   项目列表: () => 请求<编排项目[]>('/projects'),
   项目详情: (name: string) => 请求<编排项目>(`/projects/${编码(name)}`),

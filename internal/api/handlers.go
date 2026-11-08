@@ -170,6 +170,55 @@ func (s *Server) removeNetwork(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, http.StatusOK, map[string]string{"message": "网络已删除"})
 }
 
+// createContainer 按要求创建容器(不会自动启动)。
+func (s *Server) createContainer(w http.ResponseWriter, r *http.Request) {
+	var req engine.CreateContainerRequest
+	if err := decodeJSON(r, &req); err != nil { writeError(w, http.StatusBadRequest, err.Error()); return }
+	if strings.TrimSpace(req.Image) == "" { writeError(w, http.StatusBadRequest, "镜像不能为空"); return }
+	id, err := s.engine().CreateContainer(r.Context(), req)
+	if err != nil { engineError(w, err); return }
+	writeJSON(w, http.StatusCreated, map[string]string{"message": "容器已创建", "id": id})
+}
+
+func (s *Server) createVolume(w http.ResponseWriter, r *http.Request) {
+	var req struct {
+		Name   string `json:"name"`
+		Driver string `json:"driver"`
+	}
+	if err := decodeJSON(r, &req); err != nil { writeError(w, http.StatusBadRequest, err.Error()); return }
+	if strings.TrimSpace(req.Name) == "" { writeError(w, http.StatusBadRequest, "卷名称不能为空"); return }
+	if err := s.engine().CreateVolume(r.Context(), req.Name, req.Driver); err != nil { engineError(w, err); return }
+	writeJSON(w, http.StatusCreated, map[string]string{"message": "数据卷已创建"})
+}
+
+func (s *Server) createNetwork(w http.ResponseWriter, r *http.Request) {
+	var req struct {
+		Name    string `json:"name"`
+		Driver  string `json:"driver"`
+		Subnet  string `json:"subnet"`
+		Gateway string `json:"gateway"`
+	}
+	if err := decodeJSON(r, &req); err != nil { writeError(w, http.StatusBadRequest, err.Error()); return }
+	if strings.TrimSpace(req.Name) == "" { writeError(w, http.StatusBadRequest, "网络名称不能为空"); return }
+	if err := s.engine().CreateNetwork(r.Context(), req.Name, req.Driver, req.Subnet, req.Gateway); err != nil { engineError(w, err); return }
+	writeJSON(w, http.StatusCreated, map[string]string{"message": "网络已创建"})
+}
+
+// prune 清理指定类型的未使用资源。
+func (s *Server) prune(w http.ResponseWriter, r *http.Request) {
+	var req struct {
+		Kind string `json:"kind"`
+	}
+	if err := decodeJSON(r, &req); err != nil { writeError(w, http.StatusBadRequest, err.Error()); return }
+	res, err := s.engine().Prune(r.Context(), req.Kind)
+	if err != nil { engineError(w, err); return }
+	writeJSON(w, http.StatusOK, map[string]any{
+		"message":        "清理完成",
+		"deleted":        len(res.Deleted),
+		"spaceReclaimed": res.SpaceReclaimed,
+	})
+}
+
 // listProjects 扫描项目根目录,并用 Docker 里 compose 项目的标签补运行状态。
 func (s *Server) listProjects(w http.ResponseWriter, r *http.Request) {
 	items, err := s.Projects.Scan()

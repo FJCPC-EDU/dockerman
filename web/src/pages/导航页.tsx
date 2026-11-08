@@ -1,5 +1,5 @@
 import { useState } from 'react'
-import { 搜索框 } from '../ui'
+import { 搜索框, 应用图标 } from '../ui'
 import { 图标 } from '../icons'
 import { 导航应用 } from '../data'
 
@@ -30,7 +30,7 @@ export function 导航页() {
       </div>
       <div className="nav-page-grid">
         {列表.map(a => <div className="nav-app" key={a.名}>
-          <div className="nav-app-icon"><图标 名="容器" 尺寸={24} /></div>
+          <应用图标 名称={a.名} 尺寸={48} />
           <div className="nav-app-name">{a.名}</div>
           <span className="chip chip-blue">AUTO</span>
           <button className="nav-app-link"><图标 名="链接" 尺寸={12} />内网</button>

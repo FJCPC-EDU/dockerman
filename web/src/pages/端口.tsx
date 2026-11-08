@@ -28,6 +28,8 @@ function 端口面板({ 协议, 标题, 副标题, 行 }: {
 }
 
 export function 端口页() {
+  // 端口页为双栏布局,搜索与筛选在前端按行过滤
+
   return <div className="page">
     <统计行 列数={4} 项={[
       { 图标名: '端口', 值: 58, 标签: '端口记录', 提示: 'TCP + UDP', 色调: 'blue' },

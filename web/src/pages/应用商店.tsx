@@ -1,5 +1,5 @@
 import { useState } from 'react'
-import { 搜索框, 分段 } from '../ui'
+import { 搜索框, 分段, 应用图标 } from '../ui'
 import { 图标 } from '../icons'
 import { 商店分类, 商店应用 } from '../data'
 
@@ -24,7 +24,7 @@ export function 应用商店页() {
     <div className="appstore-grid">
       {列表.map(a => <article className="app-card" key={a.名}>
         <div className="app-top">
-          <div className="app-icon"><图标 名="应用商店" 尺寸={21} /></div>
+          <应用图标 名称={a.名} 尺寸={40} />
           <div style={{ minWidth: 0 }}>
             <div className="app-name">{a.名}</div>
             <div className="app-ver">latest</div>

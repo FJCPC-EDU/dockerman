@@ -2,7 +2,7 @@ import { useEffect, useState } from 'react'
 import { api } from '../api'
 import type { 容器 } from '../types'
 import { 资源页 } from '../资源页'
-import { 名称单元格, 状态文字, 操作按钮组, 详情面板, 用操作, 提示条 } from '../ui'
+import { 名称单元格, 状态文字, 操作按钮组, 详情面板, 用操作, 提示条, 表单弹窗 } from '../ui'
 
 type 行 = { 名: string; 短ID: string; 镜像: string; 状态: string; 资源: string; 端口: string }
 
@@ -22,6 +22,8 @@ export function 容器页() {
   const [实时, 设实时] = useState<容器[] | null>(null)
   const [选中, 设选中] = useState(0)
   const [日志, 设日志] = useState<string>('')
+  const [新建中, 设新建中] = useState(false)
+  const [提交中, 设提交中] = useState(false)
   const { 错误, 消息, 忙, 执行 } = 用操作()
 
   const 刷新 = () => api.容器列表().then(设实时).catch(e => 执行('load', () => Promise.reject(e)))
@@ -70,6 +72,34 @@ export function 容器页() {
 
   return <>
     <提示条 错误={错误} 消息={消息} />
+    {新建中 && <表单弹窗
+      标题="新建容器"
+      提交文案="创建"
+      提交中={提交中}
+      字段={[
+        { 键: 'name', 标签: '容器名称', 占位: '例如 my-app', 提示: '留空则由 Docker 自动生成' },
+        { 键: 'image', 标签: '镜像', 占位: '例如 alpine:3.19', 必填: true },
+        { 键: 'ports', 标签: '端口映射', 占位: '8080:80,443:443', 提示: '逗号分隔,格式 宿主机:容器' },
+        { 键: 'env', 标签: '环境变量', 占位: 'TZ=Asia/Shanghai,DEBUG=1', 提示: '逗号分隔,格式 KEY=VALUE' },
+        { 键: 'restart', 标签: '重启策略', 占位: 'no / always / unless-stopped', 默认: 'unless-stopped' },
+      ]}
+      on取消={() => 设新建中(false)}
+      on提交={async 值 => {
+        设提交中(true)
+        const 成功 = await 执行('create', async () => {
+          await api.创建容器({
+            name: 值.name.trim() || undefined,
+            image: 值.image.trim(),
+            ports: 值.ports ? 值.ports.split(',').map(s => s.trim()).filter(Boolean) : [],
+            env: 值.env ? 值.env.split(',').map(s => s.trim()).filter(Boolean) : [],
+            restart: 值.restart.trim() || 'no',
+          })
+          await 刷新()
+        }, '容器已创建')
+        设提交中(false)
+        if (成功) 设新建中(false)
+      }}
+    />}
     <资源页 选中={选中} on选中={设选中} 配置={{
       统计: [
         { 图标名: '容器', 值: 行.length, 标签: '容器总数', 提示: `${行.length} 个匹配`, 色调: 'green' },
@@ -82,8 +112,10 @@ export function 容器页() {
       单行工具栏: true,
       搜索占位: '搜索容器名称或镜像...',
       排序: '默认排序',
+      排序选项: ['默认排序', '按名称', '按镜像', '按状态', '按端口'],
+      on刷新: 刷新,
       分组: [{ 项: [{ 标签: '全部', 数量: 行.length }, { 标签: '运行中', 数量: 运行中 }, { 标签: '其它', 数量: 0 }, { 标签: '已停止', 数量: 已完成 }] }],
-      主按钮: { 标签: '新建容器', 图标: '加号' },
+      主按钮: { 标签: '新建容器', 图标: '加号', 点击: () => 设新建中(true) },
       列: [
         { 键: '名', 标题: '名称', 排序: true, 宽: '230px', 渲染: r => <名称单元格 图标名="容器" 名称={r.名} 副标题={r.短ID} /> },
         { 键: '镜像', 标题: '镜像', 排序: true, 宽: '210px', 渲染: r => <span className="mono">{r.镜像}</span> },
@@ -106,10 +138,10 @@ export function 容器页() {
         按钮={[
           { 标签: '停止', 图标名: '停止', 样式: 'danger', 点击: () => 动作(r, 'stop', `容器「${r.名}」已停止`) },
           { 标签: '重启', 图标名: '重放', 样式: 'warn', 点击: () => 动作(r, 'restart', `容器「${r.名}」已重启`) },
-          { 标签: '暂停', 图标名: '停止', 样式: 'blue', 点击: () => 动作(r, 'pause', `容器「${r.名}」已暂停`) },
-          { 标签: '恢复', 图标名: '播放', 样式: 'blue', 点击: () => 动作(r, 'unpause', `容器「${r.名}」已恢复`) },
+          { 标签: 'Logs', 图标名: '日志', 样式: 'blue', 点击: () => 行对象 && api.容器日志(行对象.Id).then(x => 设日志(x.logs)).catch(() => {}) },
+          { 标签: '终端', 图标名: '终端', 样式: 'blue', 点击: () => void 执行('term', () => Promise.reject(new Error('终端需要 WebSocket 支持,当前版本未实现'))) },
         ]}
-        小卡={[{ 标签: '公开端口', 值: r.端口 === '-' ? '0' : '1' }, { 标签: '资源', 值: r.资源 }]}
+        小卡={[{ 标签: '公开端口', 值: r.端口 === '-' ? '0' : '1' }, { 标签: '已运行时间', 值: r.状态 === '运行中' ? '运行中' : '-' }]}
         信息卡={[{ 标题: '端口 / 资源', 行: [{ 键: 'PORT', 值: r.端口 }, { 键: 'CPU', 值: '-' }, { 键: 'MEM', 值: '-' }] }]}
         日志={{ 标题: `容器日志${行对象 ? ' · ' + 行对象.Id.slice(0, 12) : ''}`, 实时: !!行对象, 行: 日志行 }}
       />,

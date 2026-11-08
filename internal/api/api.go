@@ -34,6 +34,7 @@ func (s *Server) Handler() http.Handler {
 	mux.HandleFunc("PUT /api/settings", s.putSettings)
 
 	mux.HandleFunc("GET /api/containers", s.listContainers)
+	mux.HandleFunc("POST /api/containers", s.createContainer)
 	mux.HandleFunc("GET /api/containers/{id}", s.getContainer)
 	mux.HandleFunc("POST /api/containers/{id}/{action}", s.containerAction)
 	mux.HandleFunc("DELETE /api/containers/{id}", s.removeContainer)
@@ -46,9 +47,12 @@ func (s *Server) Handler() http.Handler {
 	mux.HandleFunc("DELETE /api/images/{id}", s.removeImage)
 
 	mux.HandleFunc("GET /api/volumes", s.listVolumes)
+	mux.HandleFunc("POST /api/volumes", s.createVolume)
 	mux.HandleFunc("DELETE /api/volumes/{name}", s.removeVolume)
 	mux.HandleFunc("GET /api/networks", s.listNetworks)
+	mux.HandleFunc("POST /api/networks", s.createNetwork)
 	mux.HandleFunc("DELETE /api/networks/{id}", s.removeNetwork)
+	mux.HandleFunc("POST /api/prune", s.prune)
 
 	mux.HandleFunc("GET /api/projects", s.listProjects)
 	mux.HandleFunc("POST /api/projects", s.createProject)
