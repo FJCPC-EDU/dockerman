@@ -4,6 +4,7 @@ import (
 	"net/http"
 	"sort"
 	"strconv"
+	"strings"
 )
 
 // PortEntry 是一条端口占用记录。
@@ -79,5 +80,27 @@ func (s *Server) listPorts(w http.ResponseWriter, r *http.Request) {
 		"udp":   udp,
 		"scope": "container",
 		"note":  "只统计容器发布的端口;宿主机自身的监听端口在容器内不可见",
+		"notes": s.Store.PortNotes(),
 	})
+}
+
+// setPortNote 保存单条端口备注。
+func (s *Server) setPortNote(w http.ResponseWriter, r *http.Request) {
+	var req struct {
+		Key  string `json:"key"`
+		Note string `json:"note"`
+	}
+	if err := decodeJSON(r, &req); err != nil {
+		writeError(w, http.StatusBadRequest, err.Error())
+		return
+	}
+	if strings.TrimSpace(req.Key) == "" {
+		writeError(w, http.StatusBadRequest, "缺少端口标识")
+		return
+	}
+	if err := s.Store.SetPortNote(req.Key, req.Note); err != nil {
+		writeError(w, http.StatusInternalServerError, err.Error())
+		return
+	}
+	writeJSON(w, http.StatusOK, map[string]any{"message": "备注已保存", "notes": s.Store.PortNotes()})
 }

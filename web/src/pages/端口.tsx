@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from 'react'
+import { useEffect, useMemo, useRef, useState } from 'react'
 import { api } from '../api'
 import { 统计行, 搜索框, 分段, 用操作, 提示条 } from '../ui'
 import { 图标 } from '../icons'
@@ -64,13 +64,21 @@ export function 端口页() {
   const 刷新 = () => {
     设载入中(true)
     api.端口列表()
-      .then(r => { 设TCP(r.tcp ?? []); 设UDP(r.udp ?? []); 设说明(r.note ?? '') })
+      .then(r => { 设TCP(r.tcp ?? []); 设UDP(r.udp ?? []); 设说明(r.note ?? ''); 设备注Map(r.notes ?? {}) })
       .catch(e => 执行('load', () => Promise.reject(e)))
       .finally(() => 设载入中(false))
   }
   useEffect(() => { 刷新() }, [])
 
-  const 设备注 = (k: string, v: string) => 设备注Map(prev => ({ ...prev, [k]: v }))
+  // 备注改动防抖落盘,避免每敲一个字就写文件
+  const 落盘定时器 = useRef<ReturnType<typeof setTimeout> | null>(null)
+  const 设备注 = (k: string, v: string) => {
+    设备注Map(prev => ({ ...prev, [k]: v }))
+    if (落盘定时器.current) clearTimeout(落盘定时器.current)
+    落盘定时器.current = setTimeout(() => {
+      api.保存端口备注(k, v).catch(() => {})
+    }, 600)
+  }
 
   const 过滤 = (列表: 端口行[]) => 列表.filter(r =>
     (状态筛选 === '全部' || r.state === 状态筛选) &&

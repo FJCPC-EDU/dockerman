@@ -8,6 +8,7 @@ import (
 	"os"
 	"path/filepath"
 	"sort"
+	"strings"
 	"sync"
 	"time"
 )
@@ -29,8 +30,9 @@ type NavItem struct {
 }
 
 type file struct {
-	NextID int64     `json:"nextId"`
-	Nav    []NavItem `json:"nav"`
+	NextID    int64             `json:"nextId"`
+	Nav       []NavItem         `json:"nav"`
+	PortNotes map[string]string `json:"portNotes,omitempty"`
 }
 
 // Store 绑定一个数据目录。
@@ -138,6 +140,32 @@ func (s *Store) DeleteNav(id int64) error {
 		}
 	}
 	return os.ErrNotExist
+}
+
+// PortNotes 返回端口备注(键形如 "tcp:8080")。
+func (s *Store) PortNotes() map[string]string {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	out := make(map[string]string, len(s.data.PortNotes))
+	for k, v := range s.data.PortNotes {
+		out[k] = v
+	}
+	return out
+}
+
+// SetPortNote 写入一条端口备注;值为空表示删除。
+func (s *Store) SetPortNote(key, note string) error {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if s.data.PortNotes == nil {
+		s.data.PortNotes = map[string]string{}
+	}
+	if note = strings.TrimSpace(note); note == "" {
+		delete(s.data.PortNotes, key)
+	} else {
+		s.data.PortNotes[key] = note
+	}
+	return s.save()
 }
 
 // save 需在持锁状态下调用。

@@ -36,10 +36,16 @@ if (首端口) {
   await p.waitForTimeout(300)
 }
 
-// 备注
+// 备注:输入后应写入后端,刷新页面仍然存在
 await p.locator('.note-input').first().fill('测试备注')
-await p.waitForTimeout(200)
+await p.waitForTimeout(1200)
 check('备注可输入', (await p.locator('.note-input').first().inputValue()) === '测试备注')
+const 备注接口 = await (await fetch(BASE + '/api/ports')).json()
+check('备注已落盘', Object.values(备注接口.notes || {}).includes('测试备注'), JSON.stringify(备注接口.notes))
+await p.reload({ waitUntil: 'networkidle' })
+await p.waitForTimeout(1500)
+const 刷新后备注 = await p.locator('.note-input').first().inputValue().catch(() => '')
+check('刷新后备注仍在', 刷新后备注 === '测试备注', 刷新后备注)
 
 // 复制
 await p.locator('button[title="复制端口"]').first().click()

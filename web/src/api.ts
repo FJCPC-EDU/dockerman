@@ -87,7 +87,8 @@ export const api = {
 
   自更新信息: () => 请求<{ containerId: string; image: string; revision: string; project: string; workingDir: string; configFile: string; canUpdate: boolean; reason?: string }>('/self-update'),
   自更新: (image?: string) => 请求<{ message: string; image: string; project: string }>('/self-update', { method: 'POST', body: JSON.stringify({ image }) }),
-  端口列表: () => 请求<{ tcp: { port: string; proto: string; source: string; state: string; service: string; detail: string }[]; udp: { port: string; proto: string; source: string; state: string; service: string; detail: string }[]; scope: string; note: string }>('/ports'),
+  端口列表: () => 请求<{ tcp: { port: string; proto: string; source: string; state: string; service: string; detail: string }[]; udp: { port: string; proto: string; source: string; state: string; service: string; detail: string }[]; scope: string; note: string; notes?: Record<string, string> }>('/ports'),
+  保存端口备注: (key: string, note: string) => 请求<{ message: string; notes: Record<string, string> }>('/ports/notes', { method: 'POST', body: JSON.stringify({ key, note }) }),
   清理候选: () => 请求<{ groups: { group: string; icon: string; risk: string; kind: string; items: { name: string; detail: string; size: number; kind: string; ident: string }[]; size: number }[]; totalSize: number }>('/cleanup/candidates'),
   应用商店列表: () => 请求<{
     source: string
