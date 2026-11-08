@@ -21,7 +21,6 @@ data/
 
 web/tsconfig.tsbuildinfo
 
-
-# ������ĿĿ¼(�û�����,������ӳ��)
-project/
-
+# 编排项目目录(用户数据,宿主机映射)。仅忽略仓库根目录下的 project/,
+# 不能写成 project/ —— 那样会把 internal/project 源码也一起忽略。
+/project/
