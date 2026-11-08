@@ -1,5 +1,5 @@
 # 直接使用 GHCR 上已构建好的镜像(由 .github/workflows/ghcr.yml 发布)。
-# 用法: docker compose pull && docker compose up -d
+# 用法: docker compose pull && docker compose up -d --force-recreate
 services:
   dockerman:
     image: ghcr.io/wjma-git/dockerman:latest
@@ -14,6 +14,11 @@ services:
       - /var/run/docker.sock:/var/run/docker.sock
       # 编排项目根目录:每个子文件夹放一份 compose 即视为一个项目
       - ./project:/app/project
+      # 应用自身数据(导航条目等)
+      - ./data:/app/data
+      # 可选:挂载宿主机 daemon.json 后,面板才能就地修改镜像加速与拉取代理。
+      # 取消注释前请确认你知道自己在改宿主机的 Docker 配置。
+      # - /etc/docker:/etc/docker
     healthcheck:
       test: ["CMD-SHELL", "wget -qO- http://127.0.0.1:8080/api/health || exit 1"]
       interval: 30s

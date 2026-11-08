@@ -1,4 +1,4 @@
-import type { 容器, 镜像, 卷, 网络, 编排项目, 总览, 设置, 健康, 拉取进度 } from './types'
+import type { 容器, 镜像, 卷, 网络, 编排项目, 总览, 设置, 健康, 拉取进度, 导航项 } from './types'
 
 async function 请求<T>(路径: string, 选项?: RequestInit): Promise<T> {
   const 响应 = await fetch(`/api${路径}`, {
@@ -71,6 +71,35 @@ export const api = {
   删除网络: (id: string) => 请求<{ message: string }>(`/networks/${编码(id)}`, { method: 'DELETE' }),
   清理: (kind: 'containers' | 'images' | 'volumes' | 'networks' | 'build') =>
     请求<{ message: string; deleted: number; spaceReclaimed: number }>('/prune', { method: 'POST', body: JSON.stringify({ kind }) }),
+
+  读取镜像配置: () => 请求<{
+    path: string
+    registryMirrors: string[] | null
+    proxies: Record<string, string> | null
+    effectiveMirrors: string[] | null
+    writable: boolean
+    reason?: string
+    hint?: string
+    readError?: string
+  }>('/docker/daemon-config'),
+  保存镜像配置: (data: { registryMirrors: string[]; proxies: Record<string, string> }) =>
+    请求<{ message: string; restartRequired: boolean }>('/docker/daemon-config', { method: 'PUT', body: JSON.stringify(data) }),
+
+  端口列表: () => 请求<{ tcp: { port: string; proto: string; source: string; state: string; service: string; detail: string }[]; udp: { port: string; proto: string; source: string; state: string; service: string; detail: string }[]; scope: string; note: string }>('/ports'),
+  清理候选: () => 请求<{ groups: { group: string; icon: string; risk: string; kind: string; items: { name: string; detail: string; size: number; kind: string; ident: string }[]; size: number }[]; totalSize: number }>('/cleanup/candidates'),
+  应用商店列表: () => 请求<{
+    source: string
+    note: string
+    generated: string
+    apps: { id: number; name: string; category: string; description: string; version: string; logo: string; website: string; file: string }[]
+  }>('/appstore/apps'),
+  应用商店详情: (id: number | string) => 请求<{ compose: string; dotenv?: string; schema?: unknown }>('/appstore/apps/' + id),
+
+  导航列表: () => 请求<导航项[]>('/navigation'),
+  导航分类: () => 请求<string[]>('/navigation/categories'),
+  创建导航: (data: Partial<导航项>) => 请求<导航项>('/navigation', { method: 'POST', body: JSON.stringify(data) }),
+  更新导航: (id: number, data: Partial<导航项>) => 请求<导航项>(`/navigation/${id}`, { method: 'PUT', body: JSON.stringify(data) }),
+  删除导航: (id: number) => 请求<{ message: string }>(`/navigation/${id}`, { method: 'DELETE' }),
 
   项目列表: () => 请求<编排项目[]>('/projects'),
   项目详情: (name: string) => 请求<编排项目>(`/projects/${编码(name)}`),

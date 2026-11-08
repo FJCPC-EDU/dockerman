@@ -16,6 +16,7 @@ import (
 	"dockerman/internal/api"
 	"dockerman/internal/engine"
 	"dockerman/internal/project"
+	"dockerman/internal/store"
 )
 
 func main() {
@@ -23,6 +24,7 @@ func main() {
 	engineHost := flag.String("engine", "", "Docker 引擎地址(tcp://host:port 或 unix://路径)")
 	webDir := flag.String("web", "", "前端产物目录,为空则自动探测 ./web/dist")
 	projectRoot := flag.String("project-root", "project", "编排项目根目录:每个子目录放一份 compose 即一个项目")
+	dataDir := flag.String("data", "data", "应用数据目录(导航条目等)")
 	flag.Parse()
 
 	if *webDir == "" {
@@ -36,7 +38,11 @@ func main() {
 	if err != nil {
 		log.Fatalf("项目根目录初始化失败: %v", err)
 	}
-	srv := &api.Server{Engine: eng, Projects: projects}
+	st, err := store.Open(*dataDir)
+	if err != nil {
+		log.Fatalf("数据目录初始化失败: %v", err)
+	}
+	srv := &api.Server{Engine: eng, Projects: projects, Store: st}
 	if info, err := os.Stat(*webDir); err == nil && info.IsDir() {
 		srv.Web = http.Dir(filepath.Clean(*webDir))
 		log.Printf("已加载前端产物: %s", *webDir)

@@ -17,6 +17,8 @@ services:
       - /var/run/docker.sock:/var/run/docker.sock
       # 编排项目根目录:每个子文件夹放一份 compose 即视为一个项目
       - ./project:/app/project
+      # 应用自身数据(导航条目等)
+      - ./data:/app/data
     healthcheck:
       test: ["CMD-SHELL", "wget -qO- http://127.0.0.1:8080/api/health || exit 1"]
       interval: 30s

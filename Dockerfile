@@ -27,9 +27,10 @@ COPY --from=frontend /src/web/dist /app/web/dist
 # 运行时需要 docker CLI(编排页会调用 docker compose)与 docker.sock 访问。
 RUN apk add --no-cache docker-cli docker-cli-compose
 EXPOSE 8080
-# 编排项目根目录:宿主机上每个子文件夹放一份 compose 即一个项目。
-VOLUME ["/app/project"]
+# /app/project: 编排项目根目录(每个子文件夹一份 compose)
+# /app/data:    应用自身数据(导航条目等)
+VOLUME ["/app/project", "/app/data"]
 HEALTHCHECK --interval=30s --timeout=3s --start-period=5s --retries=3 \
   CMD wget -qO- http://127.0.0.1:8080/api/health || exit 1
 ENTRYPOINT ["/app/dockerman"]
-CMD ["-addr", "0.0.0.0:8080", "-engine", "unix:///var/run/docker.sock", "-web", "/app/web/dist", "-project-root", "/app/project"]
+CMD ["-addr", "0.0.0.0:8080", "-engine", "unix:///var/run/docker.sock", "-web", "/app/web/dist", "-project-root", "/app/project", "-data", "/app/data"]

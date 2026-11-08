@@ -11,12 +11,14 @@ import (
 
 	"dockerman/internal/engine"
 	"dockerman/internal/project"
+	"dockerman/internal/store"
 )
 
 type Server struct {
 	mu       sync.RWMutex
 	Engine   *engine.Client
 	Projects *project.Manager
+	Store    *store.Store
 	Web      http.FileSystem
 }
 
@@ -53,6 +55,18 @@ func (s *Server) Handler() http.Handler {
 	mux.HandleFunc("POST /api/networks", s.createNetwork)
 	mux.HandleFunc("DELETE /api/networks/{id}", s.removeNetwork)
 	mux.HandleFunc("POST /api/prune", s.prune)
+	mux.HandleFunc("GET /api/cleanup/candidates", s.cleanupCandidates)
+	mux.HandleFunc("GET /api/ports", s.listPorts)
+	mux.HandleFunc("GET /api/docker/daemon-config", s.getDaemonConfig)
+	mux.HandleFunc("PUT /api/docker/daemon-config", s.putDaemonConfig)
+
+	mux.HandleFunc("GET /api/navigation", s.listNavigation)
+	mux.HandleFunc("POST /api/navigation", s.createNavigation)
+	mux.HandleFunc("GET /api/navigation/categories", s.listNavigationCategories)
+	mux.HandleFunc("PUT /api/navigation/{id}", s.updateNavigation)
+	mux.HandleFunc("DELETE /api/navigation/{id}", s.deleteNavigation)
+	mux.HandleFunc("GET /api/appstore/apps", s.listAppStoreApps)
+	mux.HandleFunc("GET /api/appstore/apps/{id}", s.getAppStoreApp)
 
 	mux.HandleFunc("GET /api/projects", s.listProjects)
 	mux.HandleFunc("POST /api/projects", s.createProject)

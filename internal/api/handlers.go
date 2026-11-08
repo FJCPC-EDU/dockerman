@@ -170,6 +170,62 @@ func (s *Server) removeNetwork(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, http.StatusOK, map[string]string{"message": "网络已删除"})
 }
 
+// getDaemonConfig 返回 daemon.json 当前内容、引擎实际生效的加速地址,以及能否就地修改。
+func (s *Server) getDaemonConfig(w http.ResponseWriter, r *http.Request) {
+	cfg, path, err := engine.ReadDaemonConfig()
+	可写, 原因 := engine.DaemonConfigWritable()
+	resp := map[string]any{
+		"path":            path,
+		"registryMirrors": cfg.RegistryMirrors,
+		"proxies":         cfg.Proxies,
+		"writable":        可写,
+		"effectiveMirrors": s.engine().EffectiveMirrors(r.Context()),
+	}
+	if err != nil {
+		resp["readError"] = err.Error()
+	}
+	if !可写 {
+		resp["reason"] = 原因
+		resp["hint"] = "容器运行时需要把宿主机的 /etc/docker 挂载进容器才能就地修改;否则请在宿主机上手动编辑 daemon.json 后重启 Docker。"
+	}
+	writeJSON(w, http.StatusOK, resp)
+}
+
+// putDaemonConfig 写入 registry-mirrors 与 proxies,保留 daemon.json 里其他配置。
+func (s *Server) putDaemonConfig(w http.ResponseWriter, r *http.Request) {
+	var req struct {
+		RegistryMirrors *[]string         `json:"registryMirrors"`
+		Proxies         map[string]string `json:"proxies"`
+	}
+	if err := decodeJSON(r, &req); err != nil {
+		writeError(w, http.StatusBadRequest, err.Error())
+		return
+	}
+	if 可写, 原因 := engine.DaemonConfigWritable(); !可写 {
+		writeError(w, http.StatusBadRequest, "daemon.json 不可写:"+原因)
+		return
+	}
+	var mirrors []string
+	if req.RegistryMirrors != nil {
+		for _, m := range *req.RegistryMirrors {
+			if m = strings.TrimSpace(m); m != "" {
+				mirrors = append(mirrors, m)
+			}
+		}
+		if mirrors == nil {
+			mirrors = []string{}
+		}
+	}
+	if err := engine.SaveDaemonConfig(mirrors, req.Proxies); err != nil {
+		writeError(w, http.StatusInternalServerError, "写入 daemon.json 失败:"+err.Error())
+		return
+	}
+	writeJSON(w, http.StatusOK, map[string]any{
+		"message": "已写入 daemon.json,需要重启 Docker 服务后生效",
+		"restartRequired": true,
+	})
+}
+
 // createContainer 按要求创建容器(不会自动启动)。
 func (s *Server) createContainer(w http.ResponseWriter, r *http.Request) {
 	var req engine.CreateContainerRequest

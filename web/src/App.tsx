@@ -52,7 +52,7 @@ export default function App() {
 
   let 内容
   switch (路径) {
-    case '/': 内容 = <仪表盘页 />; break
+    case '/': 内容 = <仪表盘页 跳转={切换} />; break
     case '/navigation': 内容 = <导航页 />; break
     case '/appstore': 内容 = <应用商店页 跳转={切换} />; break
     case '/tutorials': 内容 = <教程页 />; break
@@ -65,7 +65,7 @@ export default function App() {
     case '/networks': 内容 = <网络页 />; break
     case '/ports': 内容 = <端口页 />; break
     case '/settings': 内容 = <设置页 />; break
-    default: 内容 = <仪表盘页 />
+    default: 内容 = <仪表盘页 跳转={切换} />
   }
 
   return <div className="layout">

@@ -35,6 +35,8 @@ for (const p of PAGES) {
       }
       // 文本被单行裁切(ellipsis 是故意的,排除)
       const 文本 = (el.textContent || '').trim()
+      // -webkit-line-clamp 是有意的多行截断,不算缺陷
+      if (cs.webkitLineClamp && cs.webkitLineClamp !== 'none') continue
       if (文本 && el.children.length === 0 && el.scrollHeight > el.clientHeight + 4 && cs.overflowY === 'hidden') {
         out.裁切.push(`${el.tagName} "${文本.slice(0, 24)}"`)
       }
