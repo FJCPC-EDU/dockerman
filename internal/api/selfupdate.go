@@ -91,31 +91,29 @@ func (s *Server) selfUpdate(w http.ResponseWriter, r *http.Request) {
 		writeError(w, http.StatusBadRequest, "当前容器不是由 docker compose 创建,请手动更新")
 		return
 	}
-	image := strings.TrimSpace(req.Image)
-	if image == "" {
-		image = 自身.Image
+	// helper 容器用当前镜像启动即可(它只需要 docker CLI);真正的拉取交给 compose。
+	镜像引用 := strings.TrimSpace(req.Image)
+	if 镜像引用 == "" {
+		镜像引用 = 自身.Image
 	}
 	if _, err := exec.LookPath("docker"); err != nil {
 		writeError(w, http.StatusBadRequest, "容器内没有 docker CLI,无法自更新")
 		return
 	}
 
-	// 先拉镜像;失败就直接返回,不动现有容器
-	if err := s.engine().PullImage(r.Context(), image, nil); err != nil {
-		writeError(w, http.StatusBadGateway, "拉取镜像失败: "+err.Error())
-		return
-	}
-
-	// 派生一次性容器执行重建。它独立于本进程,即使本容器被替换也能跑完。
+	// 派生一次性容器执行「拉取 + 重建」。它独立于本进程,即使本容器被替换也能跑完。
+	// pull 交给 compose 按 compose 文件里的镜像引用执行,避免容器 Image 字段是镜像 ID 时拉不到。
+	脚本 := "docker compose -p " + shellQuote(自身.Project) +
+		" -f " + shellQuote(自身.ConfigFile) + " pull" +
+		" && docker compose -p " + shellQuote(自身.Project) +
+		" -f " + shellQuote(自身.ConfigFile) + " up -d --force-recreate"
 	args := []string{
 		"run", "--rm",
 		"-v", "/var/run/docker.sock:/var/run/docker.sock",
 		"-v", 自身.WorkingDir + ":" + 自身.WorkingDir,
 		"-w", 自身.WorkingDir,
 		"--entrypoint", "sh",
-		image, "-c",
-		"docker compose -p " + shellQuote(自身.Project) +
-			" -f " + shellQuote(自身.ConfigFile) + " up -d --force-recreate",
+		镜像引用, "-c", 脚本,
 	}
 	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Minute)
 	go func() {
@@ -129,7 +127,7 @@ func (s *Server) selfUpdate(w http.ResponseWriter, r *http.Request) {
 
 	writeJSON(w, http.StatusAccepted, map[string]any{
 		"message": "已开始拉取镜像并重建容器,页面稍后会自动断开重连",
-		"image":   image,
+		"image":   镜像引用,
 		"project": 自身.Project,
 	})
 }

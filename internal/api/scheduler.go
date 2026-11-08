@@ -4,6 +4,7 @@ import (
 	"context"
 	"fmt"
 	"log"
+	"os"
 	"os/exec"
 	"path/filepath"
 	"strings"
@@ -86,6 +87,8 @@ func (s *Server) executeTask(ctx context.Context, t store.ScheduledTask) (string
 		if err != nil {
 			return "失败", "读取容器列表失败: " + err.Error()
 		}
+		// 面板自己是容器时,不允许通过定时任务操作它,否则任务会把执行者一起重启掉
+		本机, _ := os.Hostname()
 		var id string
 		for _, ct := range containers {
 			if ct.Name() == t.Target || strings.HasPrefix(ct.ID, t.Target) {
@@ -95,6 +98,9 @@ func (s *Server) executeTask(ctx context.Context, t store.ScheduledTask) (string
 		}
 		if id == "" {
 			return "失败", "找不到容器: " + t.Target
+		}
+		if strings.HasPrefix(id, 本机) {
+			return "失败", "不能通过定时任务操作面板自身容器"
 		}
 		if err := s.engine().ContainerAction(c, id, t.Action); err != nil {
 			return "失败", err.Error()
