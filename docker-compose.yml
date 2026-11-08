@@ -10,8 +10,10 @@ services:
     environment:
       TZ: Asia/Shanghai
     volumes:
+      # 让面板管理宿主机的 Docker;编排页调用 docker compose 也依赖它
       - /var/run/docker.sock:/var/run/docker.sock
-      - ./data:/app/data
+      # 编排项目根目录:每个子文件夹放一份 compose 即视为一个项目
+      - ./project:/app/project
     healthcheck:
       test: ["CMD-SHELL", "wget -qO- http://127.0.0.1:8080/api/health || exit 1"]
       interval: 30s
