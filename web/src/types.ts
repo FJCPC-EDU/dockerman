@@ -86,18 +86,30 @@ export interface 拉取进度 {
 }
 
 export interface 导航项 {
-  id: number
+  container: string
   title: string
-  url: string
   lanUrl: string
   wanUrl: string
-  icon: string
   category: string
   auto: boolean
-  container?: string
   port?: string
-  createdAt?: string
-  updatedAt?: string
+  overridden: boolean
 }
 
 export type 页面 = '总览' | '容器' | '镜像' | '编排' | '卷' | '网络' | '设置'
+
+export interface 定时任务 {
+  id: number
+  name: string
+  kind: 'container' | 'compose'
+  target: string
+  action: 'start' | 'stop' | 'restart'
+  schedule: string
+  enabled: boolean
+  describe?: string
+  lastRun?: string
+  lastStatus?: string
+  lastError?: string
+  nextRun?: string
+  createdAt?: string
+}

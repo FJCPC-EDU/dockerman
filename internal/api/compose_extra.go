@@ -1,0 +1,283 @@
+package api
+
+import (
+	"context"
+	"crypto/sha256"
+	"encoding/hex"
+	"errors"
+	"net/http"
+	"net/url"
+	"os"
+	"os/exec"
+	"path/filepath"
+	"regexp"
+	"strconv"
+	"strings"
+	"time"
+)
+
+// composeFileNames 与 project 包保持一致。
+var composeFileNames = []string{"compose.yaml", "compose.yml", "docker-compose.yml", "docker-compose.yaml"}
+
+// 只允许 http/https/ssh 形式的仓库地址,拒绝本地路径,避免读到宿主机文件。
+func validRepoURL(raw string) (string, error) {
+	raw = strings.TrimSpace(raw)
+	if raw == "" {
+		return "", errors.New("仓库地址不能为空")
+	}
+	if strings.HasPrefix(raw, "git@") {
+		// git@host:owner/repo.git
+		if !regexp.MustCompile(`^git@[\w.\-]+:[\w.\-/]+$`).MatchString(raw) {
+			return "", errors.New("SSH 仓库地址格式不正确")
+		}
+		return raw, nil
+	}
+	u, err := url.Parse(raw)
+	if err != nil {
+		return "", errors.New("仓库地址无法解析")
+	}
+	if u.Scheme != "http" && u.Scheme != "https" {
+		return "", errors.New("只支持 http/https/ssh 形式的仓库地址")
+	}
+	if u.Host == "" {
+		return "", errors.New("仓库地址缺少主机名")
+	}
+	return u.String(), nil
+}
+
+// importProject 从 Git 仓库导入一个编排项目。
+func (s *Server) importProject(w http.ResponseWriter, r *http.Request) {
+	var req struct {
+		URL    string `json:"url"`
+		Name   string `json:"name"`
+		Branch string `json:"branch"`
+		Subdir string `json:"subdir"`
+	}
+	if err := decodeJSON(r, &req); err != nil {
+		writeError(w, http.StatusBadRequest, err.Error())
+		return
+	}
+	仓库, err := validRepoURL(req.URL)
+	if err != nil {
+		writeError(w, http.StatusBadRequest, err.Error())
+		return
+	}
+	if _, err := exec.LookPath("git"); err != nil {
+		writeError(w, http.StatusBadRequest, "镜像内未安装 git,无法导入")
+		return
+	}
+
+	// 项目名:未指定时取仓库名
+	项目名 := strings.TrimSpace(req.Name)
+	if 项目名 == "" {
+		项目名 = strings.TrimSuffix(filepath.Base(strings.TrimSuffix(仓库, ".git")), "/")
+	}
+	if !validProjectName(项目名) {
+		writeError(w, http.StatusBadRequest, "项目名不合法:只能包含字母、数字、点、下划线、短横线")
+		return
+	}
+	if _, err := s.Projects.Get(项目名); err == nil {
+		writeError(w, http.StatusConflict, "同名项目已存在")
+		return
+	}
+
+	// 先克隆到临时目录,确认里面有 compose 再落到项目目录,失败不留垃圾
+	// 临时目录放在数据目录下:那里一定可写,且和项目目录通常同一文件系统
+	临时, err := os.MkdirTemp(s.DataDir, ".import-*")
+	if err != nil {
+		writeError(w, http.StatusInternalServerError, err.Error())
+		return
+	}
+	defer os.RemoveAll(临时)
+
+	ctx := r.Context()
+	args := []string{"clone", "--depth", "1"}
+	if b := strings.TrimSpace(req.Branch); b != "" {
+		args = append(args, "-b", b)
+	}
+	args = append(args, 仓库, 临时)
+	cmd := exec.CommandContext(ctx, "git", args...)
+	// 不交互:仓库需要认证时直接失败,而不是卡在等待输入
+	cmd.Env = append(os.Environ(), "GIT_TERMINAL_PROMPT=0")
+	if out, err := cmd.CombinedOutput(); err != nil {
+		writeError(w, http.StatusBadGateway, "克隆失败: "+strings.TrimSpace(string(out)))
+		return
+	}
+
+	// 找 compose 文件:优先子目录,其次仓库根
+	根 := 临时
+	if sub := strings.Trim(strings.TrimSpace(req.Subdir), "/"); sub != "" {
+		if !filepath.IsLocal(sub) {
+			writeError(w, http.StatusBadRequest, "子目录不合法")
+			return
+		}
+		根 = filepath.Join(临时, sub)
+	}
+	var 找到 string
+	for _, n := range composeFileNames {
+		p := filepath.Join(根, n)
+		if info, err := os.Stat(p); err == nil && !info.IsDir() {
+			找到 = p
+			break
+		}
+	}
+	if 找到 == "" {
+		writeError(w, http.StatusBadRequest, "仓库里没有找到 compose 文件(compose.yaml / docker-compose.yml 等)")
+		return
+	}
+
+	// 把 compose 文件和它的同目录资源复制到项目目录
+	内容, err := os.ReadFile(找到)
+	if err != nil {
+		writeError(w, http.StatusInternalServerError, err.Error())
+		return
+	}
+	if _, err := s.Projects.Create(项目名, string(内容)); err != nil {
+		writeError(w, http.StatusInternalServerError, "写入项目失败: "+err.Error())
+		return
+	}
+	_ = s.Store.SetRemark(项目名, "从 "+仓库+" 导入")
+	_ = s.Store.AddSnapshot(项目名, string(内容), hashOf(string(内容)))
+
+	writeJSON(w, http.StatusCreated, map[string]any{
+		"message": "项目已导入",
+		"name":    项目名,
+		"file":    filepath.Base(找到),
+		"docs":    "仓库只导入了 compose 文件;若项目依赖同目录的其他文件(如 .env、配置),请把它们复制到项目目录",
+	})
+}
+
+func validProjectName(n string) bool {
+	if len(n) == 0 || len(n) > 64 {
+		return false
+	}
+	return regexp.MustCompile(`^[A-Za-z0-9][A-Za-z0-9._-]*$`).MatchString(n)
+}
+
+func hashOf(s string) string {
+	h := sha256.Sum256([]byte(s))
+	return hex.EncodeToString(h[:8])
+}
+
+// getRemark 返回项目备注。
+func (s *Server) getRemark(w http.ResponseWriter, r *http.Request) {
+	名 := r.PathValue("name")
+	备注 := s.Store.Remarks()
+	writeJSON(w, http.StatusOK, map[string]string{"remark": 备注[名].Remark})
+}
+
+// putRemark 保存项目备注。
+func (s *Server) putRemark(w http.ResponseWriter, r *http.Request) {
+	名 := r.PathValue("name")
+	var req struct {
+		Remark string `json:"remark"`
+	}
+	if err := decodeJSON(r, &req); err != nil {
+		writeError(w, http.StatusBadRequest, err.Error())
+		return
+	}
+	if err := s.Store.SetRemark(名, req.Remark); err != nil {
+		writeError(w, http.StatusInternalServerError, err.Error())
+		return
+	}
+	writeJSON(w, http.StatusOK, map[string]string{"message": "备注已保存"})
+}
+
+// listHistory 返回项目的配置历史(不含正文,列表用)。
+func (s *Server) listHistory(w http.ResponseWriter, r *http.Request) {
+	名 := r.PathValue("name")
+	snaps := s.Store.Snapshots(名)
+	出 := make([]map[string]any, 0, len(snaps))
+	for _, snap := range snaps {
+		行 := map[string]any{
+			"id": snap.ID, "hash": snap.Hash,
+			"createdAt": snap.CreatedAt, "size": len(snap.Content),
+		}
+		出 = append(出, 行)
+	}
+	writeJSON(w, http.StatusOK, 出)
+}
+
+// getHistory 返回某份快照的正文。
+func (s *Server) getHistory(w http.ResponseWriter, r *http.Request) {
+	id, err := strconv.ParseInt(r.PathValue("id"), 10, 64)
+	if err != nil {
+		writeError(w, http.StatusBadRequest, "无效的快照 ID")
+		return
+	}
+	snap, ok := s.Store.SnapshotByID(id)
+	if !ok {
+		writeError(w, http.StatusNotFound, "快照不存在")
+		return
+	}
+	writeJSON(w, http.StatusOK, map[string]any{
+		"id": snap.ID, "project": snap.Project, "content": snap.Content, "createdAt": snap.CreatedAt,
+	})
+}
+
+// restoreHistory 把某份快照写回项目 compose。
+func (s *Server) restoreHistory(w http.ResponseWriter, r *http.Request) {
+	名 := r.PathValue("name")
+	id, err := strconv.ParseInt(r.PathValue("id"), 10, 64)
+	if err != nil {
+		writeError(w, http.StatusBadRequest, "无效的快照 ID")
+		return
+	}
+	snap, ok := s.Store.SnapshotByID(id)
+	if !ok || snap.Project != 名 {
+		writeError(w, http.StatusNotFound, "快照不存在")
+		return
+	}
+	// 恢复前先把当前内容存一份,防止误操作丢失
+	if 当前, err := s.Projects.ReadCompose(名); err == nil {
+		_ = s.Store.AddSnapshot(名, 当前, hashOf(当前))
+	}
+	if err := s.Projects.SaveCompose(名, snap.Content); err != nil {
+		writeError(w, http.StatusInternalServerError, err.Error())
+		return
+	}
+	writeJSON(w, http.StatusOK, map[string]string{"message": "已恢复到该版本", "content": snap.Content})
+}
+
+// projectLogs 返回 docker compose logs 的输出。
+func (s *Server) projectLogs(w http.ResponseWriter, r *http.Request) {
+	名 := r.PathValue("name")
+	p, err := s.Projects.Get(名)
+	if err != nil {
+		writeError(w, http.StatusNotFound, "项目不存在")
+		return
+	}
+	if _, err := exec.LookPath("docker"); err != nil {
+		writeError(w, http.StatusBadRequest, "未找到 docker 命令")
+		return
+	}
+	尾数 := 200
+	if v := r.URL.Query().Get("tail"); v != "" {
+		if n, err := strconv.Atoi(v); err == nil && n > 0 && n <= 5000 {
+			尾数 = n
+		}
+	}
+	ctx, cancel := context.WithTimeout(r.Context(), 30*time.Second)
+	defer cancel()
+	cmd := exec.CommandContext(ctx, "docker", "compose", "-p", p.Name, "-f", p.ComposeFile,
+		"logs", "--no-color", "--tail", strconv.Itoa(尾数))
+	cmd.Dir = filepath.Dir(p.ComposeFile)
+	out, err := cmd.CombinedOutput()
+	if err != nil && len(out) == 0 {
+		writeError(w, http.StatusBadGateway, "读取日志失败: "+err.Error())
+		return
+	}
+	writeJSON(w, http.StatusOK, map[string]any{
+		"project": p.Name,
+		"logs":    string(out),
+		"tail":    尾数,
+	})
+}
+
+// applySnapshot 在保存 compose 时自动留一份历史。
+func (s *Server) applySnapshot(name, content string) {
+	if strings.TrimSpace(content) == "" {
+		return
+	}
+	_ = s.Store.AddSnapshot(name, content, hashOf(content))
+}

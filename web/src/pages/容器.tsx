@@ -3,19 +3,20 @@ import { api } from '../api'
 import type { 容器 } from '../types'
 import { 资源页 } from '../资源页'
 import { 名称单元格, 状态文字, 操作按钮组, 详情面板, 用操作, 提示条, 表单弹窗 } from '../ui'
+import { 终端弹窗 } from '../终端'
 
-type 行 = { 名: string; 短ID: string; 镜像: string; 状态: string; 资源: string; 端口: string }
+type 行 = { id: string; 名: string; 短ID: string; 镜像: string; 状态: string; 资源: string; 端口: string }
 
 const 演示行: 行[] = [
-  { 名: 'cli-proxy-api', 短ID: '47754c7abc32', 镜像: 'eceasy/cli-proxy-api:latest', 状态: '运行中', 资源: '-', 端口: '8317:8317' },
-  { 名: 'cookiecloud-app', 短ID: 'f13be0ea69ee', 镜像: 'easychen/cookiecloud:latest', 状态: '运行中', 资源: '-', 端口: '8088:8088' },
-  { 名: 'cpa-manager-plus', 短ID: '2412781bb618', 镜像: 'seakee/cpa-manager-plus:latest', 状态: '运行中', 资源: '-', 端口: '18317:18317' },
-  { 名: 'daidai-panel', 短ID: 'a4bee46487e7', 镜像: 'linzixuanzz/daidai-panel:latest', 状态: '运行中', 资源: '-', 端口: '5700:5700' },
-  { 名: 'dockerman', 短ID: '0267749afb5d', 镜像: 'ghcr.io/wjma-git/dockerman:latest', 状态: '运行中', 资源: '-', 端口: '8081:8080' },
-  { 名: 'stars-manager', 短ID: '9ed1009e782a', 镜像: 'ghcr.io/示例/stars-manager:latest', 状态: '运行中', 资源: '-', 端口: '3000:3000' },
-  { 名: 'heart-rate-relay', 短ID: 'a57e39b95d6b', 镜像: 'mawjgit/heart-rate-share:latest', 状态: '运行中', 资源: '-', 端口: '8765:8765' },
-  { 名: 'litepan', 短ID: '4d121a5b9b7c', 镜像: 'ponphil/litepan:beta', 状态: '运行中', 资源: '-', 端口: '5211:5211' },
-  { 名: 'sun-panel', 短ID: 'a0e25f0b9252', 镜像: 'hslr/sun-panel:beta', 状态: '运行中', 资源: '-', 端口: '3002:3002' },
+  { id: 'demo-47754c7abc32', 名: 'cli-proxy-api', 短ID: '47754c7abc32', 镜像: 'eceasy/cli-proxy-api:latest', 状态: '运行中', 资源: '-', 端口: '8317:8317' },
+  { id: 'demo-f13be0ea69ee', 名: 'cookiecloud-app', 短ID: 'f13be0ea69ee', 镜像: 'easychen/cookiecloud:latest', 状态: '运行中', 资源: '-', 端口: '8088:8088' },
+  { id: 'demo-2412781bb618', 名: 'cpa-manager-plus', 短ID: '2412781bb618', 镜像: 'seakee/cpa-manager-plus:latest', 状态: '运行中', 资源: '-', 端口: '18317:18317' },
+  { id: 'demo-a4bee46487e7', 名: 'daidai-panel', 短ID: 'a4bee46487e7', 镜像: 'linzixuanzz/daidai-panel:latest', 状态: '运行中', 资源: '-', 端口: '5700:5700' },
+  { id: 'demo-0267749afb5d', 名: 'dockerman', 短ID: '0267749afb5d', 镜像: 'ghcr.io/wjma-git/dockerman:latest', 状态: '运行中', 资源: '-', 端口: '8081:8080' },
+  { id: 'demo-9ed1009e782a', 名: 'stars-manager', 短ID: '9ed1009e782a', 镜像: 'ghcr.io/示例/stars-manager:latest', 状态: '运行中', 资源: '-', 端口: '3000:3000' },
+  { id: 'demo-a57e39b95d6b', 名: 'heart-rate-relay', 短ID: 'a57e39b95d6b', 镜像: 'mawjgit/heart-rate-share:latest', 状态: '运行中', 资源: '-', 端口: '8765:8765' },
+  { id: 'demo-4d121a5b9b7c', 名: 'litepan', 短ID: '4d121a5b9b7c', 镜像: 'ponphil/litepan:beta', 状态: '运行中', 资源: '-', 端口: '5211:5211' },
+  { id: 'demo-a0e25f0b9252', 名: 'sun-panel', 短ID: 'a0e25f0b9252', 镜像: 'hslr/sun-panel:beta', 状态: '运行中', 资源: '-', 端口: '3002:3002' },
 ]
 
 export function 容器页() {
@@ -24,6 +25,7 @@ export function 容器页() {
   const [日志, 设日志] = useState<string>('')
   const [新建中, 设新建中] = useState(false)
   const [提交中, 设提交中] = useState(false)
+  const [终端目标, 设终端目标] = useState<{ id: string; name: string } | null>(null)
   const { 错误, 消息, 忙, 执行 } = 用操作()
 
   const 刷新 = () => api.容器列表().then(设实时).catch(e => 执行('load', () => Promise.reject(e)))
@@ -31,6 +33,7 @@ export function 容器页() {
 
   const 行: 行[] = 实时 && 实时.length > 0
     ? 实时.map(c => ({
+        id: c.Id,
         名: (c.Names?.[0] || '').replace(/^\//, '') || c.Id.slice(0, 12),
         短ID: c.Id.slice(0, 12),
         镜像: c.Image,
@@ -72,6 +75,7 @@ export function 容器页() {
 
   return <>
     <提示条 错误={错误} 消息={消息} />
+    {终端目标 && <终端弹窗 容器={终端目标} 关闭={() => 设终端目标(null)} />}
     {新建中 && <表单弹窗
       标题="新建容器"
       提交文案="创建"
@@ -139,7 +143,10 @@ export function 容器页() {
           { 标签: '停止', 图标名: '停止', 样式: 'danger', 点击: () => 动作(r, 'stop', `容器「${r.名}」已停止`) },
           { 标签: '重启', 图标名: '重放', 样式: 'warn', 点击: () => 动作(r, 'restart', `容器「${r.名}」已重启`) },
           { 标签: 'Logs', 图标名: '日志', 样式: 'blue', 点击: () => 行对象 && api.容器日志(行对象.Id).then(x => 设日志(x.logs)).catch(() => {}) },
-          { 标签: '终端', 图标名: '终端', 样式: 'blue', 点击: () => void 执行('term', () => Promise.reject(new Error('终端需要 WebSocket 支持,当前版本未实现'))) },
+          { 标签: '终端', 图标名: '终端', 样式: 'blue', 点击: () => {
+            if (r.状态 !== '运行中') { void 执行('term', () => Promise.reject(new Error('容器未运行,无法打开终端'))); return }
+            设终端目标({ id: r.id, name: r.名 })
+          } },
         ]}
         小卡={[{ 标签: '公开端口', 值: r.端口 === '-' ? '0' : '1' }, { 标签: '已运行时间', 值: r.状态 === '运行中' ? '运行中' : '-' }]}
         信息卡={[{ 标题: '端口 / 资源', 行: [{ 键: 'PORT', 值: r.端口 }, { 键: 'CPU', 值: '-' }, { 键: 'MEM', 值: '-' }] }]}

@@ -348,6 +348,8 @@ func (s *Server) saveProjectCompose(w http.ResponseWriter, r *http.Request) {
 	if err := s.Projects.SaveCompose(r.PathValue("name"), req.Compose); err != nil {
 		writeError(w, http.StatusBadRequest, err.Error()); return
 	}
+	// 保存成功后留一份配置历史,便于回滚
+	s.applySnapshot(r.PathValue("name"), req.Compose)
 	writeJSON(w, http.StatusOK, map[string]string{"message": "编排内容已保存"})
 }
 

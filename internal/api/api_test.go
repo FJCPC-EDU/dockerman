@@ -14,6 +14,7 @@ import (
 	"dockerman/internal/api"
 	"dockerman/internal/engine"
 	"dockerman/internal/project"
+	"dockerman/internal/store"
 	"dockerman/internal/testengine"
 )
 
@@ -31,7 +32,11 @@ func setup(t *testing.T) (*httptest.Server, *testengine.State) {
 	if err := os.WriteFile(filepath.Join(dir, "docker-compose.yml"), []byte("services:\n  relay:\n    image: alpine:3.19\n  worker:\n    image: alpine:3.19\n"), 0o644); err != nil { t.Fatal(err) }
 	pm, err := project.New(root)
 	if err != nil { t.Fatal(err) }
-	apiSrv := httptest.NewServer((&api.Server{Engine: eng, Projects: pm}).Handler())
+	st, err := store.Open(t.TempDir())
+	if err != nil {
+		t.Fatalf("初始化存储失败: %v", err)
+	}
+	apiSrv := httptest.NewServer((&api.Server{Engine: eng, Projects: pm, Store: st, DataDir: t.TempDir()}).Handler())
 	t.Cleanup(apiSrv.Close)
 	return apiSrv, state
 }

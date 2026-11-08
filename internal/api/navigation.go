@@ -1,49 +1,46 @@
 package api
 
 import (
-	"errors"
 	"net/http"
-	"os"
 	"sort"
 	"strconv"
 	"strings"
 
-	"dockerman/internal/engine"
 	"dockerman/internal/store"
 )
 
-// listNavigation 合并手动条目与从运行中容器自动发现的入口。
-func (s *Server) listNavigation(w http.ResponseWriter, r *http.Request) {
-	items := s.Store.Nav()
-	自动 := s.autoNavFromContainers(r)
-	out := make([]store.NavItem, 0, len(items)+len(自动))
-	out = append(out, items...)
-	out = append(out, 自动...)
-	sort.SliceStable(out, func(i, j int) bool {
-		if out[i].Category != out[j].Category {
-			return out[i].Category < out[j].Category
-		}
-		return out[i].Title < out[j].Title
-	})
-	writeJSON(w, http.StatusOK, out)
+// NavItem 是导航页的一个入口。自动来自运行中容器的端口,可被用户覆盖标题/地址。
+type NavItem struct {
+	Container string `json:"container"`
+	Title     string `json:"title"`
+	LanURL    string `json:"lanUrl"`
+	WanURL    string `json:"wanUrl"`
+	Category  string `json:"category"`
+	Auto      bool   `json:"auto"`
+	Port      string `json:"port,omitempty"`
+	Overridden bool  `json:"overridden"`
 }
 
-// autoNavFromContainers 把发布了端口的运行中容器转成导航入口。
-func (s *Server) autoNavFromContainers(r *http.Request) []store.NavItem {
-	containers, err := s.engine().ListContainers(r.Context(), false)
+// listNavigation 由运行中容器的端口推导导航条目,并套用用户覆盖项。
+func (s *Server) listNavigation(w http.ResponseWriter, r *http.Request) {
+	containers, err := s.engine().ListContainers(r.Context(), true)
 	if err != nil {
-		return nil
+		engineError(w, err)
+		return
 	}
 	主机 := r.Host
 	if h, _, ok := strings.Cut(主机, ":"); ok {
 		主机 = h
 	}
-	out := []store.NavItem{}
+	覆盖 := s.Store.NavOverrides()
+
+	out := []NavItem{}
+	已用 := map[string]bool{}
 	for _, c := range containers {
-		if len(c.Ports) == 0 {
+		if c.State != "running" || len(c.Ports) == 0 {
 			continue
 		}
-		var 端口 int
+		端口 := 0
 		for _, p := range c.Ports {
 			if p.PublicPort > 0 {
 				端口 = p.PublicPort
@@ -54,103 +51,89 @@ func (s *Server) autoNavFromContainers(r *http.Request) []store.NavItem {
 			continue
 		}
 		名称 := c.Name()
-		out = append(out, store.NavItem{
-			ID:        0,
+		项 := NavItem{
+			Container: 名称,
 			Title:     名称,
 			LanURL:    "http://" + 主机 + ":" + strconv.Itoa(端口),
 			Category:  "未分类",
 			Auto:      true,
-			Container: 名称,
 			Port:      strconv.Itoa(端口),
+		}
+		if ov, ok := 覆盖[名称]; ok {
+			项.Overridden = true
+			if ov.Title != "" {
+				项.Title = ov.Title
+			}
+			if ov.LanURL != "" {
+				项.LanURL = ov.LanURL
+			}
+			if ov.WanURL != "" {
+				项.WanURL = ov.WanURL
+			}
+			已用[名称] = true
+		}
+		out = append(out, 项)
+	}
+	// 容器已不存在但仍有覆盖项时,单独列出来,避免用户配置凭空消失
+	for 名称, ov := range 覆盖 {
+		if 已用[名称] {
+			continue
+		}
+		out = append(out, NavItem{
+			Container: 名称, Title: 首非空(ov.Title, 名称),
+			LanURL: ov.LanURL, WanURL: ov.WanURL,
+			Category: "未分类", Auto: false, Overridden: true,
 		})
 	}
-	return out
+
+	sort.SliceStable(out, func(i, j int) bool {
+		if out[i].Category != out[j].Category {
+			return out[i].Category < out[j].Category
+		}
+		return out[i].Title < out[j].Title
+	})
+	writeJSON(w, http.StatusOK, out)
+}
+
+func 首非空(候选 ...string) string {
+	for _, s := range 候选 {
+		if strings.TrimSpace(s) != "" {
+			return s
+		}
+	}
+	return ""
+}
+
+// updateNavigation 保存某个容器入口的覆盖项(标题 / 内网地址 / 外网地址)。
+func (s *Server) updateNavigation(w http.ResponseWriter, r *http.Request) {
+	容器 := strings.TrimSpace(r.PathValue("container"))
+	if 容器 == "" {
+		writeError(w, http.StatusBadRequest, "缺少容器标识")
+		return
+	}
+	var req store.NavOverride
+	if err := decodeJSON(r, &req); err != nil {
+		writeError(w, http.StatusBadRequest, err.Error())
+		return
+	}
+	if err := s.Store.SetNavOverride(容器, req); err != nil {
+		writeError(w, http.StatusInternalServerError, err.Error())
+		return
+	}
+	writeJSON(w, http.StatusOK, map[string]string{"message": "已保存"})
+}
+
+// resetNavigation 清除覆盖项,回到自动推导的地址。
+func (s *Server) resetNavigation(w http.ResponseWriter, r *http.Request) {
+	容器 := strings.TrimSpace(r.PathValue("container"))
+	if err := s.Store.DeleteNavOverride(容器); err != nil {
+		writeError(w, http.StatusInternalServerError, err.Error())
+		return
+	}
+	writeJSON(w, http.StatusOK, map[string]string{"message": "已恢复自动地址"})
 }
 
 // listNavigationCategories 返回出现过的分类。
 func (s *Server) listNavigationCategories(w http.ResponseWriter, _ *http.Request) {
-	seen := map[string]bool{"未分类": true}
-	for _, it := range s.Store.Nav() {
-		if c := strings.TrimSpace(it.Category); c != "" {
-			seen[c] = true
-		}
-	}
-	out := make([]string, 0, len(seen))
-	for c := range seen {
-		out = append(out, c)
-	}
-	sort.Strings(out)
-	writeJSON(w, http.StatusOK, out)
+	writeJSON(w, http.StatusOK, []string{"未分类"})
 }
-
-func (s *Server) createNavigation(w http.ResponseWriter, r *http.Request) {
-	var req store.NavItem
-	if err := decodeJSON(r, &req); err != nil {
-		writeError(w, http.StatusBadRequest, err.Error())
-		return
-	}
-	if strings.TrimSpace(req.Title) == "" {
-		writeError(w, http.StatusBadRequest, "应用名称不能为空")
-		return
-	}
-	if strings.TrimSpace(req.LanURL) == "" && strings.TrimSpace(req.URL) == "" && strings.TrimSpace(req.WanURL) == "" {
-		writeError(w, http.StatusBadRequest, "至少填一个访问地址")
-		return
-	}
-	if req.Category == "" {
-		req.Category = "未分类"
-	}
-	it, err := s.Store.CreateNav(req)
-	if err != nil {
-		writeError(w, http.StatusInternalServerError, err.Error())
-		return
-	}
-	writeJSON(w, http.StatusCreated, it)
-}
-
-func (s *Server) updateNavigation(w http.ResponseWriter, r *http.Request) {
-	id, err := strconv.ParseInt(r.PathValue("id"), 10, 64)
-	if err != nil {
-		writeError(w, http.StatusBadRequest, "无效的条目 ID")
-		return
-	}
-	var req store.NavItem
-	if err := decodeJSON(r, &req); err != nil {
-		writeError(w, http.StatusBadRequest, err.Error())
-		return
-	}
-	if strings.TrimSpace(req.Title) == "" {
-		writeError(w, http.StatusBadRequest, "应用名称不能为空")
-		return
-	}
-	it, err := s.Store.UpdateNav(id, req)
-	if errors.Is(err, os.ErrNotExist) {
-		writeError(w, http.StatusNotFound, "条目不存在")
-		return
-	}
-	if err != nil {
-		writeError(w, http.StatusInternalServerError, err.Error())
-		return
-	}
-	writeJSON(w, http.StatusOK, it)
-}
-
-func (s *Server) deleteNavigation(w http.ResponseWriter, r *http.Request) {
-	id, err := strconv.ParseInt(r.PathValue("id"), 10, 64)
-	if err != nil {
-		writeError(w, http.StatusBadRequest, "无效的条目 ID")
-		return
-	}
-	if err := s.Store.DeleteNav(id); err != nil {
-		if errors.Is(err, os.ErrNotExist) {
-			writeError(w, http.StatusNotFound, "条目不存在")
-			return
-		}
-		writeError(w, http.StatusInternalServerError, err.Error())
-		return
-	}
-	writeJSON(w, http.StatusOK, map[string]string{"message": "条目已删除"})
-}
-
-// 保证 engine 包被引用(自动发现里用到 Container.Ports)
-var _ = engine.Container{}

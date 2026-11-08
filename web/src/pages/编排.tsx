@@ -2,7 +2,7 @@ import { useEffect, useState } from 'react'
 import { api } from '../api'
 import type { 编排项目 } from '../types'
 import { 资源页 } from '../资源页'
-import { 名称单元格, 详情面板, 用操作, 提示条 } from '../ui'
+import { 名称单元格, 详情面板, 用操作, 提示条, 表单弹窗 } from '../ui'
 import { 图标 } from '../icons'
 
 const 示例 = `services:
@@ -19,6 +19,14 @@ function 相对路径(root: string, name: string) {
   return `${末级}/${name}`
 }
 
+type 快照 = { id: number; hash: string; createdAt: string; size: number }
+
+function 时间(s: string) {
+  const d = new Date(s)
+  if (Number.isNaN(d.getTime())) return s
+  return d.toLocaleString('zh-CN', { hour12: false })
+}
+
 export function 编排页() {
   const [列表, 设列表] = useState<编排项目[] | null>(null)
   const [选中, 设选中] = useState(0)
@@ -28,9 +36,24 @@ export function 编排页() {
   const [新建中, 设新建中] = useState(false)
   const [新名, 设新名] = useState('')
   const [新内容, 设新内容] = useState(示例)
-  const { 错误, 消息, 执行 } = 用操作()
+  const [备注表, 设备注表] = useState<Record<string, string>>({})
+  const [备注弹窗, 设备注弹窗] = useState<{ 项目: string; 值: string } | null>(null)
+  const [日志弹窗, 设日志弹窗] = useState<{ 项目: string; 内容: string; 载入中: boolean } | null>(null)
+  const [历史弹窗, 设历史弹窗] = useState<{ 项目: string; 列表: 快照[]; 预览?: { id: number; content: string } } | null>(null)
+  const [导入弹窗, 设导入弹窗] = useState(false)
+  const [提交中, 设提交中] = useState(false)
+  const { 错误, 消息, 执行, 设消息 } = 用操作()
 
-  const 刷新 = () => api.项目列表().then(设列表).catch(e => 执行('load', () => Promise.reject(e)))
+  const 刷新 = () => api.项目列表().then(async l => {
+    设列表(l)
+    // 备注是独立存储,列表刷新时一并取回
+    const 表: Record<string, string> = {}
+    await Promise.all(l.map(async p => {
+      try { 表[p.name] = (await api.读备注(p.name)).remark } catch { 表[p.name] = '' }
+    }))
+    设备注表(表)
+  }).catch(e => 执行('load', () => Promise.reject(e)))
+
   useEffect(() => {
     刷新()
     // 从应用商店点「部署」跳过来时,自动打开新建表单并预填名称
@@ -72,16 +95,34 @@ export function 编排页() {
       设新建中(false); 设新名('')
       const 新列表 = await api.项目列表()
       设列表(新列表)
-      // 新建后自动选中该项目,避免详情面板停留在别的项目上
       const i = 新列表.findIndex(p => p.name === name)
       if (i >= 0) 设选中(i)
     }, '项目已创建')
   }
 
-
   async function 删除(name: string) {
     if (!window.confirm(`确定删除项目「${name}」的 compose 文件吗?目录里的其他文件会保留。`)) return
     await 执行('del', async () => { await api.删除项目(name); 设选中(0); await 刷新() }, '项目已删除')
+  }
+
+  async function 打开日志(项目: string) {
+    设日志弹窗({ 项目, 内容: '', 载入中: true })
+    try {
+      const r = await api.项目日志(项目, 300)
+      设日志弹窗({ 项目, 内容: r.logs || '(没有日志输出,项目可能还没启动过)', 载入中: false })
+    } catch (e) {
+      设日志弹窗({ 项目, 内容: '读取失败:' + (e as Error).message, 载入中: false })
+    }
+  }
+
+  async function 打开历史(项目: string) {
+    设历史弹窗({ 项目, 列表: [] })
+    try {
+      const l = await api.配置历史(项目)
+      设历史弹窗({ 项目, 列表: l })
+    } catch (e) {
+      设历史弹窗({ 项目, 列表: [], 预览: { id: 0, content: '读取失败:' + (e as Error).message } })
+    }
   }
 
   return <>
@@ -96,6 +137,86 @@ export function 编排页() {
       </div>
       <div className="toolbar-row">
         <textarea className="compose-input" value={新内容} onChange={e => 设新内容(e.target.value)} spellCheck={false} />
+      </div>
+    </div>}
+
+    {导入弹窗 && <表单弹窗 标题="从 Git 导入项目" 提交文案="克隆并导入" 提交中={提交中}
+      字段={[
+        { 键: 'url', 标签: '仓库地址', 占位: 'https://github.com/user/repo.git', 必填: true },
+        { 键: 'branch', 标签: '分支', 占位: '默认分支', 提示: '留空使用仓库默认分支' },
+        { 键: 'name', 标签: '项目名称', 占位: '留空取仓库名' },
+        { 键: 'subdir', 标签: '子目录', 占位: '例如 deploy/', 提示: 'compose 不在仓库根目录时填写' },
+      ]}
+      on取消={() => 设导入弹窗(false)}
+      on提交={async 值 => {
+        设提交中(true)
+        const 成功 = await 执行('import', async () => {
+          const r = await api.导入项目({ url: 值.url.trim(), branch: 值.branch.trim(), name: 值.name.trim(), subdir: 值.subdir.trim() })
+          设消息(`${r.message}:${r.name}(${r.file})。${r.docs}`)
+          await 刷新()
+        }, '')
+        设提交中(false)
+        if (成功) 设导入弹窗(false)
+      }} />}
+
+    {备注弹窗 && <表单弹窗 标题={`编辑备注 · ${备注弹窗.项目}`} 提交文案="保存" 提交中={提交中}
+      字段={[{ 键: 'remark', 标签: '备注', 默认: 备注弹窗.值, 占位: '例如 家庭网盘,端口 8080', 多行: true }]}
+      on取消={() => 设备注弹窗(null)}
+      on提交={async 值 => {
+        设提交中(true)
+        const 成功 = await 执行('remark', async () => { await api.存备注(备注弹窗.项目, 值.remark); await 刷新() }, '备注已保存')
+        设提交中(false)
+        if (成功) 设备注弹窗(null)
+      }} />}
+
+    {日志弹窗 && <div className="modal-mask" onClick={() => 设日志弹窗(null)}>
+      <div className="modal" style={{ width: 'min(860px, 100%)' }} onClick={e => e.stopPropagation()} role="dialog" aria-modal="true" aria-label="项目日志">
+        <div className="modal-head">
+          <h3 className="modal-title">项目日志 · {日志弹窗.项目}</h3>
+          <button className="icon-btn" onClick={() => 设日志弹窗(null)} title="关闭">✕</button>
+        </div>
+        <div className="modal-body">
+          <pre className="compose-view" style={{ maxHeight: '55vh', margin: 0 }}>{日志弹窗.载入中 ? '读取中…' : 日志弹窗.内容}</pre>
+        </div>
+        <div className="modal-foot">
+          <button className="btn" onClick={() => 打开日志(日志弹窗.项目)}>刷新</button>
+          <button className="btn btn-primary" onClick={() => 设日志弹窗(null)}>关闭</button>
+        </div>
+      </div>
+    </div>}
+
+    {历史弹窗 && <div className="modal-mask" onClick={() => 设历史弹窗(null)}>
+      <div className="modal" style={{ width: 'min(860px, 100%)' }} onClick={e => e.stopPropagation()} role="dialog" aria-modal="true" aria-label="配置历史">
+        <div className="modal-head">
+          <h3 className="modal-title">配置历史 · {历史弹窗.项目}</h3>
+          <button className="icon-btn" onClick={() => 设历史弹窗(null)} title="关闭">✕</button>
+        </div>
+        <div className="modal-body">
+          {历史弹窗.列表.length === 0 && !历史弹窗.预览 && <div className="palette-empty">还没有历史版本,保存一次 compose 后会自动生成</div>}
+          {历史弹窗.列表.map(s => <div key={s.id} className="history-row">
+            <span className="history-time">{时间(s.createdAt)}</span>
+            <span className="mono-nowrap" style={{ color: 'var(--ink-4)', fontSize: '.72rem' }}>{s.hash}</span>
+            <span style={{ color: 'var(--ink-4)', fontSize: '.72rem' }}>{s.size} B</span>
+            <div style={{ marginLeft: 'auto', display: 'flex', gap: 6 }}>
+              <button className="btn" onClick={async () => {
+                const d = await api.历史详情(历史弹窗.项目, s.id)
+                设历史弹窗({ ...历史弹窗, 预览: { id: s.id, content: d.content } })
+              }}>查看</button>
+              <button className="btn btn-primary" onClick={async () => {
+                if (!window.confirm('用这个版本覆盖当前 compose?当前内容会先自动存一份历史。')) return
+                const r = await 执行('restore', async () => { await api.恢复历史(历史弹窗.项目, s.id); await 刷新() }, '已恢复')
+                if (r) { 设compose((await api.读compose(历史弹窗.项目)).compose); 设历史弹窗(null) }
+              }}>恢复</button>
+            </div>
+          </div>)}
+          {历史弹窗.预览 && <>
+            <div className="form-label" style={{ marginTop: 8 }}>版本 #{历史弹窗.预览.id} 内容</div>
+            <pre className="compose-view" style={{ maxHeight: '38vh', margin: 0 }}>{历史弹窗.预览.content}</pre>
+          </>}
+        </div>
+        <div className="modal-foot">
+          <button className="btn btn-primary" onClick={() => 设历史弹窗(null)}>关闭</button>
+        </div>
       </div>
     </div>}
 
@@ -117,11 +238,15 @@ export function 编排页() {
         { 标签: '全部', 数量: 行.length }, { 标签: '运行中', 数量: 运行中 },
         { 标签: '其它', 数量: 部分 }, { 标签: '已停止', 数量: 停止 },
       ] }],
-      右侧: <button className="btn"><图标 名="文件" 尺寸={14} />Git 导入</button>,
+      右侧: <button className="btn" onClick={() => 设导入弹窗(true)}>
+        <图标 名="文件" 尺寸={14} />Git 导入
+      </button>,
       主按钮: { 标签: '新建项目', 图标: '加号', 点击: () => 设新建中(true) },
       列: [
         { 键: '名', 标题: '名称', 排序: true, 宽: '230px', 渲染: r => <名称单元格 图标名="Compose" 名称={r.name} 副标题={`${r.services} 个服务`} /> },
-        { 键: '备注', 标题: '备注', 排序: true, 宽: '90px', 渲染: () => <span>-</span> },
+        { 键: '备注', 标题: '备注', 排序: true, 宽: '150px', 渲染: r => 备注表[r.name]
+          ? <span className="mono-nowrap" title={备注表[r.name]}>{备注表[r.name]}</span>
+          : <span style={{ color: 'var(--ink-4)' }}>-</span> },
         { 键: '更新', 标题: '更新', 排序: true, 宽: '80px', 渲染: () => <span>-</span> },
         { 键: '容器数', 标题: '容器数量', 排序: true, 宽: '90px', 渲染: r => <span>{r.containers}</span> },
         { 键: '资源', 标题: '资源', 宽: '150px', 渲染: () => <div className="res-cell">
@@ -138,10 +263,11 @@ export function 编排页() {
         副标题={相对路径(r.root, r.name)}
         图标名="Compose"
         按钮={[
-          { 标签: 编辑中 ? '取消编辑' : '编辑备注', 图标名: '编辑', 样式: 'blue', 点击: () => { if (编辑中) { 设编辑中(false) } else { 设草稿(compose); 设编辑中(true) } } },
+          { 标签: 编辑中 ? '取消编辑' : '编辑 compose', 图标名: '编辑', 样式: 'blue', 点击: () => { if (编辑中) { 设编辑中(false) } else { 设草稿(compose); 设编辑中(true) } } },
+          { 标签: '编辑备注', 图标名: '文件', 样式: 'blue', 点击: () => 设备注弹窗({ 项目: r.name, 值: 备注表[r.name] || '' }) },
           { 标签: '容器详情', 图标名: '容器', 样式: 'blue', 点击: () => { location.href = '/containers' } },
-          { 标签: '项目日志', 图标名: '日志', 样式: 'blue', 点击: () => document.querySelector('.compose-view')?.scrollIntoView({ block: 'nearest' }) },
-          { 标签: '配置历史', 图标名: '时钟', 样式: 'blue', 点击: () => void 执行('hist', () => Promise.reject(new Error('配置历史需要引擎支持,当前仅保留最新 compose'))) },
+          { 标签: '项目日志', 图标名: '日志', 样式: 'blue', 点击: () => void 打开日志(r.name) },
+          { 标签: '配置历史', 图标名: '时钟', 样式: 'blue', 点击: () => void 打开历史(r.name) },
           { 标签: '删除', 图标名: '删除', 样式: 'danger', 点击: () => 删除(r.name) },
           { 标签: '停止', 图标名: '方形', 样式: 'danger', 点击: () => 操作('stop') },
         ]}
@@ -153,9 +279,9 @@ export function 编排页() {
         ]}
         信息卡={[{ 标题: '容器运行时间', 行: [{ 键: r.name, 值: r.status }] }]}
         额外={<div className="logs-card">
-          <div className="logs-head"><图标 名="文件" 尺寸={13} />COMPOSE 日志
+          <div className="logs-head"><图标 名="文件" 尺寸={13} />COMPOSE 内容
             {编辑中 && <span className="logs-live" style={{ color: 'var(--orange-600)' }}>编辑中</span>}
-            {!编辑中 && <span className="logs-live"><span className="dot" />实时</span>}
+            {!编辑中 && <span className="logs-live"><span className="dot" />已同步</span>}
           </div>
           {编辑中
             ? <div style={{ padding: 10 }}>

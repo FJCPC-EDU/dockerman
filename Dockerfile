@@ -25,7 +25,7 @@ WORKDIR /app
 COPY --from=backend /out/dockerman /app/dockerman
 COPY --from=frontend /src/web/dist /app/web/dist
 # 运行时需要 docker CLI(编排页会调用 docker compose)与 docker.sock 访问。
-RUN apk add --no-cache docker-cli docker-cli-compose
+RUN apk add --no-cache docker-cli docker-cli-compose git openssh-client
 EXPOSE 8080
 # /app/project: 编排项目根目录(每个子文件夹一份 compose)
 # /app/data:    应用自身数据(导航条目等)

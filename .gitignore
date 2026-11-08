@@ -28,3 +28,5 @@ web/tsconfig.tsbuildinfo
 .tools/reference/
 .tools/fetch-reference.mjs
 .tools/inspect-image.mjs
+.npmcache/
+.vitetmp/

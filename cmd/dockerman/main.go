@@ -42,7 +42,8 @@ func main() {
 	if err != nil {
 		log.Fatalf("数据目录初始化失败: %v", err)
 	}
-	srv := &api.Server{Engine: eng, Projects: projects, Store: st}
+	srv := &api.Server{Engine: eng, Projects: projects, Store: st, DataDir: *dataDir}
+	srv.StartScheduler(context.Background())
 	if info, err := os.Stat(*webDir); err == nil && info.IsDir() {
 		srv.Web = http.Dir(filepath.Clean(*webDir))
 		log.Printf("已加载前端产物: %s", *webDir)

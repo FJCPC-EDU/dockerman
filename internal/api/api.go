@@ -19,6 +19,7 @@ type Server struct {
 	Engine   *engine.Client
 	Projects *project.Manager
 	Store    *store.Store
+	DataDir  string
 	Web      http.FileSystem
 }
 
@@ -41,6 +42,7 @@ func (s *Server) Handler() http.Handler {
 	mux.HandleFunc("POST /api/containers/{id}/{action}", s.containerAction)
 	mux.HandleFunc("DELETE /api/containers/{id}", s.removeContainer)
 	mux.HandleFunc("GET /api/containers/{id}/logs", s.containerLogs)
+	mux.HandleFunc("GET /api/containers/{id}/exec", s.containerExec)
 
 	mux.HandleFunc("GET /api/images", s.listImages)
 	mux.HandleFunc("GET /api/images/{id}", s.getImage)
@@ -64,12 +66,19 @@ func (s *Server) Handler() http.Handler {
 	mux.HandleFunc("PUT /api/docker/daemon-config", s.putDaemonConfig)
 
 	mux.HandleFunc("GET /api/navigation", s.listNavigation)
-	mux.HandleFunc("POST /api/navigation", s.createNavigation)
+	mux.HandleFunc("DELETE /api/navigation/{container}", s.resetNavigation)
 	mux.HandleFunc("GET /api/navigation/categories", s.listNavigationCategories)
-	mux.HandleFunc("PUT /api/navigation/{id}", s.updateNavigation)
-	mux.HandleFunc("DELETE /api/navigation/{id}", s.deleteNavigation)
+	mux.HandleFunc("PUT /api/navigation/{container}", s.updateNavigation)
+
 	mux.HandleFunc("GET /api/appstore/apps", s.listAppStoreApps)
 	mux.HandleFunc("GET /api/appstore/apps/{id}", s.getAppStoreApp)
+
+	mux.HandleFunc("GET /api/tasks", s.listTasks)
+	mux.HandleFunc("POST /api/tasks", s.createTask)
+	mux.HandleFunc("PUT /api/tasks/{id}", s.updateTask)
+	mux.HandleFunc("DELETE /api/tasks/{id}", s.deleteTask)
+	mux.HandleFunc("POST /api/tasks/{id}/run", s.runTaskNow)
+	mux.HandleFunc("POST /api/tasks/{id}/enabled", s.toggleTask)
 
 	mux.HandleFunc("GET /api/projects", s.listProjects)
 	mux.HandleFunc("POST /api/projects", s.createProject)
@@ -78,6 +87,13 @@ func (s *Server) Handler() http.Handler {
 	mux.HandleFunc("PUT /api/projects/{name}/compose", s.saveProjectCompose)
 	mux.HandleFunc("POST /api/projects/{name}/{action}", s.projectAction)
 	mux.HandleFunc("DELETE /api/projects/{name}", s.deleteProject)
+	mux.HandleFunc("POST /api/projects/import", s.importProject)
+	mux.HandleFunc("GET /api/projects/{name}/remark", s.getRemark)
+	mux.HandleFunc("PUT /api/projects/{name}/remark", s.putRemark)
+	mux.HandleFunc("GET /api/projects/{name}/history", s.listHistory)
+	mux.HandleFunc("GET /api/projects/{name}/history/{id}", s.getHistory)
+	mux.HandleFunc("POST /api/projects/{name}/history/{id}/restore", s.restoreHistory)
+	mux.HandleFunc("GET /api/projects/{name}/logs", s.projectLogs)
 
 	mux.HandleFunc("GET /api/", func(w http.ResponseWriter, _ *http.Request) {
 		writeError(w, http.StatusNotFound, "接口不存在")

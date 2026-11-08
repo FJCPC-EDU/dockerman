@@ -1,4 +1,4 @@
-import type { 容器, 镜像, 卷, 网络, 编排项目, 总览, 设置, 健康, 拉取进度, 导航项 } from './types'
+import type { 容器, 镜像, 卷, 网络, 编排项目, 总览, 设置, 健康, 拉取进度, 导航项, 定时任务 } from './types'
 
 async function 请求<T>(路径: string, 选项?: RequestInit): Promise<T> {
   const 响应 = await fetch(`/api${路径}`, {
@@ -98,11 +98,24 @@ export const api = {
   }>('/appstore/apps'),
   应用商店详情: (id: number | string) => 请求<{ compose: string; dotenv?: string; schema?: unknown }>('/appstore/apps/' + id),
 
+  导入项目: (data: { url: string; name?: string; branch?: string; subdir?: string }) =>
+    请求<{ message: string; name: string; file: string; docs: string }>('/projects/import', { method: 'POST', body: JSON.stringify(data) }),
+  读备注: (name: string) => 请求<{ remark: string }>('/projects/' + 编码(name) + '/remark'),
+  存备注: (name: string, remark: string) => 请求<{ message: string }>('/projects/' + 编码(name) + '/remark', { method: 'PUT', body: JSON.stringify({ remark }) }),
+  配置历史: (name: string) => 请求<{ id: number; hash: string; createdAt: string; size: number }[]>('/projects/' + 编码(name) + '/history'),
+  历史详情: (name: string, id: number) => 请求<{ id: number; project: string; content: string; createdAt: string }>('/projects/' + 编码(name) + '/history/' + id),
+  恢复历史: (name: string, id: number) => 请求<{ message: string; content: string }>('/projects/' + 编码(name) + '/history/' + id + '/restore', { method: 'POST' }),
+  项目日志: (name: string, tail = 200) => 请求<{ project: string; logs: string; tail: number }>('/projects/' + 编码(name) + '/logs?tail=' + tail),
+  任务列表: () => 请求<定时任务[]>('/tasks'),
+  创建任务: (data: Partial<定时任务>) => 请求<定时任务>('/tasks', { method: 'POST', body: JSON.stringify(data) }),
+  更新任务: (id: number, data: Partial<定时任务>) => 请求<定时任务>('/tasks/' + id, { method: 'PUT', body: JSON.stringify(data) }),
+  删除任务: (id: number) => 请求<{ message: string }>('/tasks/' + id, { method: 'DELETE' }),
+  执行任务: (id: number) => 请求<{ message: string }>('/tasks/' + id + '/run', { method: 'POST' }),
+  启用任务: (id: number, enabled: boolean) => 请求<{ message: string; enabled: boolean }>('/tasks/' + id + '/enabled', { method: 'POST', body: JSON.stringify({ enabled }) }),
   导航列表: () => 请求<导航项[]>('/navigation'),
   导航分类: () => 请求<string[]>('/navigation/categories'),
-  创建导航: (data: Partial<导航项>) => 请求<导航项>('/navigation', { method: 'POST', body: JSON.stringify(data) }),
-  更新导航: (id: number, data: Partial<导航项>) => 请求<导航项>(`/navigation/${id}`, { method: 'PUT', body: JSON.stringify(data) }),
-  删除导航: (id: number) => 请求<{ message: string }>(`/navigation/${id}`, { method: 'DELETE' }),
+  保存导航覆盖: (container: string, data: { title?: string; lanUrl?: string; wanUrl?: string }) => 请求<{ message: string }>('/navigation/' + encodeURIComponent(container), { method: 'PUT', body: JSON.stringify(data) }),
+  重置导航覆盖: (container: string) => 请求<{ message: string }>('/navigation/' + encodeURIComponent(container), { method: 'DELETE' }),
 
   项目列表: () => 请求<编排项目[]>('/projects'),
   项目详情: (name: string) => 请求<编排项目>(`/projects/${编码(name)}`),
