@@ -43,8 +43,9 @@ export function 侧边栏({ 当前, 切换, 折叠, 切折叠, 移动展开, 关
   </aside>
 }
 
-export function 顶栏({ 当前, 切换, 切主题, 开移动 }: {
+export function 顶栏({ 当前, 切换, 切主题, 开移动, 开搜索, 开通知, 通知数 }: {
   当前: string; 切换: (p: string) => void; 切主题: () => void; 开移动: () => void
+  开搜索: () => void; 开通知: () => void; 通知数: number
 }) {
   const 项 = 导航.find(n => n.路径 === 当前)
   const 标题 = 当前 === '/settings' ? '设置' : (项?.标签 || '概览')
@@ -58,18 +59,21 @@ export function 顶栏({ 当前, 切换, 切主题, 开移动 }: {
       </nav>
     </div>
     <div className="header-center">
-      <div className="search-trigger" role="button" tabIndex={0} aria-label="打开全局搜索">
+      <button className="search-trigger" onClick={开搜索} aria-label="打开全局搜索">
         <图标 名="搜索" 尺寸={16} className="search-icon" />
         <span className="search-placeholder">全局搜索...</span>
         <div className="kbd-group"><span className="kbd">⌘</span><span className="kbd">K</span></div>
-      </div>
+      </button>
     </div>
     <div className="header-right">
-      <button className="pill-btn"><图标 名="信息圆" 尺寸={15} />加入交流群</button>
+      <a className="pill-btn" href="https://github.com/WJMA-GIT/dockerman" target="_blank" rel="noopener noreferrer"
+        title="打开项目仓库"><图标 名="信息圆" 尺寸={15} />项目仓库</a>
       <button className="ghost-btn" title="切换主题" aria-label="切换主题" onClick={切主题}><图标 名="月亮" 尺寸={18} /></button>
-      <button className="ghost-btn" title="通知" aria-label="查看通知"><图标 名="铃铛" 尺寸={18} /><span className="badge-dot">1</span></button>
+      <button className="ghost-btn" title="通知" aria-label="查看通知" onClick={开通知}>
+        <图标 名="铃铛" 尺寸={18} />{通知数 > 0 && <span className="badge-dot">{通知数}</span>}
+      </button>
       <button className="ghost-btn" title="设置" aria-label="打开设置" onClick={() => 切换('/settings')}><图标 名="设置" 尺寸={18} /></button>
-      <button className="plus-btn" title="快捷操作" aria-label="打开快捷操作菜单"><图标 名="加号" 尺寸={18} /></button>
+      <button className="plus-btn" title="全局搜索" aria-label="打开全局搜索" onClick={开搜索}><图标 名="加号" 尺寸={18} /></button>
     </div>
   </header>
 }

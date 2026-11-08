@@ -31,7 +31,14 @@ export function 编排页() {
   const { 错误, 消息, 执行 } = 用操作()
 
   const 刷新 = () => api.项目列表().then(设列表).catch(e => 执行('load', () => Promise.reject(e)))
-  useEffect(() => { 刷新() }, [])
+  useEffect(() => {
+    刷新()
+    // 从应用商店点「部署」跳过来时,自动打开新建表单并预填名称
+    try {
+      const 待建 = sessionStorage.getItem('dockerman:newProject')
+      if (待建) { sessionStorage.removeItem('dockerman:newProject'); 设新名(待建); 设新建中(true) }
+    } catch { /* 隐私模式忽略 */ }
+  }, [])
 
   const 行 = 列表 ?? []
   const 当前 = 行[选中]

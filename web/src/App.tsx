@@ -1,6 +1,7 @@
-import { useState } from 'react'
+import { useEffect, useState } from 'react'
 import { 导航 } from './data'
 import { 侧边栏, 顶栏, 移动端底栏 } from './Shell'
+import { 全局搜索, 通知面板 } from './搜索'
 import { 仪表盘页 } from './pages/仪表盘'
 import { 导航页 } from './pages/导航页'
 import { 应用商店页 } from './pages/应用商店'
@@ -24,9 +25,24 @@ export default function App() {
   const [折叠, 设折叠] = useState(false)
   const [移动展开, 设移动展开] = useState(false)
   const [主题序号, 设主题序号] = useState(0)
+  const [搜索打开, 设搜索打开] = useState(false)
+  const [通知打开, 设通知打开] = useState(false)
 
   const 主题 = 主题列表[主题序号]
   document.documentElement.setAttribute('data-theme', 主题)
+
+  // Ctrl/Cmd+K 打开全局搜索
+  useEffect(() => {
+    function onKey(e: KeyboardEvent) {
+      if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === 'k') {
+        e.preventDefault()
+        设搜索打开(v => !v)
+      }
+      if (e.key === 'Escape') { 设搜索打开(false); 设通知打开(false) }
+    }
+    window.addEventListener('keydown', onKey)
+    return () => window.removeEventListener('keydown', onKey)
+  }, [])
 
   function 切换(p: string) {
     设路径(p)
@@ -38,7 +54,7 @@ export default function App() {
   switch (路径) {
     case '/': 内容 = <仪表盘页 />; break
     case '/navigation': 内容 = <导航页 />; break
-    case '/appstore': 内容 = <应用商店页 />; break
+    case '/appstore': 内容 = <应用商店页 跳转={切换} />; break
     case '/tutorials': 内容 = <教程页 />; break
     case '/scheduled-tasks': 内容 = <定时任务页 />; break
     case '/cleanup': 内容 = <空间清理页 />; break
@@ -57,9 +73,12 @@ export default function App() {
       移动展开={移动展开} 关移动={() => 设移动展开(false)} />
     <div className="layout-main">
       <顶栏 当前={路径} 切换={切换} 切主题={() => 设主题序号((主题序号 + 1) % 主题列表.length)}
-        开移动={() => 设移动展开(true)} />
+        开移动={() => 设移动展开(true)}
+        开搜索={() => 设搜索打开(true)} 开通知={() => 设通知打开(true)} 通知数={0} />
       <main className="layout-content" id="main-content">{内容}</main>
     </div>
     <移动端底栏 当前={路径} 切换={切换} />
+    <全局搜索 打开={搜索打开} 关闭={() => 设搜索打开(false)} 跳转={切换} />
+    <通知面板 打开={通知打开} 关闭={() => 设通知打开(false)} 跳转={切换} />
   </div>
 }
