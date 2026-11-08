@@ -57,6 +57,8 @@ func (s *Server) Handler() http.Handler {
 	mux.HandleFunc("POST /api/prune", s.prune)
 	mux.HandleFunc("GET /api/cleanup/candidates", s.cleanupCandidates)
 	mux.HandleFunc("GET /api/ports", s.listPorts)
+	mux.HandleFunc("GET /api/self-update", s.selfUpdateInfo)
+	mux.HandleFunc("POST /api/self-update", s.selfUpdate)
 	mux.HandleFunc("GET /api/docker/daemon-config", s.getDaemonConfig)
 	mux.HandleFunc("PUT /api/docker/daemon-config", s.putDaemonConfig)
 

@@ -16,11 +16,17 @@ export function 设置页() {
   const [错误, 设错误] = useState('')
   const [消息, 设消息] = useState('')
   const [主题, 设主题] = useState(() => document.documentElement.getAttribute('data-theme') || 'forest')
+  const [更新信息, 设更新信息] = useState<{
+    containerId: string; image: string; revision: string; project: string
+    workingDir: string; configFile: string; canUpdate: boolean; reason?: string
+  } | null>(null)
+  const [更新中, 设更新中] = useState(false)
 
   useEffect(() => {
     api.读取设置().then(s => {
       设地址(s.engine); 设原始(s.engine); 设版本(s.apiVersion); 设项目根(s.projectRoot)
     }).catch(e => 设错误(e.message))
+    api.自更新信息().then(设更新信息).catch(() => {})
   }, [])
 
   async function 保存() {
@@ -35,6 +41,18 @@ export function 设置页() {
     const 下一个 = 主题名[(主题名.indexOf(主题) + 1) % 主题名.length]
     设主题(下一个)
     document.documentElement.setAttribute('data-theme', 下一个)
+  }
+
+  async function 自更新() {
+    if (!window.confirm('将拉取最新镜像并重建本容器。页面会短暂断开,稍后刷新即可。继续吗?')) return
+    设更新中(true); 设错误(''); 设消息('')
+    try {
+      const r = await api.自更新()
+      设消息(r.message + '(约 10~30 秒后刷新页面)')
+    } catch (e) {
+      设错误((e as Error).message)
+      设更新中(false)
+    }
   }
 
   return <div className="page">
@@ -63,7 +81,7 @@ export function 设置页() {
           </div>
           <div className="setting-row"><div><div className="setting-hint mono">{项目根 || '-'}</div></div></div>
           <div className="setting-row">
-            <div><div className="setting-label">认为有效的文件名</div><div className="setting-hint">compose.yaml / compose.yml / docker-compose.yml / docker-compose.yaml</div></div>
+            <div><div className="setting-label">识别的文件名</div><div className="setting-hint">compose.yaml / compose.yml / docker-compose.yml / docker-compose.yaml</div></div>
           </div>
         </section>
 
@@ -86,11 +104,23 @@ export function 设置页() {
         </section>
 
         <section className="card setting-card">
-          <h2 className="section-title" style={{ marginBottom: 10 }}>关于</h2>
-          <div className="setting-row"><div className="setting-label">名称</div><div className="setting-hint">Dockerman</div></div>
-          <div className="setting-row"><div className="setting-label">后端</div><div className="setting-hint">Go</div></div>
-          <div className="setting-row"><div className="setting-label">前端</div><div className="setting-hint">TypeScript + React</div></div>
-          <div className="setting-row"><div className="setting-label">界面语言</div><div className="setting-hint">简体中文</div></div>
+          <h2 className="section-title" style={{ marginBottom: 10 }}>版本更新</h2>
+          {!更新信息
+            ? <div className="setting-hint">读取部署信息…</div>
+            : <>
+              <div className="setting-row"><div><div className="setting-label">当前镜像</div><div className="setting-hint mono">{更新信息.image || '-'}</div></div></div>
+              <div className="setting-row"><div><div className="setting-label">当前版本</div><div className="setting-hint mono">{更新信息.revision ? 更新信息.revision.slice(0, 7) : '未知'}</div></div></div>
+              {更新信息.canUpdate
+                ? <div className="setting-row">
+                  <div><div className="setting-label">自更新</div><div className="setting-hint">拉取 latest 并重建容器</div></div>
+                  <button className="btn btn-primary" disabled={更新中} onClick={自更新}>
+                    <图标 名="下载" 尺寸={14} />{更新中 ? '更新中…' : '检查并更新'}
+                  </button>
+                </div>
+                : <div className="setting-row">
+                  <div><div className="setting-label">无法自更新</div><div className="setting-hint">{更新信息.reason}</div></div>
+                </div>}
+            </>}
         </section>
       </div>
     </div>
