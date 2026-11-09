@@ -21,6 +21,12 @@ export const api = {
   健康: () => 请求<健康>('/health'),
   总览: () => 请求<总览>('/overview'),
   读取设置: () => 请求<设置>('/settings'),
+  通知列表: () => 请求<{ id: number; type: string; category: string; title: string; message: string; read: boolean; createdAt: string }[]>('/notifications'),
+  通知摘要: () => 请求<{ total: number; unread: number }>('/notifications/summary'),
+  标记通知已读: (id: number) => 请求<{ message: string }>('/notifications/' + id + '/read', { method: 'POST' }),
+  全部通知已读: () => 请求<{ message: string }>('/notifications/read-all', { method: 'POST' }),
+  删除通知: (id: number) => 请求<{ message: string }>('/notifications/' + id, { method: 'DELETE' }),
+  清空通知: () => 请求<{ message: string }>('/notifications', { method: 'DELETE' }),
   通知渠道: () => 请求<{ id: string; name: string; type: string; config: Record<string, string>; enabled: boolean; createdAt: string }[]>('/notification-channels'),
   创建通知渠道: (data: { name: string; type: string; config: Record<string, string>; enabled: boolean }) =>
     请求<{ id: string }>('/notification-channels', { method: 'POST', body: JSON.stringify(data) }),

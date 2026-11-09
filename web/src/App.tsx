@@ -39,6 +39,13 @@ export default function App() {
   }, [])
   const [搜索打开, 设搜索打开] = useState(false)
   const [通知打开, 设通知打开] = useState(false)
+  const [未读数, 设未读数] = useState(0)
+  const 刷未读 = () => api.通知摘要().then(s => 设未读数(s.unread)).catch(() => {})
+  useEffect(() => {
+    刷未读()
+    const t = setInterval(刷未读, 30000)
+    return () => clearInterval(t)
+  }, [])
 
   const 主题 = 主题列表[主题序号]
   document.documentElement.setAttribute('data-theme', 主题)
@@ -90,11 +97,11 @@ export default function App() {
         void api.写KV('ui.theme', 主题列表[下一个]).catch(() => {})
       }}
         开移动={() => 设移动展开(true)}
-        开搜索={() => 设搜索打开(true)} 开通知={() => 设通知打开(true)} 通知数={0} />
+        开搜索={() => 设搜索打开(true)} 开通知={() => 设通知打开(true)} 通知数={未读数} />
       <main className="layout-content" id="main-content">{内容}</main>
     </div>
     <移动端底栏 当前={路径} 切换={切换} 开移动={() => 设移动展开(true)} />
     <全局搜索 打开={搜索打开} 关闭={() => 设搜索打开(false)} 跳转={切换} />
-    <通知面板 打开={通知打开} 关闭={() => 设通知打开(false)} 跳转={切换} />
+    <通知面板 打开={通知打开} 关闭={() => 设通知打开(false)} 跳转={切换} 变更={刷未读} />
   </div>
 }

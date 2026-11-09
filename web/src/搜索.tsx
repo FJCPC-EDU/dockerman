@@ -82,35 +82,70 @@ export function 全局搜索({ 打开, 关闭, 跳转 }: { 打开: boolean; 关�
   </div>
 }
 
-// 通知面板:展示当前容器与镜像的简要状态。
-export function 通知面板({ 打开, 关闭, 跳转 }: { 打开: boolean; 关闭: () => void; 跳转: (p: string) => void }) {
-  const [项, 设项] = useState<{ 标题: string; 说明: string; 路径: string; 色调: string }[]>([])
-  useEffect(() => {
-    if (!打开) return
-    Promise.all([api.容器列表(), api.镜像列表()]).then(([cs, is]) => {
-      const 停 = cs.filter(c => c.State !== 'running')
-      const 未用 = is.filter(i => i.Containers === 0)
-      设项([
-        ...(停.length ? [{ 标题: `${停.length} 个容器未运行`, 说明: 停.map(c => (c.Names?.[0] || '').replace(/^\//, '')).slice(0, 3).join('、'), 路径: '/containers', 色调: 'orange' }] : []),
-        ...(未用.length ? [{ 标题: `${未用.length} 个镜像未被使用`, 说明: 未用.map(i => i.RepoTags?.[0] || '').filter(Boolean).slice(0, 3).join('、'), 路径: '/images', 色调: 'blue' }] : []),
-        ...(停.length || 未用.length ? [] : [{ 标题: '一切正常', 说明: '没有需要处理的容器或镜像', 路径: '/', 色调: 'green' }]),
-      ])
-    }).catch(() => 设项([{ 标题: '无法读取引擎状态', 说明: '请检查设置里的引擎地址', 路径: '/settings', 色调: 'red' }]))
-  }, [打开])
+// 通知面板:展示系统通知(落盘)+引擎状态兜底,支持标记已读/删除/清空。
+export function 通知面板({ 打开, 关闭, 跳转, 变更 }: {
+  打开: boolean; 关闭: () => void; 跳转: (p: string) => void; 变更?: () => void
+}) {
+  type 通知 = { id: number; type: string; category: string; title: string; message: string; read: boolean; createdAt: string }
+  const [列表, 设列表] = useState<通知[]>([])
+  const [载入中, 设载入中] = useState(false)
+
+  const 刷新 = () => {
+    设载入中(true)
+    api.通知列表().then(设列表).catch(() => 设列表([])).finally(() => 设载入中(false))
+  }
+  useEffect(() => { if (打开) 刷新() }, [打开])
+
+  const 通知路径 = (n: 通知) => n.category === 'image_update' ? '/images'
+    : n.category === 'task_failed' ? '/scheduled-tasks'
+      : n.category === 'deploy' ? '/compose' : '/'
+  const 色调 = (n: 通知) => n.type === 'error' ? 'red' : n.type === 'warning' ? 'orange' : n.type === 'success' ? 'green' : 'blue'
+
+  async function 标记(id: number) {
+    await api.标记通知已读(id); 刷新(); 变更?.()
+  }
+  async function 全部已读() {
+    await api.全部通知已读(); 刷新(); 变更?.()
+  }
+  async function 删除(id: number) {
+    await api.删除通知(id); 刷新(); 变更?.()
+  }
+  async function 清空() {
+    if (!window.confirm('清空所有通知吗?')) return
+    await api.清空通知(); 刷新(); 变更?.()
+  }
+
   if (!打开) return null
   return <div className="modal-mask" onClick={关闭}>
     <div className="notify-panel" onClick={e => e.stopPropagation()} role="dialog" aria-modal="true" aria-label="通知">
       <div className="modal-head">
-        <h3 className="modal-title">通知</h3>
+        <h3 className="modal-title">通知 {列表.some(n => !n.read) && <span className="chip chip-red" style={{ marginLeft: 6 }}>未读</span>}</h3>
         <button className="icon-btn" onClick={关闭} title="关闭">✕</button>
       </div>
+      {列表.length > 0 && <div style={{ display: 'flex', gap: 6, padding: '8px 12px', borderBottom: '1px solid var(--line)' }}>
+        <button className="btn" onClick={() => void 全部已读()}>全部已读</button>
+        <div className="spacer" />
+        <button className="btn" onClick={() => void 清空()}>清空</button>
+      </div>}
       <div className="notify-body">
-        {项.length === 0 ? <div className="palette-empty">加载中…</div>
-          : 项.map((n, i) => <button key={i} className="notify-item" onClick={() => { 跳转(n.路径); 关闭() }}>
-            <span className={`dot ${n.色调 === 'orange' ? 'orange' : ''}`} style={n.色调 === 'blue' ? { background: 'var(--blue-500)' } : n.色调 === 'red' ? { background: 'var(--red-500)' } : undefined} />
-            <div><div className="notify-title">{n.标题}</div><div className="notify-sub">{n.说明}</div></div>
-            <图标 名="右箭头" 尺寸={13} />
-          </button>)}
+        {载入中 && <div className="palette-empty">加载中…</div>}
+        {!载入中 && 列表.length === 0 && <div className="palette-empty">暂无通知</div>}
+        {!载入中 && 列表.map(n => <div key={n.id} className="notify-item" style={{ alignItems: 'flex-start' }}>
+          <span className={`dot ${色调(n) === 'orange' ? 'orange' : ''}`}
+            style={{ marginTop: 6, flex: '0 0 auto', background: 色调(n) === 'red' ? 'var(--red-500)' : 色调(n) === 'blue' ? 'var(--blue-500)' : 色调(n) === 'green' ? 'var(--green-500)' : undefined }} />
+          <div style={{ flex: 1, minWidth: 0, cursor: 'pointer' }}
+            onClick={() => { if (!n.read) void 标记(n.id); 跳转(通知路径(n)); 关闭() }}>
+            <div className="notify-title">{!n.read && <span className="chip chip-red" style={{ marginRight: 5 }}>新</span>}{n.title}</div>
+            <div className="notify-sub">{n.message}</div>
+            <div style={{ fontSize: '.66rem', color: 'var(--ink-4)', marginTop: 3 }}>
+              {new Date(n.createdAt).toLocaleString('zh-CN', { hour12: false })}
+            </div>
+          </div>
+          <button className="icon-btn" title="标记已读" onClick={() => void 标记(n.id)} disabled={n.read}>
+            <图标 名="勾选圆" 尺寸={12} /></button>
+          <button className="icon-btn is-red" title="删除" onClick={() => void 删除(n.id)}>
+            <图标 名="删除" 尺寸={12} /></button>
+        </div>)}
       </div>
     </div>
   </div>

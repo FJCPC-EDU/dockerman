@@ -2,6 +2,7 @@ package api
 
 import (
 	"context"
+	"fmt"
 	"net/http"
 	"strings"
 	"sync"
@@ -31,6 +32,12 @@ func (s *Server) checkImageUpdates(w http.ResponseWriter, r *http.Request) {
 	结果 := s.runImageUpdateCheck(r.Context())
 	if s.Store != nil {
 		_ = s.Store.SaveImageUpdates(结果.Updates, time.Now())
+		可更新 := 0
+		for _, v := range 结果.Updates { if v { 可更新++ } }
+		if 可更新 > 0 {
+			s.emitNotification("info", "image_update", "发现可更新的镜像",
+				fmt.Sprintf("本轮核验 %d 个镜像,发现 %d 个有新版本", 结果.Checked, 可更新))
+		}
 	}
 	writeJSON(w, http.StatusOK, 结果)
 }

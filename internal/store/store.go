@@ -56,6 +56,17 @@ type TaskRun struct {
 	FinishedAt time.Time `json:"finishedAt"`
 }
 
+// Notification 是一条系统通知。
+type Notification struct {
+	ID        int64     `json:"id"`
+	Type      string    `json:"type"`    // info | success | warning | error
+	Category  string    `json:"category"` // system | task | image | deploy
+	Title     string    `json:"title"`
+	Message   string    `json:"message"`
+	Read      bool      `json:"read"`
+	CreatedAt time.Time `json:"createdAt"`
+}
+
 // NotificationChannel 是一条通知渠道配置。
 type NotificationChannel struct {
 	ID        string            `json:"id"`
@@ -98,6 +109,8 @@ type file struct {
 	ImageCheckAt   time.Time                `json:"imageCheckAt,omitempty"`
 	KV             map[string]string        `json:"kv,omitempty"`
 	Channels       []NotificationChannel    `json:"channels,omitempty"`
+	Notifications  []Notification           `json:"notifications,omitempty"`
+	NextNotifID    int64                    `json:"nextNotifId,omitempty"`
 }
 
 // Store 绑定一个数据目录。
@@ -421,6 +434,75 @@ func (s *Store) SnapshotByID(id int64) (ComposeSnapshot, bool) {
 		}
 	}
 	return ComposeSnapshot{}, false
+}
+
+// AddNotification 追加一条通知,保留最近 200 条。
+func (s *Store) AddNotification(n Notification) (Notification, error) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if s.data.NextNotifID < 1 { s.data.NextNotifID = 1 }
+	n.ID = s.data.NextNotifID
+	s.data.NextNotifID++
+	n.CreatedAt = time.Now()
+	s.data.Notifications = append(s.data.Notifications, n)
+	if len(s.data.Notifications) > 200 {
+		s.data.Notifications = s.data.Notifications[len(s.data.Notifications)-200:]
+	}
+	return n, s.save()
+}
+
+func (s *Store) Notifications(limit int) []Notification {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	out := make([]Notification, len(s.data.Notifications))
+	copy(out, s.data.Notifications)
+	// 最新在前
+	for i, j := 0, len(out)-1; i < j; i, j = i+1, j-1 { out[i], out[j] = out[j], out[i] }
+	if limit > 0 && len(out) > limit { out = out[:limit] }
+	return out
+}
+
+func (s *Store) NotificationSummary() (total, unread int) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	total = len(s.data.Notifications)
+	for _, n := range s.data.Notifications { if !n.Read { unread++ } }
+	return
+}
+
+func (s *Store) MarkNotificationRead(id int64) error {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	for i := range s.data.Notifications {
+		if s.data.Notifications[i].ID == id { s.data.Notifications[i].Read = true; return s.save() }
+	}
+	return errors.New("通知不存在")
+}
+
+func (s *Store) MarkAllNotificationsRead() error {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	for i := range s.data.Notifications { s.data.Notifications[i].Read = true }
+	return s.save()
+}
+
+func (s *Store) DeleteNotification(id int64) error {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	for i := range s.data.Notifications {
+		if s.data.Notifications[i].ID == id {
+			s.data.Notifications = append(s.data.Notifications[:i], s.data.Notifications[i+1:]...)
+			return s.save()
+		}
+	}
+	return errors.New("通知不存在")
+}
+
+func (s *Store) ClearNotifications() error {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	s.data.Notifications = nil
+	return s.save()
 }
 
 // Channels 返回所有通知渠道。
