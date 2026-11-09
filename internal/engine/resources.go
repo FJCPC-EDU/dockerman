@@ -23,6 +23,13 @@ type Container struct {
 	Status  string   `json:"Status"`
 	Ports   []Port   `json:"Ports"`
 	Labels  map[string]string `json:"Labels"`
+	Mounts  []Mount           `json:"Mounts"`
+}
+
+type Mount struct {
+	Type   string `json:"Type"`
+	Name   string `json:"Name"`
+	Source string `json:"Source"`
 }
 
 type Port struct {

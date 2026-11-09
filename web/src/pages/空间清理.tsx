@@ -4,7 +4,11 @@ import { 统计行, 搜索框, 分段, 用操作, 提示条 } from '../ui'
 import { 图标 } from '../icons'
 
 type 清理项 = { name: string; detail: string; size: number; kind: string; ident: string }
-type 清理分组 = { group: string; icon: string; risk: string; kind: string; items: 清理项[]; size: number }
+type 清理分组 = {
+  group: string; icon: string; risk: string; kind: string; items: 清理项[]; size: number
+  recommendation: 'clean' | 'optional' | 'keep'; reason: string; defaultSelected: boolean
+}
+const 建议中文: Record<string, string> = { clean: '建议清理', optional: '可选清理', keep: '建议保留' }
 
 function 格式化(b: number): string {
   if (!b) return '0 B'
@@ -17,6 +21,7 @@ export function 空间清理页() {
   const [分组, 设分组] = useState<清理分组[]>([])
   const [总计, 设总计] = useState(0)
   const [风险, 设风险] = useState('全部风险')
+  const [建议, 设建议] = useState('全部建议')
   const [搜索, 设搜索] = useState('')
   const [展开, 设展开] = useState<string[]>([])
   const [选中, 设选中] = useState<string[]>([])
@@ -30,7 +35,10 @@ export function 空间清理页() {
       .then(r => {
         设分组(r.groups ?? []); 设总计(r.totalSize ?? 0)
         设展开((r.groups ?? []).map(g => g.group))
-        设选中([])
+        const 默认键 = (r.groups ?? [])
+          .filter(g => g.defaultSelected)
+          .flatMap(g => g.items.map(it => (g.kind + '|' + (it.ident || it.name))))
+        设选中(默认键)
         设评估时间(new Date())
       })
       .catch(e => 执行('load', () => Promise.reject(e)))
@@ -42,6 +50,7 @@ export function 空间清理页() {
   const 全部项 = 分组.flatMap(g => g.items.map(it => ({ g, it })))
   const 显示 = 分组
     .filter(g => 风险 === '全部风险' || g.risk === 风险)
+    .filter(g => 建议 === '全部建议' || 建议中文[g.recommendation] === 建议)
     .map(g => ({ ...g, items: g.items.filter(it => !搜索 || it.name.includes(搜索) || it.detail.includes(搜索)) }))
     .filter(g => g.items.length > 0)
 
@@ -56,7 +65,11 @@ export function 空间清理页() {
       ? [...new Set(全部项.filter(x => 选中.includes(键(x.g, x.it))).map(x => x.g.kind))]
       : [...new Set(分组.map(g => g.kind))]
     if (!类型.length) return
-    if (!window.confirm(`将清理:${类型.join('、')}。未使用的资源会被永久删除,不可撤销。`)) return
+    const 有高风险 = 类型.includes('volumes') || 类型.includes('containers')
+    const 确认语 = 有高风险
+      ? '你选择了数据卷或已停止容器,这类资源可能包含无法恢复的数据。确定继续吗?'
+      : `将清理:${类型.join('、')}。未使用的资源会被永久删除,不可撤销。`
+    if (!window.confirm(确认语)) return
     await 执行('prune', async () => {
       let 释放 = 0
       const 失败: string[] = []
@@ -85,6 +98,7 @@ export function 空间清理页() {
       <div className="toolbar-row">
         <搜索框 占位="搜索清理候选..." 值={搜索} 变更={设搜索} />
         <分段 项={[{ 标签: '全部风险' }, { 标签: '低风险' }, { 标签: '中风险' }, { 标签: '高风险' }]} 当前={风险} 变更={设风险} />
+        <分段 项={[{ 标签: '全部建议' }, { 标签: '建议清理' }, { 标签: '可选清理' }, { 标签: '建议保留' }]} 当前={建议} 变更={设建议} />
         <div className="spacer" />
         <button className="btn" onClick={刷新} disabled={载入中}>
           <图标 名="刷新" 尺寸={14} />{载入中 ? '评估中…' : '重新评估'}
@@ -113,7 +127,10 @@ export function 空间清理页() {
               <span className="cleanup-name">{g.group}</span>
               <span className="cleanup-count">{g.items.length} 项</span>
             </div>
-            <div className="cleanup-right">
+            <div className="cleanup-right" title={g.reason}>
+              <span className={`chip ${g.recommendation === 'clean' ? 'chip-green' : g.recommendation === 'optional' ? 'chip-orange' : 'chip-gray'}`}>
+                {建议中文[g.recommendation] || '可选清理'}
+              </span>
               <span className="risk"><span className={`dot ${g.risk === '低风险' ? '' : 'orange'}`} />{g.risk}</span>
               <span className="cleanup-size">{g.size ? 格式化(g.size) : '不适用'}</span>
             </div>
