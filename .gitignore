@@ -30,3 +30,4 @@ web/tsconfig.tsbuildinfo
 .tools/inspect-image.mjs
 .npmcache/
 .vitetmp/
+dockerman.exe~
