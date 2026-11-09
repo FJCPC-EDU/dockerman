@@ -368,7 +368,7 @@ export function 镜像页() {
       <div className="toolbar"><div className="toolbar-row">
         <div className="segmented">
           <button className="seg" onClick={() => 设视图('镜像列表')}>镜像列表</button>
-          <button className="seg active">构建缓存</button>
+          <button className="seg active" onClick={() => void 加载缓存()}>构建缓存</button>
         </div>
         <span className="chip chip-gray">Docker 构建缓存明细</span>
         <div className="spacer" />
