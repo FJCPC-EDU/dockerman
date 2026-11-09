@@ -98,33 +98,50 @@ func 写缓存(d appIndex, base string) {
 	模板缓存.data, 模板缓存.at, 模板缓存.base = d, time.Now(), base
 }
 
-// 拉取路径,失败时换下一个源。
+// 拉取路径:所有候选源并行竞速,取第一个成功者。
+// 串行逐个尝试在部分源超时时会把总耗时拖到几十秒,这里直接并发,最快者胜出。
 func 取远端(path string) ([]byte, string, error) {
+	源列表 := 候选源()
+	type 结果 struct {
+		body []byte
+		base string
+		err  error
+	}
+	ch := make(chan 结果, len(源列表))
+	for _, base := range 源列表 {
+		go func(base string) {
+			cli := &http.Client{Timeout: 12 * time.Second}
+			resp, err := cli.Get(base + "/" + strings.TrimPrefix(path, "/"))
+			if err != nil {
+				ch <- 结果{err: err, base: base}
+				return
+			}
+			defer resp.Body.Close()
+			body, err := io.ReadAll(io.LimitReader(resp.Body, 8<<20))
+			if err != nil {
+				ch <- 结果{err: err, base: base}
+				return
+			}
+			if resp.StatusCode != http.StatusOK {
+				ch <- 结果{err: fmt.Errorf("%s 返回 %d", base, resp.StatusCode), base: base}
+				return
+			}
+			ch <- 结果{body: body, base: base}
+		}(base)
+	}
 	var 最后错误 error
-	for _, base := range 候选源() {
-		cli := &http.Client{Timeout: 8 * time.Second}
-		resp, err := cli.Get(base + "/" + strings.TrimPrefix(path, "/"))
-		if err != nil {
-			最后错误 = err
-			continue
+	for i := 0; i < len(源列表); i++ {
+		r := <-ch
+		if r.err == nil {
+			记录成功源(r.base)
+			return r.body, r.base, nil
 		}
-		body, err := io.ReadAll(io.LimitReader(resp.Body, 8<<20))
-		resp.Body.Close()
-		if err != nil {
-			最后错误 = err
-			continue
-		}
-		if resp.StatusCode != http.StatusOK {
-			最后错误 = fmt.Errorf("%s 返回 %d", base, resp.StatusCode)
-			continue
-		}
-		记录成功源(base)
-		return body, base, nil
+		最后错误 = r.err
 	}
 	if 最后错误 == nil {
 		最后错误 = fmt.Errorf("没有可用的模板源")
 	}
-	return nil, "", fmt.Errorf("模板源不可达(已尝试 %d 个源): %w", len(候选源()), 最后错误)
+	return nil, "", fmt.Errorf("模板源不可达(已尝试 %d 个源): %w", len(源列表), 最后错误)
 }
 
 func 取模板索引() (appIndex, string, error) {
