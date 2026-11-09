@@ -239,6 +239,11 @@ export function 设置页() {
               <div className="setting-hint mono">{诊断.engine}</div></div>
             <div className="setting-row"><div className="setting-label">API 版本</div>
               <div className="setting-hint mono">{诊断.api}</div></div>
+            <div className="setting-hint" style={{ marginTop: 8 }}>诊断包只含版本、引擎信息与资源数量,不含密钥、Token、compose 或日志</div>
+            <button className="btn btn-primary" style={{ marginTop: 8 }}
+              onClick={() => { window.location.href = '/api/system/diagnostics' }}>
+              <图标 名="下载" 尺寸={14} />导出诊断包
+            </button>
           </>}
         </section>
 
