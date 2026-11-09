@@ -30,6 +30,17 @@ func main() {
 	if *webDir == "" {
 		*webDir = "web/dist"
 	}
+	// 相对路径以可执行文件所在目录为基准解析(避免 cwd 不同导致找不到资源)
+	if exe, err := os.Executable(); err == nil {
+		基准 := filepath.Dir(exe)
+		for _, p := range []*string{webDir, projectRoot, dataDir} {
+			if *p != "" && !filepath.IsAbs(*p) {
+				if _, err := os.Stat(*p); err != nil {
+					*p = filepath.Join(基准, *p)
+				}
+			}
+		}
+	}
 	eng, err := engine.New(*engineHost)
 	if err != nil {
 		log.Fatalf("引擎配置错误: %v", err)
@@ -44,10 +55,21 @@ func main() {
 	}
 	srv := &api.Server{Engine: eng, Projects: projects, Store: st, DataDir: *dataDir}
 	srv.StartScheduler(context.Background())
-	if info, err := os.Stat(*webDir); err == nil && info.IsDir() {
-		srv.Web = http.Dir(filepath.Clean(*webDir))
-		log.Printf("已加载前端产物: %s", *webDir)
-	} else {
+	// -web 常用相对路径;进程 cwd 不一定是项目根目录,补一次基于可执行文件目录的回退
+	web候选 := []string{*webDir}
+	if !filepath.IsAbs(*webDir) {
+		if exe, err := os.Executable(); err == nil {
+			web候选 = append(web候选, filepath.Join(filepath.Dir(exe), *webDir))
+		}
+	}
+	for _, dir := range web候选 {
+		if info, err := os.Stat(dir); err == nil && info.IsDir() {
+			srv.Web = http.Dir(filepath.Clean(dir))
+			log.Printf("已加载前端产物: %s", dir)
+			break
+		}
+	}
+	if srv.Web == nil {
 		log.Printf("未找到前端产物 %s,仅提供接口", *webDir)
 	}
 

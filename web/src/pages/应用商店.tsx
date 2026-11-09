@@ -38,6 +38,11 @@ export function 应用商店页({ 跳转 }: { 跳转: (p: string) => void }) {
   const [编排, 设编排] = useState('')
   const [取详情中, 设取详情中] = useState(false)
   const [提交中, 设提交中] = useState(false)
+  const [变量, 设变量] = useState<{ name: string; label: string; description: string; type: string; default: string; category: string }[]>([])
+  const [变量值, 设变量值] = useState<Record<string, string>>({})
+  const [原始compose, 设原始compose] = useState('')
+  const [原始env, 设原始env] = useState('')
+  const [显示高级, 设显示高级] = useState(false)
   const { 错误, 消息, 执行 } = 用操作()
 
   const 刷新 = () => {
@@ -65,12 +70,34 @@ export function 应用商店页({ 跳转 }: { 跳转: (p: string) => void }) {
 
   async function 开始部署(a: 模板) {
     设部署目标(a); 设项目名(a.name); 设编排(''); 设取详情中(true)
+    设变量([]); 设变量值({}); 设显示高级(false)
     try {
-      const d = await api.应用商店详情(a.id)
-      设编排(d.compose || '')
+      const v = await api.应用商店变量(a.id)
+      const 全部 = [...(v.basic || []), ...(v.advanced || [])]
+      设变量(全部)
+      const 默认: Record<string, string> = {}
+      全部.forEach(x => { 默认[x.name] = x.default || '' })
+      设变量值(默认)
+      设原始compose(v.compose || '')
+      设原始env(v.dotenv || '')
+      设编排(v.compose || '')
     } catch (e) {
-      设编排('# 拉取模板失败:' + (e as Error).message)
+      // 变量接口不可用时退回简单模板
+      try {
+        const d = await api.应用商店详情(a.id)
+        设编排(d.compose || '')
+        设原始compose(d.compose || '')
+      } catch (e2) { 设编排('# 拉取模板失败:' + (e2 as Error).message) }
     } finally { 设取详情中(false) }
+  }
+
+  async function 改变量(name: string, value: string) {
+    const 新 = { ...变量值, [name]: value }
+    设变量值(新)
+    try {
+      const r = await api.应用商店渲染({ compose: 原始compose, dotenv: 原始env, vars: 变量, values: 新 })
+      设编排(r.compose)
+    } catch { /* 渲染失败保留上次内容,不阻塞编辑 */ }
   }
 
   async function 确认部署() {
@@ -78,7 +105,12 @@ export function 应用商店页({ 跳转 }: { 跳转: (p: string) => void }) {
     if (!项目名.trim() || !编排.trim()) return
     设提交中(true)
     const 成功 = await 执行('deploy', async () => {
-      await api.创建项目(项目名.trim(), 编排)
+      let 最终 = 编排
+      if (变量.length) {
+        try { 最终 = (await api.应用商店渲染({ compose: 原始compose, dotenv: 原始env, vars: 变量, values: 变量值 })).compose }
+        catch { /* 用当前编辑器内容 */ }
+      }
+      await api.创建项目(项目名.trim(), 最终)
       await api.项目操作(项目名.trim(), 'start').catch(() => { /* 启动失败留给编排页展示 */ })
     }, `已部署「${项目名.trim()}」,可在编排页查看`)
     设提交中(false)
@@ -95,6 +127,28 @@ export function 应用商店页({ 跳转 }: { 跳转: (p: string) => void }) {
           <button className="icon-btn" onClick={() => 设部署目标(null)} title="关闭">✕</button>
         </div>
         <div className="modal-body">
+          {变量.length > 0 && <div className="form-field">
+            <span className="form-label">部署配置</span>
+            <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 10 }}>
+              {变量.filter(v => v.category !== 'advanced').map(v => <label className="form-field" key={v.name}>
+                <span className="form-label">{v.label || v.name} <span className="chip chip-gray">{v.type}</span></span>
+                <input className="input" value={变量值[v.name] ?? ''} placeholder={v.default}
+                  onChange={e => void 改变量(v.name, e.target.value)} />
+              </label>)}
+            </div>
+            {变量.some(v => v.category === 'advanced') && <>
+              <button className="btn" style={{ marginTop: 8 }} onClick={() => 设显示高级(!显示高级)}>
+                {显示高级 ? '收起' : '展开'}高级配置({变量.filter(v => v.category === 'advanced').length} 项)
+              </button>
+              {显示高级 && <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 10, marginTop: 8 }}>
+                {变量.filter(v => v.category === 'advanced').map(v => <label className="form-field" key={v.name}>
+                  <span className="form-label">{v.label || v.name} <span className="chip chip-gray">{v.type}</span></span>
+                  <input className="input" value={变量值[v.name] ?? ''} placeholder={v.default}
+                    onChange={e => void 改变量(v.name, e.target.value)} />
+                </label>)}
+              </div>}
+            </>}
+          </div>}
           <label className="form-field">
             <span className="form-label">项目名称<em className="req">*</em></span>
             <input className="input" value={项目名} onChange={e => 设项目名(e.target.value)} placeholder="文件夹名" />

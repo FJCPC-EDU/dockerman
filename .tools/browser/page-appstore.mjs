@@ -50,13 +50,14 @@ await p.locator('.app-card', { hasText: 'nginx' }).first().locator('.app-deploy'
 await p.waitForTimeout(1500)
 const 弹窗 = await p.locator('.modal').isVisible().catch(() => false)
 check('部署对话框打开', 弹窗)
-const 项目名 = await p.locator('.modal input').first().inputValue().catch(() => '')
+const 项目名输入 = p.locator('.modal input[placeholder="文件夹名"]')
+const 项目名 = await 项目名输入.inputValue().catch(() => '')
 check('项目名自动填为模板名', 项目名 === 'nginx', 项目名)
 const compose文本 = await p.locator('.modal textarea').inputValue().catch(() => '')
 check('compose 内容已从模板拉取', compose文本.includes('services'), compose文本.slice(0, 40))
 
 // 改项目名避免与模板同名冲突
-await p.locator('.modal input').first().fill('e2e-nginx')
+await 项目名输入.fill('e2e-nginx')
 await p.waitForTimeout(200)
 await p.getByRole('button', { name: '创建并启动' }).click()
 await p.waitForTimeout(2500)

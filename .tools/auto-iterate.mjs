@@ -133,10 +133,11 @@ await api('DELETE', '/api/projects/updater-auto')
 
 // ---------- 7. 删除 dockerman 旧镜像 ----------
 // 判定"正在使用"的唯一依据:当前容器列表里的 ImageID,而不是 tag。
-// 旧 latest tag、历史 sha tag、重建留下的悬空层全部清掉,但不碰其他服务的镜像。
+// 新版本刚上线时旧容器可能还没完全退出,先等一小会儿再读引用,避免误判跳过。
 日志('[7] 删除旧 dockerman 镜像…')
+await 睡(8000)
 const 所有容器 = await api('GET', '/api/containers?all=true')
-const 被引用的ID = new Set((Array.isArray(所有容器.data) ? 所有容器.data : []).map(c => c.ImageID))
+const 被引用的ID = new Set((Array.isArray(所有容器.data) ? 所有容器.data : []).map(x => x.ImageID))
 const 现镜像 = await api('GET', '/api/images')
 const 当前列表 = Array.isArray(现镜像.data) ? 现镜像.data : []
 

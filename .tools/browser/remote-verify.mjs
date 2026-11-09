@@ -46,7 +46,12 @@ check('端口页有真实映射', Array.isArray(端口?.tcp) && Array.isArray(�
 const 清理 = (await api('/api/cleanup/candidates')).json
 check('清理候选来自引擎', Array.isArray(清理?.groups), String(清理?.groups?.length))
 
-const 商店 = (await api('/api/appstore/apps')).json
+// 模板源走公网,偶发超时;缓存+多源回退后重试一次
+let 商店 = (await api('/api/appstore/apps')).json
+if (!Array.isArray(商店?.apps) || 商店.apps.length === 0) {
+  await new Promise(r => setTimeout(r, 3000))
+  商店 = (await api('/api/appstore/apps')).json
+}
 check('应用商店能拉模板', Array.isArray(商店?.apps) && 商店.apps.length > 0, String(商店?.apps?.length))
 
 const 引导 = await api('/api/appstore/apps/nginx')

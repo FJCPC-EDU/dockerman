@@ -108,6 +108,13 @@ export const api = {
     apps: { id: number; name: string; category: string; description: string; version: string; logo: string; website: string; file: string }[]
   }>('/appstore/apps'),
   应用商店详情: (id: number | string) => 请求<{ compose: string; dotenv?: string; schema?: unknown }>('/appstore/apps/' + id),
+  应用商店变量: (id: number | string) => 请求<{
+    name: string; compose: string; dotenv: string
+    basic: { inputId: string; name: string; label: string; description: string; type: string; default: string; category: string }[]
+    advanced: { inputId: string; name: string; label: string; description: string; type: string; default: string; category: string }[]
+  }>('/appstore/apps/' + id + '/vars'),
+  应用商店渲染: (data: { compose: string; dotenv: string; vars: unknown[]; values: Record<string, string> }) =>
+    请求<{ compose: string; dotenv: string }>('/appstore/render', { method: 'POST', body: JSON.stringify(data) }),
 
   导入项目: (data: { url: string; name?: string; branch?: string; subdir?: string }) =>
     请求<{ message: string; name: string; file: string; docs: string }>('/projects/import', { method: 'POST', body: JSON.stringify(data) }),
