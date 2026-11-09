@@ -58,6 +58,9 @@ type TaskRun struct {
 // ComposeRemark 是编排项目的备注。
 type ComposeRemark struct {
 	Remark    string    `json:"remark"`
+	GitURL    string    `json:"gitUrl,omitempty"`
+	GitBranch string    `json:"gitBranch,omitempty"`
+	GitSubdir string    `json:"gitSubdir,omitempty"`
 	UpdatedAt time.Time `json:"updatedAt"`
 }
 
@@ -324,8 +327,33 @@ func (s *Store) SetRemark(project, remark string) error {
 	if s.data.Remarks == nil {
 		s.data.Remarks = map[string]ComposeRemark{}
 	}
-	s.data.Remarks[project] = ComposeRemark{Remark: strings.TrimSpace(remark), UpdatedAt: time.Now()}
+	旧 := s.data.Remarks[project]
+	旧.Remark = strings.TrimSpace(remark)
+	旧.UpdatedAt = time.Now()
+	s.data.Remarks[project] = 旧
 	return s.save()
+}
+
+// SetGitSource 记录项目的 Git 来源,保留已有备注。
+func (s *Store) SetGitSource(project, url, branch, subdir string) error {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if s.data.Remarks == nil {
+		s.data.Remarks = map[string]ComposeRemark{}
+	}
+	旧 := s.data.Remarks[project]
+	旧.GitURL, 旧.GitBranch, 旧.GitSubdir = url, branch, subdir
+	旧.UpdatedAt = time.Now()
+	s.data.Remarks[project] = 旧
+	return s.save()
+}
+
+// GitSource 返回项目的 Git 来源。
+func (s *Store) GitSource(project string) (ComposeRemark, bool) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	r, ok := s.data.Remarks[project]
+	return r, ok && r.GitURL != ""
 }
 
 // AddSnapshot 保存一份配置快照;内容未变时不重复保存。

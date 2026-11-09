@@ -62,11 +62,6 @@ func (s *Server) importProject(w http.ResponseWriter, r *http.Request) {
 		writeError(w, http.StatusBadRequest, err.Error())
 		return
 	}
-	git路径, err := findGit()
-	if err != nil {
-		writeError(w, http.StatusBadRequest, err.Error())
-		return
-	}
 
 	// 项目名:未指定时取仓库名
 	项目名 := strings.TrimSpace(req.Name)
@@ -82,55 +77,9 @@ func (s *Server) importProject(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	// 先克隆到临时目录,确认里面有 compose 再落到项目目录,失败不留垃圾
-	// 临时目录放在数据目录下:那里一定可写,且和项目目录通常同一文件系统
-	临时, err := os.MkdirTemp(s.DataDir, ".import-*")
+	内容, 文件名, err := s.cloneCompose(r.Context(), 仓库, req.Branch, req.Subdir)
 	if err != nil {
-		writeError(w, http.StatusInternalServerError, err.Error())
-		return
-	}
-	defer os.RemoveAll(临时)
-
-	ctx := r.Context()
-	args := []string{"clone", "--depth", "1"}
-	if b := strings.TrimSpace(req.Branch); b != "" {
-		args = append(args, "-b", b)
-	}
-	args = append(args, 仓库, 临时)
-	cmd := exec.CommandContext(ctx, git路径, args...)
-	// 不交互:仓库需要认证时直接失败,而不是卡在等待输入
-	cmd.Env = append(os.Environ(), "GIT_TERMINAL_PROMPT=0")
-	if out, err := cmd.CombinedOutput(); err != nil {
-		writeError(w, http.StatusBadGateway, "克隆失败: "+strings.TrimSpace(string(out)))
-		return
-	}
-
-	// 找 compose 文件:优先子目录,其次仓库根
-	根 := 临时
-	if sub := strings.Trim(strings.TrimSpace(req.Subdir), "/"); sub != "" {
-		if !filepath.IsLocal(sub) {
-			writeError(w, http.StatusBadRequest, "子目录不合法")
-			return
-		}
-		根 = filepath.Join(临时, sub)
-	}
-	var 找到 string
-	for _, n := range composeFileNames {
-		p := filepath.Join(根, n)
-		if info, err := os.Stat(p); err == nil && !info.IsDir() {
-			找到 = p
-			break
-		}
-	}
-	if 找到 == "" {
-		writeError(w, http.StatusBadRequest, "仓库里没有找到 compose 文件(compose.yaml / docker-compose.yml 等)")
-		return
-	}
-
-	// 把 compose 文件和它的同目录资源复制到项目目录
-	内容, err := os.ReadFile(找到)
-	if err != nil {
-		writeError(w, http.StatusInternalServerError, err.Error())
+		writeError(w, http.StatusBadGateway, err.Error())
 		return
 	}
 	if _, err := s.Projects.Create(项目名, string(内容)); err != nil {
@@ -138,13 +87,97 @@ func (s *Server) importProject(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	_ = s.Store.SetRemark(项目名, "从 "+仓库+" 导入")
+	_ = s.Store.SetGitSource(项目名, req.URL, req.Branch, req.Subdir)
 	_ = s.Store.AddSnapshot(项目名, string(内容), hashOf(string(内容)))
 
 	writeJSON(w, http.StatusCreated, map[string]any{
 		"message": "项目已导入",
 		"name":    项目名,
-		"file":    filepath.Base(找到),
+		"file":    文件名,
 		"docs":    "仓库只导入了 compose 文件;若项目依赖同目录的其他文件(如 .env、配置),请把它们复制到项目目录",
+	})
+}
+
+// cloneCompose 克隆仓库并读出 compose 文件内容,导入与同步共用。
+func (s *Server) cloneCompose(ctx context.Context, 仓库, 分支, 子目录 string) ([]byte, string, error) {
+	git路径, err := findGit()
+	if err != nil {
+		return nil, "", err
+	}
+	临时, err := os.MkdirTemp(s.DataDir, ".import-*")
+	if err != nil {
+		return nil, "", err
+	}
+	defer os.RemoveAll(临时)
+
+	args := []string{"clone", "--depth", "1"}
+	if b := strings.TrimSpace(分支); b != "" {
+		args = append(args, "-b", b)
+	}
+	args = append(args, 仓库, 临时)
+	cmd := exec.CommandContext(ctx, git路径, args...)
+	cmd.Env = append(os.Environ(), "GIT_TERMINAL_PROMPT=0")
+	if out, err := cmd.CombinedOutput(); err != nil {
+		return nil, "", errors.New("克隆失败: " + strings.TrimSpace(string(out)))
+	}
+
+	根 := 临时
+	if sub := strings.Trim(strings.TrimSpace(子目录), "/"); sub != "" {
+		if !filepath.IsLocal(sub) {
+			return nil, "", errors.New("子目录不合法")
+		}
+		根 = filepath.Join(临时, sub)
+	}
+	for _, n := range composeFileNames {
+		p := filepath.Join(根, n)
+		if info, err := os.Stat(p); err == nil && !info.IsDir() {
+			内容, err := os.ReadFile(p)
+			if err != nil {
+				return nil, "", err
+			}
+			return 内容, filepath.Base(p), nil
+		}
+	}
+	return nil, "", errors.New("仓库里没有找到 compose 文件(compose.yaml / docker-compose.yml 等)")
+}
+
+// syncComposeFromGit 用记录的 Git 来源重新拉取并覆盖 compose。
+func (s *Server) syncComposeFromGit(w http.ResponseWriter, r *http.Request) {
+	名 := r.PathValue("name")
+	if _, err := s.Projects.Get(名); err != nil {
+		writeError(w, http.StatusNotFound, "项目不存在")
+		return
+	}
+	源, ok := s.Store.GitSource(名)
+	if !ok {
+		writeError(w, http.StatusBadRequest, "这个项目没有记录 Git 来源,无法同步")
+		return
+	}
+	旧, err := s.Projects.ReadCompose(名)
+	if err == nil {
+		_ = s.Store.AddSnapshot(名, 旧, hashOf(旧)) // 同步前留历史,可回滚
+	}
+	内容, 文件名, err := s.cloneCompose(r.Context(), 源.GitURL, 源.GitBranch, 源.GitSubdir)
+	if err != nil {
+		writeError(w, http.StatusBadGateway, err.Error())
+		return
+	}
+	if err := s.Projects.SaveCompose(名, string(内容)); err != nil {
+		writeError(w, http.StatusInternalServerError, err.Error())
+		return
+	}
+	_ = s.Store.AddSnapshot(名, string(内容), hashOf(string(内容)))
+	writeJSON(w, http.StatusOK, map[string]any{
+		"message": "已从 Git 同步最新 compose",
+		"source":  源.GitURL, "file": 文件名,
+	})
+}
+
+// getGitSource 返回项目的 Git 来源(前端据此显示同步按钮)。
+func (s *Server) getGitSource(w http.ResponseWriter, r *http.Request) {
+	源, ok := s.Store.GitSource(r.PathValue("name"))
+	writeJSON(w, http.StatusOK, map[string]any{
+		"url": 源.GitURL, "branch": 源.GitBranch, "subdir": 源.GitSubdir, "hasSource": ok,
 	})
 }
 

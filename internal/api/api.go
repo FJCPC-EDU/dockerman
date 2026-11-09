@@ -112,6 +112,8 @@ func (s *Server) Handler() http.Handler {
 	mux.HandleFunc("POST /api/projects/{name}/{action}", s.projectAction)
 	mux.HandleFunc("DELETE /api/projects/{name}", s.deleteProject)
 	mux.HandleFunc("POST /api/projects/import", s.importProject)
+	mux.HandleFunc("POST /api/projects/{name}/sync-git", s.syncComposeFromGit)
+	mux.HandleFunc("GET /api/projects/{name}/git-source", s.getGitSource)
 	mux.HandleFunc("GET /api/projects/{name}/remark", s.getRemark)
 	mux.HandleFunc("PUT /api/projects/{name}/remark", s.putRemark)
 	mux.HandleFunc("GET /api/projects/{name}/history", s.listHistory)

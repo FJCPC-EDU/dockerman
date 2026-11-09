@@ -124,6 +124,8 @@ export const api = {
   配置历史: (name: string) => 请求<{ id: number; hash: string; createdAt: string; size: number }[]>('/projects/' + 编码(name) + '/history'),
   历史详情: (name: string, id: number) => 请求<{ id: number; project: string; content: string; createdAt: string }>('/projects/' + 编码(name) + '/history/' + id),
   恢复历史: (name: string, id: number) => 请求<{ message: string; content: string }>('/projects/' + 编码(name) + '/history/' + id + '/restore', { method: 'POST' }),
+  同步Git: (name: string) => 请求<{ message: string; source: string; file: string }>('/projects/' + 编码(name) + '/sync-git', { method: 'POST' }),
+  Git来源: (name: string) => 请求<{ url: string; branch: string; subdir: string; hasSource: boolean }>('/projects/' + 编码(name) + '/git-source'),
   项目日志: (name: string, tail = 200) => 请求<{ project: string; logs: string; tail: number }>('/projects/' + 编码(name) + '/logs?tail=' + tail),
   任务历史: (id: number) => 请求<{ id: number; taskId: number; status: string; message: string; manual: boolean; startedAt: string; finishedAt: string }[]>(`/tasks/${id}/history`),
   批量任务: (ids: number[], action: 'enable' | 'disable' | 'run' | 'delete') =>

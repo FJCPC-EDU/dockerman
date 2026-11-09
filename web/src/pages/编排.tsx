@@ -42,6 +42,7 @@ export function 编排页() {
   const [历史弹窗, 设历史弹窗] = useState<{ 项目: string; 列表: 快照[]; 预览?: { id: number; content: string } } | null>(null)
   const [导入弹窗, 设导入弹窗] = useState(false)
   const [提交中, 设提交中] = useState(false)
+  const [有Git来源, 设有Git来源] = useState(false)
   const { 错误, 消息, 执行, 设消息 } = 用操作()
 
   const 刷新 = () => api.项目列表().then(async l => {
@@ -67,8 +68,9 @@ export function 编排页() {
   const 当前 = 行[选中]
 
   useEffect(() => {
-    if (!当前) { 设compose(''); return }
+    if (!当前) { 设compose(''); 设有Git来源(false); return }
     api.读compose(当前.name).then(r => 设compose(r.compose)).catch(e => 设compose('# 读取失败: ' + e.message))
+    api.Git来源(当前.name).then(g => 设有Git来源(g.hasSource)).catch(() => 设有Git来源(false))
   }, [当前?.name])
 
   const 运行中 = 行.filter(r => r.status === '运行中').length
@@ -98,6 +100,17 @@ export function 编排页() {
       const i = 新列表.findIndex(p => p.name === name)
       if (i >= 0) 设选中(i)
     }, '项目已创建')
+  }
+
+  async function 同步Git(name: string) {
+    if (!window.confirm('从记录的 Git 仓库拉取最新 compose 并覆盖当前内容?当前内容会先存入配置历史。')) return
+    const 成功 = await 执行('sync', async () => {
+      const r = await api.同步Git(name)
+      设消息(r.message + '(' + r.file + ')')
+      await 刷新()
+      设compose((await api.读compose(name)).compose)
+    })
+    return 成功
   }
 
   async function 删除(name: string) {
@@ -268,6 +281,7 @@ export function 编排页() {
           { 标签: '容器详情', 图标名: '容器', 样式: 'blue', 点击: () => { location.href = '/containers' } },
           { 标签: '项目日志', 图标名: '日志', 样式: 'blue', 点击: () => void 打开日志(r.name) },
           { 标签: '配置历史', 图标名: '时钟', 样式: 'blue', 点击: () => void 打开历史(r.name) },
+          ...(有Git来源 ? [{ 标签: 'Git 同步', 图标名: '刷新', 样式: 'blue' as const, 点击: () => void 同步Git(r.name) }] : []),
           { 标签: '删除', 图标名: '删除', 样式: 'danger', 点击: () => 删除(r.name) },
           { 标签: '停止', 图标名: '方形', 样式: 'danger', 点击: () => 操作('stop') },
         ]}
