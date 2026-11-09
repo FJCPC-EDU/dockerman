@@ -36,6 +36,7 @@ export const api = {
   删除镜像: (id: string, force = false) => 请求<{ message: string }>(`/images/${编码(id)}?force=${force}`, { method: 'DELETE' }),
   打标签: (id: string, repo: string, tag: string) => 请求<{ message: string }>(`/images/${编码(id)}/tag`, { method: 'POST', body: JSON.stringify({ repo, tag }) }),
 
+  检查镜像更新: () => 请求<{ checked: number; skipped: number; updates: Record<string, boolean>; failures: { repoTag: string; message: string }[]; elapsed: string }>('/images/check-updates', { method: 'POST' }),
   拉取镜像: async (image: string, 回调: (p: 拉取进度) => void): Promise<void> => {
     const 响应 = await fetch('/api/images/pull', {
       method: 'POST',

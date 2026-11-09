@@ -108,6 +108,7 @@ func trimDockerStream(b []byte) []byte {
 type ImageSummary struct {
 	ID          string            `json:"Id"`
 	RepoTags    []string          `json:"RepoTags"`
+	RepoDigests []string          `json:"RepoDigests"`
 	Created     int64             `json:"Created"`
 	Size        int64             `json:"Size"`
 	Labels      map[string]string `json:"Labels"`

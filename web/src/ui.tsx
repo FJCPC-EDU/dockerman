@@ -203,7 +203,7 @@ export function 状态文字({ 文本, 色调 = 'green' }: { 文本: string; 色
   return <span className="status-inline"><span className={`dot ${色调 === 'gray' ? 'gray' : 色调 === 'orange' ? 'orange' : ''}`} />{文本}</span>
 }
 
-export function 操作按钮组({ 项 }: { 项: { 图标名: string; 色调: 'green' | 'blue' | 'red' | 'gray'; 标题: string; 点击?: () => void; 禁用?: boolean }[] }) {
+export function 操作按钮组({ 项 }: { 项: { 图标名: string; 色调: 'green' | 'blue' | 'red' | 'gray' | 'orange'; 标题: string; 点击?: () => void; 禁用?: boolean }[] }) {
   return <div className="row-actions">
     {项.map((b, i) => <button key={i} className={`icon-btn ${b.色调 === 'green' ? 'is-green' : b.色调 === 'red' ? 'is-red' : b.色调 === 'blue' ? 'is-blue' : ''}`} title={b.标题} onClick={e => { e.stopPropagation(); b.点击?.() }} disabled={b.禁用}>
       <图标 名={b.图标名} 尺寸={13} />
