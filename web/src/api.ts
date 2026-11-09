@@ -150,9 +150,10 @@ export const api = {
   删除任务: (id: number) => 请求<{ message: string }>('/tasks/' + id, { method: 'DELETE' }),
   执行任务: (id: number) => 请求<{ message: string }>('/tasks/' + id + '/run', { method: 'POST' }),
   启用任务: (id: number, enabled: boolean) => 请求<{ message: string; enabled: boolean }>('/tasks/' + id + '/enabled', { method: 'POST', body: JSON.stringify({ enabled }) }),
-  导航列表: () => 请求<导航项[]>('/navigation'),
+  导航列表: (includeHidden = false) => 请求<导航项[]>('/navigation' + (includeHidden ? '?includeHidden=1' : '')),
   导航分类: () => 请求<string[]>('/navigation/categories'),
-  保存导航覆盖: (container: string, data: { title?: string; lanUrl?: string; wanUrl?: string }) => 请求<{ message: string }>('/navigation/' + encodeURIComponent(container), { method: 'PUT', body: JSON.stringify(data) }),
+  保存导航分类: (categories: string[]) => 请求<{ message: string; categories: string[] }>('/navigation/categories', { method: 'PUT', body: JSON.stringify({ categories }) }),
+  保存导航覆盖: (container: string, data: { title?: string; lanUrl?: string; wanUrl?: string; category?: string; hidden?: boolean }) => 请求<{ message: string }>('/navigation/' + encodeURIComponent(container), { method: 'PUT', body: JSON.stringify(data) }),
   重置导航覆盖: (container: string) => 请求<{ message: string }>('/navigation/' + encodeURIComponent(container), { method: 'DELETE' }),
 
   项目列表: () => 请求<编排项目[]>('/projects'),

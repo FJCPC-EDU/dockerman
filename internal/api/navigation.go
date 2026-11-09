@@ -9,16 +9,17 @@ import (
 	"dockerman/internal/store"
 )
 
-// NavItem 是导航页的一个入口。自动来自运行中容器的端口,可被用户覆盖标题/地址。
+// NavItem 是导航页的一个入口。自动来自运行中容器的端口,可被用户覆盖标题/地址/分类。
 type NavItem struct {
-	Container string `json:"container"`
-	Title     string `json:"title"`
-	LanURL    string `json:"lanUrl"`
-	WanURL    string `json:"wanUrl"`
-	Category  string `json:"category"`
-	Auto      bool   `json:"auto"`
-	Port      string `json:"port,omitempty"`
-	Overridden bool  `json:"overridden"`
+	Container  string `json:"container"`
+	Title      string `json:"title"`
+	LanURL     string `json:"lanUrl"`
+	WanURL     string `json:"wanUrl"`
+	Category   string `json:"category"`
+	Auto       bool   `json:"auto"`
+	Port       string `json:"port,omitempty"`
+	Overridden bool   `json:"overridden"`
+	Hidden     bool   `json:"hidden"`
 }
 
 // listNavigation 由运行中容器的端口推导导航条目,并套用用户覆盖项。
@@ -33,6 +34,7 @@ func (s *Server) listNavigation(w http.ResponseWriter, r *http.Request) {
 		主机 = h
 	}
 	覆盖 := s.Store.NavOverrides()
+	显示隐藏 := r.URL.Query().Get("includeHidden") == "1"
 
 	out := []NavItem{}
 	已用 := map[string]bool{}
@@ -70,19 +72,30 @@ func (s *Server) listNavigation(w http.ResponseWriter, r *http.Request) {
 			if ov.WanURL != "" {
 				项.WanURL = ov.WanURL
 			}
+			if ov.Category != "" {
+				项.Category = ov.Category
+			}
+			项.Hidden = ov.Hidden
 			已用[名称] = true
+		}
+		if 项.Hidden && !显示隐藏 {
+			continue
 		}
 		out = append(out, 项)
 	}
-	// 容器已不存在但仍有覆盖项时,单独列出来,避免用户配置凭空消失
+	// 容器已不存在但仍有覆盖项时,单独列出来(隐藏的也保留配置)
 	for 名称, ov := range 覆盖 {
-		if 已用[名称] {
+		if 已用[名称] || ov.Hidden {
 			continue
+		}
+		分类 := ov.Category
+		if 分类 == "" {
+			分类 = "未分类"
 		}
 		out = append(out, NavItem{
 			Container: 名称, Title: 首非空(ov.Title, 名称),
 			LanURL: ov.LanURL, WanURL: ov.WanURL,
-			Category: "未分类", Auto: false, Overridden: true,
+			Category: 分类, Auto: false, Overridden: true,
 		})
 	}
 
@@ -96,15 +109,15 @@ func (s *Server) listNavigation(w http.ResponseWriter, r *http.Request) {
 }
 
 func 首非空(候选 ...string) string {
-	for _, s := range 候选 {
-		if strings.TrimSpace(s) != "" {
-			return s
+	for _, x := range 候选 {
+		if strings.TrimSpace(x) != "" {
+			return x
 		}
 	}
 	return ""
 }
 
-// updateNavigation 保存某个容器入口的覆盖项(标题 / 内网地址 / 外网地址)。
+// updateNavigation 保存某个容器入口的覆盖项。
 func (s *Server) updateNavigation(w http.ResponseWriter, r *http.Request) {
 	容器 := strings.TrimSpace(r.PathValue("container"))
 	if 容器 == "" {
@@ -133,7 +146,48 @@ func (s *Server) resetNavigation(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, http.StatusOK, map[string]string{"message": "已恢复自动地址"})
 }
 
-// listNavigationCategories 返回出现过的分类。
+// listNavigationCategories 返回出现过的分类(含用户自定义分类)。
 func (s *Server) listNavigationCategories(w http.ResponseWriter, _ *http.Request) {
-	writeJSON(w, http.StatusOK, []string{"未分类"})
+	seen := map[string]bool{"未分类": true}
+	for _, ov := range s.Store.NavOverrides() {
+		if c := strings.TrimSpace(ov.Category); c != "" {
+			seen[c] = true
+		}
+	}
+	// 分类重命名/删除记录也在 KV 里
+	if kv, ok := s.Store.GetKV("nav.categories"); ok && kv != "" {
+		for _, c := range strings.Split(kv, ",") {
+			if c = strings.TrimSpace(c); c != "" {
+				seen[c] = true
+			}
+		}
+	}
+	out := make([]string, 0, len(seen))
+	for c := range seen {
+		out = append(out, c)
+	}
+	sort.Strings(out)
+	writeJSON(w, http.StatusOK, out)
+}
+
+// setNavigationCategories 保存自定义分类列表(逗号分隔)。
+func (s *Server) setNavigationCategories(w http.ResponseWriter, r *http.Request) {
+	var req struct {
+		Categories []string `json:"categories"`
+	}
+	if err := decodeJSON(r, &req); err != nil {
+		writeError(w, http.StatusBadRequest, err.Error())
+		return
+	}
+	有效 := []string{}
+	for _, c := range req.Categories {
+		if c = strings.TrimSpace(c); c != "" && c != "未分类" {
+			有效 = append(有效, c)
+		}
+	}
+	if err := s.Store.SetKV("nav.categories", strings.Join(有效, ",")); err != nil {
+		writeError(w, http.StatusInternalServerError, err.Error())
+		return
+	}
+	writeJSON(w, http.StatusOK, map[string]any{"message": "分类已保存", "categories": 有效})
 }

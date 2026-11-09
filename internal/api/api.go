@@ -81,6 +81,7 @@ func (s *Server) Handler() http.Handler {
 	mux.HandleFunc("GET /api/navigation", s.listNavigation)
 	mux.HandleFunc("DELETE /api/navigation/{container}", s.resetNavigation)
 	mux.HandleFunc("GET /api/navigation/categories", s.listNavigationCategories)
+	mux.HandleFunc("PUT /api/navigation/categories", s.setNavigationCategories)
 	mux.HandleFunc("PUT /api/navigation/{container}", s.updateNavigation)
 
 	mux.HandleFunc("GET /api/appstore/apps", s.listAppStoreApps)

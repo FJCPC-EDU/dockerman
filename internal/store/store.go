@@ -16,10 +16,13 @@ import (
 // NavOverride 是用户对某个自动发现导航条目的自定义(标题 / 访问地址)。
 // 键为容器名。导航条目本身由容器端口实时推导,这里只存覆盖项。
 type NavOverride struct {
-	Title     string    `json:"title,omitempty"`
-	LanURL    string    `json:"lanUrl,omitempty"`
-	WanURL    string    `json:"wanUrl,omitempty"`
-	UpdatedAt time.Time `json:"updatedAt"`
+	Title       string    `json:"title,omitempty"`
+	LanURL      string    `json:"lanUrl,omitempty"`
+	WanURL      string    `json:"wanUrl,omitempty"`
+	Category    string    `json:"category,omitempty"`
+	Hidden      bool      `json:"hidden,omitempty"`
+	Order       int       `json:"order,omitempty"`
+	UpdatedAt   time.Time `json:"updatedAt"`
 }
 
 // ScheduledTask 是一条定时任务。

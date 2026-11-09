@@ -94,6 +94,7 @@ export interface 导航项 {
   auto: boolean
   port?: string
   overridden: boolean
+  hidden: boolean
 }
 
 export type 页面 = '总览' | '容器' | '镜像' | '编排' | '卷' | '网络' | '设置'
