@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"io"
 	"net/http"
 	"os/exec"
 	"path/filepath"
@@ -104,8 +105,15 @@ func (s *Server) removeContainer(w http.ResponseWriter, r *http.Request) {
 func (s *Server) containerLogs(w http.ResponseWriter, r *http.Request) {
 	tail, _ := strconv.Atoi(r.URL.Query().Get("tail"))
 	if tail <= 0 { tail = 200 }
+	if tail > 5000 { tail = 5000 }
 	text, err := s.engine().ContainerLogs(r.Context(), r.PathValue("id"), tail)
 	if err != nil { engineError(w, err); return }
+	if r.URL.Query().Get("download") == "1" {
+		w.Header().Set("Content-Type", "text/plain; charset=utf-8")
+		w.Header().Set("Content-Disposition", `attachment; filename="container-logs.txt"`)
+		_, _ = io.WriteString(w, text)
+		return
+	}
 	writeJSON(w, http.StatusOK, map[string]string{"logs": text})
 }
 

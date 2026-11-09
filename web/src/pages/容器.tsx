@@ -220,7 +220,8 @@ export function 容器页() {
             : r.状态 === '运行中'
               ? [{ 标签: '暂停', 图标名: '方形', 样式: 'soft' as const, 点击: () => 动作(r, 'pause', `容器「${r.名}」已暂停`) }]
               : []),
-          { 标签: 'Logs', 图标名: '日志', 样式: 'blue', 点击: () => 行对象 && api.容器日志(行对象.Id).then(x => 设日志(x.logs)).catch(() => {}) },
+          { 标签: 'Logs', 图标名: '日志', 样式: 'blue' as const, 点击: () => 行对象 && api.容器日志(行对象.Id).then(x => 设日志(x.logs)).catch(() => {}) },
+          { 标签: '导出日志', 图标名: '下载', 样式: 'blue' as const, 点击: () => { if (行对象) window.location.href = `/api/containers/${encodeURIComponent(行对象.Id)}/logs?tail=5000&download=1` } },
           { 标签: '终端', 图标名: '终端', 样式: 'blue', 点击: () => {
             if (r.状态 !== '运行中') { void 执行('term', () => Promise.reject(new Error('容器未运行,无法打开终端'))); return }
             设终端目标({ id: r.id, name: r.名 })
