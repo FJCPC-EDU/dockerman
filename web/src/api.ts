@@ -21,6 +21,13 @@ export const api = {
   健康: () => 请求<健康>('/health'),
   总览: () => 请求<总览>('/overview'),
   读取设置: () => 请求<设置>('/settings'),
+  通知渠道: () => 请求<{ id: string; name: string; type: string; config: Record<string, string>; enabled: boolean; createdAt: string }[]>('/notification-channels'),
+  创建通知渠道: (data: { name: string; type: string; config: Record<string, string>; enabled: boolean }) =>
+    请求<{ id: string }>('/notification-channels', { method: 'POST', body: JSON.stringify(data) }),
+  更新通知渠道: (id: string, data: { name: string; type: string; config: Record<string, string>; enabled: boolean }) =>
+    请求<{ id: string }>('/notification-channels/' + encodeURIComponent(id), { method: 'PUT', body: JSON.stringify(data) }),
+  删除通知渠道: (id: string) => 请求<{ message: string }>('/notification-channels/' + encodeURIComponent(id), { method: 'DELETE' }),
+  测试通知渠道: (id: string) => 请求<{ message: string }>('/notification-channels/' + encodeURIComponent(id) + '/test', { method: 'POST' }),
   读取KV: () => 请求<Record<string, string>>('/settings/kv'),
   写KV: (key: string, value: string) => 请求<{ message: string }>('/settings/kv/' + encodeURIComponent(key), { method: 'POST', body: JSON.stringify({ value }) }),
   保存设置: (engine: string) => 请求<设置>('/settings', { method: 'PUT', body: JSON.stringify({ engine }) }),

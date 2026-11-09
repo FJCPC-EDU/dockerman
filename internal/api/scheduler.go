@@ -139,6 +139,9 @@ func (s *Server) runDueTasks(ctx context.Context) {
 		释放任务(t.ID)
 		next := sched.Next(now)
 		_ = s.Store.RecordTaskRun(t.ID, now, 状态, 错误文本, &next, false)
+		if 状态 != "成功" {
+			s.notifyAll("定时任务执行失败", "任务「"+t.Name+"」执行失败: "+错误文本)
+		}
 	}
 }
 

@@ -8,6 +8,7 @@ import (
 	"os"
 	"path/filepath"
 	"sort"
+	"strconv"
 	"strings"
 	"sync"
 	"time"
@@ -55,6 +56,16 @@ type TaskRun struct {
 	FinishedAt time.Time `json:"finishedAt"`
 }
 
+// NotificationChannel 是一条通知渠道配置。
+type NotificationChannel struct {
+	ID        string            `json:"id"`
+	Name      string            `json:"name"`
+	Type      string            `json:"type"` // webhook|wecom|ntfy|gotify|bark|pushplus
+	Config    map[string]string `json:"config"`
+	Enabled   bool              `json:"enabled"`
+	CreatedAt time.Time         `json:"createdAt"`
+}
+
 // ComposeRemark 是编排项目的备注。
 type ComposeRemark struct {
 	Remark    string    `json:"remark"`
@@ -86,6 +97,7 @@ type file struct {
 	ImageUpdates   map[string]bool          `json:"imageUpdates,omitempty"`
 	ImageCheckAt   time.Time                `json:"imageCheckAt,omitempty"`
 	KV             map[string]string        `json:"kv,omitempty"`
+	Channels       []NotificationChannel    `json:"channels,omitempty"`
 }
 
 // Store 绑定一个数据目录。
@@ -409,6 +421,57 @@ func (s *Store) SnapshotByID(id int64) (ComposeSnapshot, bool) {
 		}
 	}
 	return ComposeSnapshot{}, false
+}
+
+// Channels 返回所有通知渠道。
+func (s *Store) Channels() []NotificationChannel {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	out := make([]NotificationChannel, len(s.data.Channels))
+	copy(out, s.data.Channels)
+	return out
+}
+
+func (s *Store) ChannelByID(id string) (NotificationChannel, bool) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	for _, c := range s.data.Channels {
+		if c.ID == id { return c, true }
+	}
+	return NotificationChannel{}, false
+}
+
+func (s *Store) CreateChannel(c NotificationChannel) (NotificationChannel, error) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	c.ID = "ch-" + strconv.FormatInt(time.Now().UnixNano(), 36)
+	c.CreatedAt = time.Now()
+	s.data.Channels = append(s.data.Channels, c)
+	return c, s.save()
+}
+
+func (s *Store) UpdateChannel(c NotificationChannel) (NotificationChannel, error) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	for i := range s.data.Channels {
+		if s.data.Channels[i].ID != c.ID { continue }
+		c.CreatedAt = s.data.Channels[i].CreatedAt
+		s.data.Channels[i] = c
+		return c, s.save()
+	}
+	return NotificationChannel{}, errors.New("渠道不存在")
+}
+
+func (s *Store) DeleteChannel(id string) error {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	for i := range s.data.Channels {
+		if s.data.Channels[i].ID == id {
+			s.data.Channels = append(s.data.Channels[:i], s.data.Channels[i+1:]...)
+			return s.save()
+		}
+	}
+	return errors.New("渠道不存在")
 }
 
 // GetKV 读取一个 UI 偏好。
