@@ -113,6 +113,11 @@ export const api = {
   历史详情: (name: string, id: number) => 请求<{ id: number; project: string; content: string; createdAt: string }>('/projects/' + 编码(name) + '/history/' + id),
   恢复历史: (name: string, id: number) => 请求<{ message: string; content: string }>('/projects/' + 编码(name) + '/history/' + id + '/restore', { method: 'POST' }),
   项目日志: (name: string, tail = 200) => 请求<{ project: string; logs: string; tail: number }>('/projects/' + 编码(name) + '/logs?tail=' + tail),
+  任务历史: (id: number) => 请求<{ id: number; taskId: number; status: string; message: string; manual: boolean; startedAt: string; finishedAt: string }[]>(`/tasks/${id}/history`),
+  批量任务: (ids: number[], action: 'enable' | 'disable' | 'run' | 'delete') =>
+    请求<{ message: string }>('/tasks/batch', { method: 'POST', body: JSON.stringify({ ids, action }) }),
+  镜像更新结果: () => 请求<{ updates: Record<string, boolean>; checkedAt: string; updatable: number }>('/image-updates'),
+  清除镜像更新标记: (tag: string) => 请求<{ message: string }>('/image-updates/clear', { method: 'POST', body: JSON.stringify({ tag }) }),
   教程列表: (force = false) => 请求<{ source: string; count: number; error: string; articles: { slug: string; title: string; link: string; summary: string; published: string }[] }>('/tutorials' + (force ? '?refresh=1' : '')),
   教程详情: (slug: string) => 请求<{ slug: string; title: string; link: string; summary: string; content: string; published: string }>('/tutorials/' + 编码(slug)),
   保存教程源: (url: string) => 请求<{ message: string }>('/tutorials/source', { method: 'PUT', body: JSON.stringify({ url }) }),

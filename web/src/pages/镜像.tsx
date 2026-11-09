@@ -53,7 +53,19 @@ export function 镜像页() {
   const [更新目标, 设更新目标] = useState<行 | null>(null)
 
   const 刷新 = () => api.镜像列表().then(设实时).catch(e => 执行('load', () => Promise.reject(e)))
-  useEffect(() => { 刷新() }, [])
+  useEffect(() => {
+    刷新()
+    // 载入上次检测结果(定时任务或手动检测都会落盘),进页面即可看到,无需重新扫描
+    api.镜像更新结果().then(r => {
+      if (r.updates && Object.keys(r.updates).length) {
+        设更新表(r.updates)
+        if (r.checkedAt) 设检测报告({
+          checked: Object.keys(r.updates).length, skipped: 0, 失败: 0,
+          elapsed: '上次检测 ' + new Date(r.checkedAt).toLocaleString('zh-CN', { hour12: false }),
+        })
+      }
+    }).catch(() => {})
+  }, [])
 
   const 行: 行[] = (实时 ?? []).map(i => {
     const tags = (i.RepoTags ?? []).filter(t => t && t !== '<none>:<none>')
@@ -115,6 +127,7 @@ export function 镜像页() {
       })
       设进度(prev => [...prev, '✓ 更新完成'])
       设更新表(prev => ({ ...prev, [repoTag]: false }))
+      void api.清除镜像更新标记(repoTag).catch(() => {})
       设消息(`「${repoTag}」已更新到最新`)
       await 刷新()
     } catch (e) {

@@ -28,15 +28,23 @@ type updateCheckFail struct {
 // checkImageUpdates 逐个 tag 比对远端 digest 与本地 RepoDigests。
 // 只做只读查询,不会改动任何镜像。
 func (s *Server) checkImageUpdates(w http.ResponseWriter, r *http.Request) {
+	结果 := s.runImageUpdateCheck(r.Context())
+	if s.Store != nil {
+		_ = s.Store.SaveImageUpdates(结果.Updates, time.Now())
+	}
+	writeJSON(w, http.StatusOK, 结果)
+}
+
+// runImageUpdateCheck 可被 HTTP 与定时任务共用。
+func (s *Server) runImageUpdateCheck(ctx context.Context) updateCheckResult {
 	开始 := time.Now()
-	images, err := s.engine().ListImages(r.Context())
+	images, err := s.engine().ListImages(ctx)
 	if err != nil {
-		engineError(w, err)
-		return
+		return updateCheckResult{Updates: map[string]bool{}, Failures: []updateCheckFail{{Message: err.Error()}}}
 	}
 
 	// 镜像加速地址对 Docker Hub 有效,读一次即可
-	mirrors := s.engine().EffectiveMirrors(r.Context())
+	mirrors := s.engine().EffectiveMirrors(ctx)
 	cli := registry.New(mirrors)
 	cli.HTTP.Timeout = 12 * time.Second
 
@@ -72,10 +80,10 @@ func (s *Server) checkImageUpdates(w http.ResponseWriter, r *http.Request) {
 			并发 <- struct{}{}
 			defer func() { <-并发 }()
 
-			ctx, cancel := context.WithTimeout(r.Context(), 45*time.Second)
+			子ctx, cancel := context.WithTimeout(ctx, 45*time.Second)
 			defer cancel()
 
-			digest, err := cli.RemoteDigest(ctx, t.Tag)
+			digest, err := cli.RemoteDigest(子ctx, t.Tag)
 			mu.Lock()
 			defer mu.Unlock()
 			if err != nil {
@@ -96,11 +104,10 @@ func (s *Server) checkImageUpdates(w http.ResponseWriter, r *http.Request) {
 	wg.Wait()
 	结果.Skipped = 跳过
 	结果.Elapsed = time.Since(开始).Round(time.Millisecond).String()
-
-	writeJSON(w, http.StatusOK, 结果)
+	return 结果
 }
 
-// imageRepoDigests 返回某个镜像的 RepoDigests(前端「更新」按钮据此决定用哪个 tag)。
+// imageRepoDigests 返回某个镜像的 RepoDigests。
 func imageRepoDigests(images []engine.ImageSummary, id string) []string {
 	for _, img := range images {
 		if img.ID == id {
@@ -108,4 +115,34 @@ func imageRepoDigests(images []engine.ImageSummary, id string) []string {
 		}
 	}
 	return nil
+}
+
+// getImageUpdates 返回最近一次检测结果,让页面进入时不必重新扫描。
+func (s *Server) getImageUpdates(w http.ResponseWriter, _ *http.Request) {
+	updates, at := s.Store.ImageUpdates()
+	可更新 := 0
+	for _, v := range updates {
+		if v {
+			可更新++
+		}
+	}
+	writeJSON(w, http.StatusOK, map[string]any{
+		"updates": updates, "checkedAt": at, "updatable": 可更新,
+	})
+}
+
+// clearImageUpdate 拉取完成后清掉单个 tag 的可更新标记。
+func (s *Server) clearImageUpdate(w http.ResponseWriter, r *http.Request) {
+	var req struct {
+		Tag string `json:"tag"`
+	}
+	if err := decodeJSON(r, &req); err != nil {
+		writeError(w, http.StatusBadRequest, err.Error())
+		return
+	}
+	if err := s.Store.SetImageUpdate(req.Tag, false); err != nil {
+		writeError(w, http.StatusInternalServerError, err.Error())
+		return
+	}
+	writeJSON(w, http.StatusOK, map[string]string{"message": "已更新标记"})
 }

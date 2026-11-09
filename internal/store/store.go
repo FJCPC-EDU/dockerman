@@ -23,19 +23,33 @@ type NavOverride struct {
 }
 
 // ScheduledTask 是一条定时任务。
+// TaskType 对齐原项目的 5 种社区版类型;Kind/Action 为旧字段,仅做兼容。
 type ScheduledTask struct {
-	ID         int64      `json:"id"`
-	Name       string     `json:"name"`
-	Kind       string     `json:"kind"`     // container | compose
-	Target     string     `json:"target"`   // 容器名或编排项目名
-	Action     string     `json:"action"`   // start | stop | restart
-	Schedule   string     `json:"schedule"` // 5 段 cron
-	Enabled    bool       `json:"enabled"`
-	LastRun    *time.Time `json:"lastRun,omitempty"`
-	LastStatus string     `json:"lastStatus,omitempty"`
-	LastError  string     `json:"lastError,omitempty"`
-	NextRun    *time.Time `json:"nextRun,omitempty"`
-	CreatedAt  time.Time  `json:"createdAt"`
+	ID          int64      `json:"id"`
+	Name        string     `json:"name"`
+	TaskType    string     `json:"taskType"` // container_start|container_stop|container_restart|image_update_check|build_cache_prune
+	Kind        string     `json:"kind"`     // 兼容:container | compose
+	Target      string     `json:"target"`   // 容器名(可逗号分隔多个)或编排项目名
+	Action      string     `json:"action"`   // 兼容:start | stop | restart
+	Payload     string     `json:"payload"`  // build_cache_prune 的 JSON 参数
+	Schedule    string     `json:"schedule"` // 5 段 cron
+	Enabled     bool       `json:"enabled"`
+	LastRun     *time.Time `json:"lastRun,omitempty"`
+	LastStatus  string     `json:"lastStatus,omitempty"`
+	LastError   string     `json:"lastError,omitempty"`
+	NextRun     *time.Time `json:"nextRun,omitempty"`
+	CreatedAt   time.Time  `json:"createdAt"`
+}
+
+// TaskRun 是一次执行记录(执行历史)。
+type TaskRun struct {
+	ID         int64     `json:"id"`
+	TaskID     int64     `json:"taskId"`
+	Status     string    `json:"status"` // 成功 | 失败
+	Message    string    `json:"message"`
+	Manual     bool      `json:"manual"`
+	StartedAt  time.Time `json:"startedAt"`
+	FinishedAt time.Time `json:"finishedAt"`
 }
 
 // ComposeRemark 是编排项目的备注。
@@ -54,13 +68,17 @@ type ComposeSnapshot struct {
 }
 
 type file struct {
-	NextTaskID    int64                      `json:"nextTaskId"`
-	NextSnapID    int64                      `json:"nextSnapshotId"`
-	NavOverrides  map[string]NavOverride     `json:"navOverrides,omitempty"`
-	PortNotes     map[string]string          `json:"portNotes,omitempty"`
-	Tasks         []ScheduledTask            `json:"tasks,omitempty"`
-	Remarks       map[string]ComposeRemark   `json:"composeRemarks,omitempty"`
-	Snapshots     []ComposeSnapshot          `json:"composeSnapshots,omitempty"`
+	NextTaskID     int64                    `json:"nextTaskId"`
+	NextSnapID     int64                    `json:"nextSnapshotId"`
+	NextRunID      int64                    `json:"nextRunId"`
+	NavOverrides   map[string]NavOverride   `json:"navOverrides,omitempty"`
+	PortNotes      map[string]string        `json:"portNotes,omitempty"`
+	Tasks          []ScheduledTask          `json:"tasks,omitempty"`
+	TaskRuns       []TaskRun                `json:"taskRuns,omitempty"`
+	Remarks        map[string]ComposeRemark `json:"composeRemarks,omitempty"`
+	Snapshots      []ComposeSnapshot        `json:"composeSnapshots,omitempty"`
+	ImageUpdates   map[string]bool          `json:"imageUpdates,omitempty"`
+	ImageCheckAt   time.Time                `json:"imageCheckAt,omitempty"`
 }
 
 // Store 绑定一个数据目录。
@@ -78,7 +96,7 @@ func Open(dir string) (*Store, error) {
 	s := &Store{path: filepath.Join(dir, "dockerman.json")}
 	b, err := os.ReadFile(s.path)
 	if errors.Is(err, os.ErrNotExist) {
-		s.data = file{NextTaskID: 1, NextSnapID: 1}
+		s.data = file{NextTaskID: 1, NextSnapID: 1, NextRunID: 1}
 		return s, nil
 	}
 	if err != nil {
@@ -94,6 +112,9 @@ func Open(dir string) (*Store, error) {
 	}
 	if s.data.NextSnapID < 1 {
 		s.data.NextSnapID = 1
+	}
+	if s.data.NextRunID < 1 {
+		s.data.NextRunID = 1
 	}
 	return s, nil
 }
@@ -230,8 +251,8 @@ func (s *Store) SetTaskNext(id int64, next *time.Time) error {
 	return os.ErrNotExist
 }
 
-// RecordTaskRun 记录一次执行结果。
-func (s *Store) RecordTaskRun(id int64, at time.Time, status, errMsg string, next *time.Time) error {
+// RecordTaskRun 记录一次执行结果,同时写入执行历史。
+func (s *Store) RecordTaskRun(id int64, at time.Time, status, errMsg string, next *time.Time, manual bool) error {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	for i := range s.data.Tasks {
@@ -243,9 +264,42 @@ func (s *Store) RecordTaskRun(id int64, at time.Time, status, errMsg string, nex
 		s.data.Tasks[i].LastStatus = status
 		s.data.Tasks[i].LastError = errMsg
 		s.data.Tasks[i].NextRun = next
-		return s.save()
+		break
 	}
-	return os.ErrNotExist
+	s.data.TaskRuns = append(s.data.TaskRuns, TaskRun{
+		ID: s.data.NextRunID, TaskID: id, Status: status, Message: errMsg,
+		Manual: manual, StartedAt: at, FinishedAt: time.Now(),
+	})
+	s.data.NextRunID++
+	// 每任务保留最近 50 条历史
+	var 保留 []TaskRun
+	计数 := map[int64]int{}
+	for i := len(s.data.TaskRuns) - 1; i >= 0; i-- {
+		r := s.data.TaskRuns[i]
+		if 计数[r.TaskID] < 50 {
+			保留 = append(保留, r)
+			计数[r.TaskID]++
+		}
+	}
+	for i, j := 0, len(保留)-1; i < j; i, j = i+1, j-1 {
+		保留[i], 保留[j] = 保留[j], 保留[i]
+	}
+	s.data.TaskRuns = 保留
+	return s.save()
+}
+
+// TaskRuns 返回某任务的执行历史,最新在前。
+func (s *Store) TaskRuns(taskID int64) []TaskRun {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	out := []TaskRun{}
+	for _, r := range s.data.TaskRuns {
+		if r.TaskID == taskID {
+			out = append(out, r)
+		}
+	}
+	sort.Slice(out, func(i, j int) bool { return out[i].ID > out[j].ID })
+	return out
 }
 
 // ---------- 编排备注与历史 ----------
@@ -323,6 +377,36 @@ func (s *Store) SnapshotByID(id int64) (ComposeSnapshot, bool) {
 		}
 	}
 	return ComposeSnapshot{}, false
+}
+
+// SaveImageUpdates 保存一轮镜像检测结果。
+func (s *Store) SaveImageUpdates(updates map[string]bool, at time.Time) error {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	s.data.ImageUpdates = updates
+	s.data.ImageCheckAt = at
+	return s.save()
+}
+
+func (s *Store) ImageUpdates() (map[string]bool, time.Time) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	out := make(map[string]bool, len(s.data.ImageUpdates))
+	for k, v := range s.data.ImageUpdates {
+		out[k] = v
+	}
+	return out, s.data.ImageCheckAt
+}
+
+// SetImageUpdate 更新单个 tag 的检测状态(拉取后置为 false)。
+func (s *Store) SetImageUpdate(tag string, has bool) error {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if s.data.ImageUpdates == nil {
+		s.data.ImageUpdates = map[string]bool{}
+	}
+	s.data.ImageUpdates[tag] = has
+	return s.save()
 }
 
 // save 需在持锁状态下调用。
