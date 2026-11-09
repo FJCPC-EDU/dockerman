@@ -55,6 +55,7 @@ func main() {
 	}
 	srv := &api.Server{Engine: eng, Projects: projects, Store: st, DataDir: *dataDir}
 	srv.StartScheduler(context.Background())
+	srv.StartMetricsSampler(context.Background())
 	// -web 常用相对路径;进程 cwd 不一定是项目根目录,补一次基于可执行文件目录的回退
 	web候选 := []string{*webDir}
 	if !filepath.IsAbs(*webDir) {

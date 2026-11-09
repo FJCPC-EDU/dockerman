@@ -20,6 +20,12 @@ async function 请求<T>(路径: string, 选项?: RequestInit): Promise<T> {
 export const api = {
   健康: () => 请求<健康>('/health'),
   总览: () => 请求<总览>('/overview'),
+  性能历史: (days: 1 | 7 | 30) => 请求<{
+    days: number
+    points: { at: string; cpuPct: number; memBytes: number; memLimit: number }[]
+    count: number
+    note: string
+  }>('/system/metrics/history?days=' + days),
   读取设置: () => 请求<设置>('/settings'),
   通知列表: () => 请求<{ id: number; type: string; category: string; title: string; message: string; read: boolean; createdAt: string }[]>('/notifications'),
   通知摘要: () => 请求<{ total: number; unread: number }>('/notifications/summary'),

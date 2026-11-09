@@ -97,6 +97,7 @@ func (s *Server) Handler() http.Handler {
 	mux.HandleFunc("PUT /api/tutorials/source", s.setTutorialSource)
 	mux.HandleFunc("GET /api/tutorials/{slug}", s.getTutorial)
 	mux.HandleFunc("GET /api/system/diagnostics", s.diagnostics)
+	mux.HandleFunc("GET /api/system/metrics/history", s.metricHistory)
 	mux.HandleFunc("GET /api/notifications", s.listNotifications)
 	mux.HandleFunc("GET /api/notifications/summary", s.notificationSummary)
 	mux.HandleFunc("POST /api/notifications/read-all", s.markAllNotificationsRead)

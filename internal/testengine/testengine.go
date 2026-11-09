@@ -181,6 +181,24 @@ func (s *State) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		write(w, map[string]any{"NetworksDeleted": make([]string, n)})
 	case p == "/build/prune" && r.Method == http.MethodPost:
 		write(w, map[string]any{"CachesDeleted": []string{}, "SpaceReclaimed": 0})
+	case strings.HasPrefix(p, "/containers/") && strings.HasSuffix(p, "/stats"):
+		id := segment(p, "/containers/", "/stats")
+		if _, ok := s.containers[id]; ok {
+			write(w, map[string]any{
+				"cpu_stats": map[string]any{
+					"cpu_usage": map[string]any{"total_usage": uint64(200000000)},
+					"system_cpu_usage": uint64(1000000000), "online_cpus": 4,
+				},
+				"precpu_stats": map[string]any{
+					"cpu_usage": map[string]any{"total_usage": uint64(150000000)},
+					"system_cpu_usage": uint64(800000000),
+				},
+				"memory_stats": map[string]any{
+					"usage": uint64(64 << 20), "limit": uint64(8 << 30),
+					"stats": map[string]any{"cache": uint64(8 << 20)},
+				},
+			})
+		} else { fail(w, 404, "没有这个容器: "+id) }
 	case p == "/containers/json":
 		all := q.Get("all") == "true"
 		out := []container{}

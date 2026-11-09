@@ -111,6 +111,15 @@ type file struct {
 	Channels       []NotificationChannel    `json:"channels,omitempty"`
 	Notifications  []Notification           `json:"notifications,omitempty"`
 	NextNotifID    int64                    `json:"nextNotifId,omitempty"`
+	Metrics        []MetricPoint            `json:"metrics,omitempty"`
+}
+
+// MetricPoint 是一次资源采样(进程可见的 CPU/内存)。
+type MetricPoint struct {
+	At       time.Time `json:"at"`
+	CPUPct   float64   `json:"cpuPct"`
+	MemBytes uint64    `json:"memBytes"`
+	MemLimit uint64    `json:"memLimit"`
 }
 
 // Store 绑定一个数据目录。
@@ -503,6 +512,37 @@ func (s *Store) ClearNotifications() error {
 	defer s.mu.Unlock()
 	s.data.Notifications = nil
 	return s.save()
+}
+
+// AddMetric 保存一次采样,按分钟去重,最多保留 30 天(43200 条)。
+func (s *Store) AddMetric(p MetricPoint) error {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	分钟 := p.At.Truncate(time.Minute)
+	if n := len(s.data.Metrics); n > 0 && s.data.Metrics[n-1].At.Truncate(time.Minute).Equal(分钟) {
+		// 同一分钟保留较高值,避免重复拉低峰值
+		旧 := &s.data.Metrics[n-1]
+		if p.CPUPct > 旧.CPUPct { 旧.CPUPct = p.CPUPct }
+		if p.MemBytes > 旧.MemBytes { 旧.MemBytes = p.MemBytes }
+	} else {
+		p.At = 分钟
+		s.data.Metrics = append(s.data.Metrics, p)
+	}
+	if len(s.data.Metrics) > 10080 {
+		s.data.Metrics = s.data.Metrics[len(s.data.Metrics)-10080:]
+	}
+	return s.save()
+}
+
+// MetricsSince 返回 from 之后的采样点。
+func (s *Store) MetricsSince(from time.Time) []MetricPoint {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	out := []MetricPoint{}
+	for _, m := range s.data.Metrics {
+		if !m.At.Before(from) { out = append(out, m) }
+	}
+	return out
 }
 
 // Channels 返回所有通知渠道。
