@@ -28,6 +28,8 @@ export const api = {
     请求<{ message: string; id: string; steps: { step: string; ok: boolean; message: string }[] }>(
       `/containers/${编码(id)}/recreate?pull=${pull}`, { method: 'POST' }),
   容器资源: (id: string) => 请求<{ cpu: number; mem: number; memLimit: number }>(`/containers/${编码(id)}/stats`),
+  批量容器操作: (ids: string[], action: 'start' | 'stop' | 'restart' | 'kill' | 'pause' | 'unpause') =>
+    请求<{ message: string; ok: number; failed: string[] }>('/containers/batch', { method: 'POST', body: JSON.stringify({ ids, action }) }),
   创建容器: (data: { name?: string; image: string; ports?: string[]; env?: string[]; command?: string[]; restart?: string; volumes?: string[] }) =>
     请求<{ message: string; id: string }>('/containers', { method: 'POST', body: JSON.stringify(data) }),
   容器详情: (id: string) => 请求<Record<string, unknown>>(`/containers/${编码(id)}`),

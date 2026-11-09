@@ -4,6 +4,7 @@ import type { 容器 } from '../types'
 import { 资源页 } from '../资源页'
 import { 名称单元格, 状态文字, 操作按钮组, 详情面板, 用操作, 提示条, 表单弹窗 } from '../ui'
 import { 终端弹窗 } from '../终端'
+import { 图标 } from '../icons'
 
 type 行 = { id: string; 名: string; 短ID: string; 镜像: string; 状态: string; 资源: string; 端口: string; 自身: boolean }
 
@@ -95,6 +96,28 @@ export function 容器页() {
     })
   }
 
+  async function 批量(action: 'start' | 'stop' | 'restart' | 'kill', 行s: 行[]) {
+    const ids = 行s.map(r => r.id).filter(Boolean)
+    if (!ids.length) return
+    const 文案 = { start: '启动', stop: '停止', restart: '重启', kill: '强制停止' }[action]
+    if (!window.confirm(`确定${文案}选中的 ${ids.length} 个容器吗?`)) return
+    await 执行('batch', async () => {
+      const r = await api.批量容器操作(ids, action)
+      if (r.failed?.length) 设错误(`部分失败: ${r.failed.join('; ')}`)
+      else 设消息(`已${文案} ${r.ok} 个容器`)
+      await 刷新()
+    })
+  }
+
+  async function 清理已停止() {
+    if (!window.confirm('确定删除所有已停止的容器吗?此操作不可撤销。')) return
+    await 执行('prune', async () => {
+      const r = await api.清理('containers')
+      设消息(`已清理 ${r.deleted} 个容器` + (r.spaceReclaimed ? `,释放 ${r.spaceReclaimed} B` : ''))
+      await 刷新()
+    })
+  }
+
   function 删除(目标: 行) {
     const 容器对象 = 实时?.[行.indexOf(目标)]
     if (!容器对象) return
@@ -152,13 +175,23 @@ export function 容器页() {
       排序: '默认排序',
       排序选项: ['默认排序', '按名称', '按镜像', '按状态', '按端口'],
       on刷新: 刷新,
+      可多选: true,
+      批量操作: [
+        { 标签: '批量启动', 图标: '播放', 执行: (行s) => void 批量('start', 行s) },
+        { 标签: '批量停止', 图标: '停止', 执行: (行s) => void 批量('stop', 行s) },
+        { 标签: '批量重启', 图标: '重放', 执行: (行s) => void 批量('restart', 行s) },
+        { 标签: '强制停止', 图标: '停止', 危险: true, 执行: (行s) => void 批量('kill', 行s) },
+      ],
+      右侧: <button className="btn" onClick={() => void 清理已停止()} title="删除所有已停止的容器">
+        <图标 名="删除" 尺寸={14} />清理已停止
+      </button>,
       分组: [{ 项: [{ 标签: '全部', 数量: 行.length }, { 标签: '运行中', 数量: 运行中 }, { 标签: '其它', 数量: 0 }, { 标签: '已停止', 数量: 已完成 }] }],
       主按钮: { 标签: '新建容器', 图标: '加号', 点击: () => 设新建中(true) },
       列: [
         { 键: '名', 标题: '名称', 排序: true, 宽: '230px', 渲染: r => <名称单元格 图标名="容器" 名称={r.名} 副标题={r.短ID} /> },
         { 键: '镜像', 标题: '镜像', 排序: true, 宽: '210px', 渲染: r => <span className="mono">{r.镜像}</span> },
         { 键: '状态', 标题: '状态', 排序: true, 宽: '120px', 渲染: r => <状态文字 文本={r.状态} 色调={r.状态 === '运行中' ? 'green' : 'gray'} /> },
-        { 键: '资源', 标题: '资源', 宽: '80px', 渲染: () => <span>-</span> },
+        { 键: '资源', 标题: '资源', 宽: '80px', 渲染: r => <span>{r.资源}</span> },
         { 键: '端口', 标题: '端口', 宽: '120px', 渲染: r => <span className="mono-link">{r.端口}</span> },
         { 键: '操作', 标题: '操作', 宽: '110px', 渲染: (r, i) => <操作按钮组 项={[
           r.状态 === '运行中'

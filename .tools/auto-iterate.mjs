@@ -154,18 +154,28 @@ if (Array.isArray(容器.data)) {
 日志('[6] helper 已清理')
 
 // ---------- 7. 删除 dockerman 旧镜像 ----------
+// 判定"正在使用"的唯一依据:当前容器列表里的 ImageID,而不是 tag。
+// 旧 latest tag、历史 sha tag、重建留下的悬空层全部清掉,但不碰其他服务的镜像。
 日志('[7] 删除旧 dockerman 镜像…')
+const 所有容器 = await api('GET', '/api/containers?all=true')
+const 被引用的ID = new Set((Array.isArray(所有容器.data) ? 所有容器.data : []).map(c => c.ImageID))
 const 现镜像 = await api('GET', '/api/images')
-const 正在用 = (现镜像.data || []).filter(i =>
-  (i.RepoTags || []).some(t => t.includes(`dockerman:${新tag}`)) || (i.RepoTags || []).some(t => t.includes('dockerman:latest'))
-).map(i => i.Id)
-for (const id of 旧dockermanIDs) {
-  if (!id || 正在用.includes(id)) { 日志('   跳过(正在使用):', id.slice(0, 19)); continue }
-  const r = await api('DELETE', `/api/images/${encodeURIComponent(id)}?force=true`)
-  日志('   删除', id.slice(0, 19), '=>', r.status)
+const 当前列表 = Array.isArray(现镜像.data) ? 现镜像.data : []
+
+// 候选 = 更新前记录的 dockerman 镜像 + 所有带 dockerman tag 的镜像。
+// 不碰无 tag 的悬空镜像:那可能是别的服务留下的,删了会违反"只碰 dockerman"的约束。
+// 悬空层交给 compose pull 的引用计数自然回收。
+const 候选 = new Set(旧dockermanIDs)
+for (const i of 当前列表) {
+  const tags = i.RepoTags || []
+  if (tags.some(t => t.includes('dockerman'))) 候选.add(i.Id)
 }
-// 清掉没 tag 的悬空 dockerman 层(仅 dangling,不碰其他镜像)
-日志('[7] 旧镜像清理完成(未触碰其他服务的镜像)')
+for (const id of 候选) {
+  if (!id || 被引用的ID.has(id)) { 日志('   跳过(容器在用):', id.slice(0, 19)); continue }
+  const r = await api('DELETE', `/api/images/${encodeURIComponent(id)}?force=true`)
+  日志('   删除', id.slice(0, 19), '=>', r.status, r.status !== 200 ? String(r.text).slice(0, 80) : '')
+}
+日志('[7] 旧镜像清理完成(未触碰其他服务的容器)')
 
 // ---------- 8. 浏览器回归 ----------
 if (!跳过测试) {
