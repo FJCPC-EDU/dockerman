@@ -14,6 +14,7 @@ import { 编排页 } from './pages/编排'
 import { 数据卷页, 网络页 } from './pages/卷与网络'
 import { 端口页 } from './pages/端口'
 import { 设置页 } from './pages/设置'
+import { api } from './api'
 
 const 主题列表 = ['forest', 'violet', 'amber', 'periwinkle', 'magenta', 'mocha', 'orchid', 'tangerine']
 
@@ -25,6 +26,17 @@ export default function App() {
   const [折叠, 设折叠] = useState(false)
   const [移动展开, 设移动展开] = useState(false)
   const [主题序号, 设主题序号] = useState(0)
+  // 从持久化配置恢复主题;设置页切换后同步
+  useEffect(() => {
+    const 应用 = (名: string) => {
+      const i = 主题列表.indexOf(名)
+      if (i >= 0) 设主题序号(i)
+    }
+    api.读取KV().then(kv => { if (kv['ui.theme']) 应用(kv['ui.theme']) }).catch(() => {})
+    const on变更 = () => api.读取KV().then(kv => { if (kv['ui.theme']) 应用(kv['ui.theme']) }).catch(() => {})
+    window.addEventListener('dockerman:theme', on变更)
+    return () => window.removeEventListener('dockerman:theme', on变更)
+  }, [])
   const [搜索打开, 设搜索打开] = useState(false)
   const [通知打开, 设通知打开] = useState(false)
 
@@ -72,7 +84,11 @@ export default function App() {
     <侧边栏 当前={路径} 切换={切换} 折叠={折叠} 切折叠={() => 设折叠(!折叠)}
       移动展开={移动展开} 关移动={() => 设移动展开(false)} />
     <div className="layout-main">
-      <顶栏 当前={路径} 切换={切换} 切主题={() => 设主题序号((主题序号 + 1) % 主题列表.length)}
+      <顶栏 当前={路径} 切换={切换} 切主题={() => {
+        const 下一个 = (主题序号 + 1) % 主题列表.length
+        设主题序号(下一个)
+        void api.写KV('ui.theme', 主题列表[下一个]).catch(() => {})
+      }}
         开移动={() => 设移动展开(true)}
         开搜索={() => 设搜索打开(true)} 开通知={() => 设通知打开(true)} 通知数={0} />
       <main className="layout-content" id="main-content">{内容}</main>

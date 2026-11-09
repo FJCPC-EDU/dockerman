@@ -65,6 +65,7 @@ export function 设置页() {
     api.读取KV().then(kv => {
       try { 设隐藏侧栏(JSON.parse(kv['sidebar.hidden'] || '{}')) } catch { /* 忽略损坏的配置 */ }
       if (kv['settings.category']) 设分类(kv['settings.category'])
+      if (kv['ui.theme']) { 设主题(kv['ui.theme']); document.documentElement.setAttribute('data-theme', kv['ui.theme']) }
     }).catch(() => {})
     api.健康().then(h => 设诊断({ health: h.ok ? '正常' : '异常', engine: h.engine || '-', api: h.apiVersion || '-' })).catch(() => {})
     api.通知渠道().then(设渠道).catch(() => {})
@@ -146,6 +147,8 @@ export function 设置页() {
     const 下一个 = 主题名[(主题名.indexOf(主题) + 1) % 主题名.length]
     设主题(下一个)
     document.documentElement.setAttribute('data-theme', 下一个)
+    void api.写KV('ui.theme', 下一个).then(() => window.dispatchEvent(new Event('dockerman:theme'))).catch(() => {})
+    void api.读取KV().then(kv => { if (kv['ui.theme']) document.documentElement.setAttribute('data-theme', kv['ui.theme']) }).catch(() => {})
   }
 
   async function 自更新() {
