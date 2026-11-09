@@ -59,6 +59,7 @@ func (s *Server) Handler() http.Handler {
 	mux.HandleFunc("GET /api/networks", s.listNetworks)
 	mux.HandleFunc("POST /api/networks", s.createNetwork)
 	mux.HandleFunc("DELETE /api/networks/{id}", s.removeNetwork)
+	mux.HandleFunc("PUT /api/networks/{id}", s.updateNetwork)
 	mux.HandleFunc("POST /api/prune", s.prune)
 	mux.HandleFunc("GET /api/cleanup/candidates", s.cleanupCandidates)
 	mux.HandleFunc("GET /api/ports", s.listPorts)

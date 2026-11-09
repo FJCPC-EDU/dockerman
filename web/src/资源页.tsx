@@ -28,6 +28,10 @@ export interface 资源页配置 {
   on主按钮?: () => void
   /** 刷新按钮的回调;不传则清空搜索条件 */
   on刷新?: () => void
+  /** 是否显示多选列(批量操作) */
+  可多选?: boolean
+  /** 勾选后出现在工具栏的批量操作 */
+  批量操作?: { 标签: string; 图标?: string; 危险?: boolean; 执行: (选中行: any[]) => void }[]
 }
 
 const 每页选项 = [10, 20, 50, 100]
@@ -48,6 +52,7 @@ function 取数值(v: unknown): number {
 
 export function 资源页({ 配置, 选中: 外部选中, on选中 }: { 配置: 资源页配置; 选中?: number; on选中?: (i: number) => void }) {
   const [内部选中, 设内部选中] = useState(0)
+  const [勾选, 设勾选] = useState<Set<number>>(new Set())
   const [搜索, 设搜索] = useState('')
   const [筛选, 设筛选] = useState<string>('全部')
   const [排序, 设排序] = useState<string>(配置.排序选项?.[0] ?? '默认排序')
@@ -150,12 +155,32 @@ export function 资源页({ 配置, 选中: 外部选中, on选中 }: { 配置: 
   return <div className="page">
     <统计行 项={配置.统计} 列数={配置.统计列数 ?? 4} />
     <div className="toolbar">{toolbar}</div>
+    {配置.可多选 && 勾选.size > 0 && <div className="toolbar">
+      <div className="toolbar-row">
+        <span className="chip chip-green">已选 {勾选.size} 项</span>
+        <button className="btn" onClick={() => 设勾选(new Set())}>清空选择</button>
+        <div className="spacer" />
+        {(配置.批量操作 ?? []).map(b => <button key={b.标签}
+          className={`btn ${b.危险 ? 'btn-danger' : 'btn-primary'}`}
+          onClick={() => b.执行([...勾选].map(k => 已过滤[k]).filter(Boolean))}>
+          <图标 名={b.图标 || '删除'} 尺寸={14} />{b.标签}
+        </button>)}
+      </div>
+    </div>}
     <div className={配置.详情 && 行数 > 0 ? 'split' : 'split full'}>
       <div className="table-panel">
         <div className="table-scroll">
           <table className="data">
             <thead><tr>
-              <th className="col-check"><input type="checkbox" aria-label="全选" /></th>
+              <th className="col-check"><input type="checkbox" aria-label="全选"
+                checked={!!配置.可多选 && 分页后.length > 0 && 分页后.every(r => 勾选.has(已过滤.indexOf(r)))}
+                onChange={e => {
+                  if (!配置.可多选) return
+                  const 本页 = 分页后.map(r => 已过滤.indexOf(r))
+                  设勾选(e.target.checked
+                    ? new Set<number>([...勾选, ...本页])
+                    : new Set<number>([...勾选].filter(k => !本页.includes(k))))
+                }} /></th>
               {配置.列.map(c => <th key={c.键} style={c.宽 ? { width: c.宽 } : undefined}>{c.标题}{c.排序 && <span className="sort"><图标 名="排序" 尺寸={11} /></span>}</th>)}
             </tr></thead>
             <tbody>
@@ -165,7 +190,15 @@ export function 资源页({ 配置, 选中: 外部选中, on选中 }: { 配置: 
                   按钮={搜索 || 筛选 !== '全部' ? undefined : 配置.空按钮} />
               </td></tr>
                 : 分页后.map((行, i) => <tr key={i} className={i === 选中 ? 'selected' : ''} onClick={() => 设选中(i)}>
-                  <td className="col-check cell-check"><input type="checkbox" aria-label="选择" onClick={e => e.stopPropagation()} /></td>
+                  <td className="col-check cell-check"><input type="checkbox" aria-label="选择"
+                    checked={勾选.has(已过滤.indexOf(行))}
+                    onClick={e => e.stopPropagation()}
+                    onChange={e => {
+                      const k = 已过滤.indexOf(行)
+                      const 新 = new Set<number>(勾选)
+                      if (e.target.checked) 新.add(k); else 新.delete(k)
+                      设勾选(新)
+                    }} /></td>
                   {配置.列.map(c => <td key={c.键} style={c.宽 ? { width: c.宽 } : undefined}>{c.渲染(行, i)}</td>)}
                 </tr>)}
             </tbody>

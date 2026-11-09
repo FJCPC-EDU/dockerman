@@ -74,6 +74,8 @@ export const api = {
   创建网络: (data: { name: string; driver?: string; subnet?: string; gateway?: string }) =>
     请求<{ message: string }>('/networks', { method: 'POST', body: JSON.stringify(data) }),
   删除网络: (id: string) => 请求<{ message: string }>(`/networks/${编码(id)}`, { method: 'DELETE' }),
+  更新网络: (id: string, data: { subnet?: string; gateway?: string }) =>
+    请求<{ message: string }>(`/networks/${编码(id)}`, { method: 'PUT', body: JSON.stringify(data) }),
   清理: (kind: 'containers' | 'images' | 'volumes' | 'networks' | 'build') =>
     请求<{ message: string; deleted: number; spaceReclaimed: number }>('/prune', { method: 'POST', body: JSON.stringify({ kind }) }),
 
