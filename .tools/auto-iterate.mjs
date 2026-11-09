@@ -101,33 +101,11 @@ const 写入 = await api('PUT', '/api/projects/dockerman/compose', { compose: �
 日志('[4] compose 已指向', 新镜像, '写入状态', 写入.status)
 if (写入.status !== 200) { 日志('✗ 写 compose 失败'); process.exit(1) }
 
-// ---------- 5. 通过 docker compose 项目操作更新(走项目目录里的标准命令) ----------
-// 用编排页的「重启」等价操作不可靠,这里用 helper 容器执行 pull+up --force-recreate
-// (helper 只操作名为 dockerman 的 compose 项目,不影响其他容器)
-const helperCompose = `services:
-  updater:
-    image: ${新镜像}
-    container_name: dockerman-updater-auto
-    restart: "no"
-    entrypoint: ["/bin/sh", "-c"]
-    command:
-      - |
-        sleep 2;
-        docker compose -p dockerman -f /vol1/1000/Docker/测试/dockerman/docker-compose.yml pull dockerman &&
-        docker compose -p dockerman -f /vol1/1000/Docker/测试/dockerman/docker-compose.yml up -d --force-recreate dockerman;
-        echo "exit=$?"
-    volumes:
-      - /var/run/docker.sock:/var/run/docker.sock
-      - /vol1/1000/Docker/测试:/vol1/1000/Docker/测试
-`
-// 用旧面板创建 helper 项目。启动请求不能同步等结果:helper 要拉几十 MB 镜像,
-// 同步等待会超过 HTTP 超时并让调用方误判失败(实际后台仍在拉)。
-// 这里 fire-and-forget,后续只轮询 self-update 判断新版本是否上线。
-await api('POST', '/api/projects', { name: 'updater-auto', compose: helperCompose })
-fetch(B + '/api/projects/updater-auto/start', { method: 'POST', signal: AbortSignal.timeout(300000) })
-  .then(r => r.text()).then(t => 日志('[5] helper 已触发:', t.slice(0, 100)))
-  .catch(e => 日志('[5] helper 触发返回(可忽略):', e.message))
-日志('[5] 已在后台触发重建')
+// ---------- 5. 通过 dockerman 自身的更新接口重建 ----------
+// self-update 内部会派生独立容器执行 compose pull + up --force-recreate,
+// 不阻塞 HTTP 请求;compose 已指向新 tag,所以拉的就是新镜像。
+const 触发 = await api('POST', '/api/self-update', {}, 60000)
+日志('[5] 自更新已触发:', 触发.status, String(触发.text).slice(0, 120))
 
 // ---------- 6. 等新版本上线 ----------
 日志('[6] 等待新版本上线…')
@@ -147,20 +125,11 @@ for (let i = 0; i < 60; i++) {
 if (!上线) {
   日志('✗ 新版本未上线,回滚 compose 到旧镜像并停止(不删旧镜像)')
   await api('PUT', '/api/projects/dockerman/compose', { compose: 原文 })
-  await api('DELETE', '/api/projects/updater-auto')
   process.exit(1)
 }
 
-// 清理 helper 项目与容器
+// 清理历史遗留的 helper 项目(早期版本用过),不影响其他项目
 await api('DELETE', '/api/projects/updater-auto')
-const 容器 = await api('GET', '/api/containers?all=true')
-if (Array.isArray(容器.data)) {
-  for (const c of 容器.data) {
-    if ((c.Names || []).some(n => n.includes('dockerman-updater-auto')))
-      await api('DELETE', `/api/containers/${c.Id}?force=true`)
-  }
-}
-日志('[6] helper 已清理')
 
 // ---------- 7. 删除 dockerman 旧镜像 ----------
 // 判定"正在使用"的唯一依据:当前容器列表里的 ImageID,而不是 tag。

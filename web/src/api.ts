@@ -21,6 +21,8 @@ export const api = {
   健康: () => 请求<健康>('/health'),
   总览: () => 请求<总览>('/overview'),
   读取设置: () => 请求<设置>('/settings'),
+  读取KV: () => 请求<Record<string, string>>('/settings/kv'),
+  写KV: (key: string, value: string) => 请求<{ message: string }>('/settings/kv/' + encodeURIComponent(key), { method: 'POST', body: JSON.stringify({ value }) }),
   保存设置: (engine: string) => 请求<设置>('/settings', { method: 'PUT', body: JSON.stringify({ engine }) }),
 
   容器列表: () => 请求<容器[]>('/containers'),

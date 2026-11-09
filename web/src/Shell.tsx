@@ -8,7 +8,16 @@ export function 侧边栏({ 当前, 切换, 折叠, 切折叠, 移动展开, 关
 }) {
   const 分组 = [...new Set(导航.map(n => n.分组))]
   const [在线, 设在线] = useState<boolean | null>(null)
-  useEffect(() => { api.健康().then(h => 设在线(h.ok)).catch(() => 设在线(false)) }, [])
+  const [隐藏, 设隐藏] = useState<Record<string, boolean>>({})
+  useEffect(() => {
+    api.健康().then(h => 设在线(h.ok)).catch(() => 设在线(false))
+    const 读隐藏 = () => api.读取KV().then(kv => {
+      try { 设隐藏(JSON.parse(kv['sidebar.hidden'] || '{}')) } catch { /* 忽略损坏的配置 */ }
+    }).catch(() => {})
+    读隐藏()
+    window.addEventListener('dockerman:kv', 读隐藏)
+    return () => window.removeEventListener('dockerman:kv', 读隐藏)
+  }, [])
 
   return <aside className={`sidebar ${折叠 ? 'collapsed' : ''} ${移动展开 ? 'open' : ''}`} role="navigation" aria-label="主导航">
     <div className="sidebar-header">
@@ -24,7 +33,7 @@ export function 侧边栏({ 当前, 切换, 折叠, 切折叠, 移动展开, 关
       {分组.map(g => <div className="nav-section" key={g}>
         {!折叠 && <div className="nav-section-title">{g}</div>}
         <ul className="nav-list">
-          {导航.filter(n => n.分组 === g).map(n => <li key={n.路径}
+          {导航.filter(n => n.分组 === g && !隐藏[n.路径.replace(/^\//, '')]).map(n => <li key={n.路径}
             className={`nav-item ${当前 === n.路径 ? 'nav-item-active' : ''}`}
             tabIndex={0} role="link" aria-label={n.标签} aria-current={当前 === n.路径 ? 'page' : undefined}
             onClick={() => { 切换(n.路径); 关移动() }} title={折叠 ? n.名称 : undefined}>

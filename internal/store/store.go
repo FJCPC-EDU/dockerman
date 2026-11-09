@@ -79,6 +79,7 @@ type file struct {
 	Snapshots      []ComposeSnapshot        `json:"composeSnapshots,omitempty"`
 	ImageUpdates   map[string]bool          `json:"imageUpdates,omitempty"`
 	ImageCheckAt   time.Time                `json:"imageCheckAt,omitempty"`
+	KV             map[string]string        `json:"kv,omitempty"`
 }
 
 // Store 绑定一个数据目录。
@@ -377,6 +378,34 @@ func (s *Store) SnapshotByID(id int64) (ComposeSnapshot, bool) {
 		}
 	}
 	return ComposeSnapshot{}, false
+}
+
+// GetKV 读取一个 UI 偏好。
+func (s *Store) GetKV(key string) (string, bool) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	v, ok := s.data.KV[key]
+	return v, ok
+}
+
+func (s *Store) SetKV(key, value string) error {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if s.data.KV == nil {
+		s.data.KV = map[string]string{}
+	}
+	s.data.KV[key] = value
+	return s.save()
+}
+
+func (s *Store) AllKV() map[string]string {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	out := make(map[string]string, len(s.data.KV))
+	for k, v := range s.data.KV {
+		out[k] = v
+	}
+	return out
 }
 
 // SaveImageUpdates 保存一轮镜像检测结果。

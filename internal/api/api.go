@@ -35,6 +35,9 @@ func (s *Server) Handler() http.Handler {
 	mux.HandleFunc("GET /api/overview", s.overview)
 	mux.HandleFunc("GET /api/settings", s.getSettings)
 	mux.HandleFunc("PUT /api/settings", s.putSettings)
+	mux.HandleFunc("GET /api/settings/kv", s.listKV)
+	mux.HandleFunc("GET /api/settings/kv/{key}", s.getKV)
+	mux.HandleFunc("POST /api/settings/kv/{key}", s.setKV)
 
 	mux.HandleFunc("GET /api/containers", s.listContainers)
 	mux.HandleFunc("POST /api/containers", s.createContainer)
