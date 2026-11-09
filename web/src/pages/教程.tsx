@@ -47,6 +47,13 @@ export function 教程页() {
   }
   useEffect(() => { void 刷新() }, [])
 
+  async function 恢复默认() {
+    await 执行('reset', async () => {
+      await api.保存教程源('')
+      await 刷新(true)
+    }, '已恢复内置默认教程源')
+  }
+
   const 当前 = 列表[选中]
 
   useEffect(() => {
@@ -83,6 +90,10 @@ export function 教程页() {
         <button className="btn" onClick={() => 设配置中(true)}>
           <图标 名="设置" 尺寸={14} />配置教程源
         </button>
+        {源 && 源 !== 'https://www.ruanyifeng.com/blog/atom.xml' &&
+          <button className="btn" onClick={() => void 恢复默认()} title="恢复内置默认教程源">
+            <图标 名="重放" 尺寸={14} />恢复默认
+          </button>}
         <button className="icon-btn" title="刷新" onClick={() => void 刷新(true)}>
           <图标 名="刷新" 尺寸={15} />
         </button>

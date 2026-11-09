@@ -72,7 +72,10 @@ func 去标签(s string) string {
 	return strings.Join(strings.Fields(s), " ")
 }
 
-// 教程源地址
+// 内置默认教程源;用户可在设置页覆盖。
+const 默认教程源 = "https://www.ruanyifeng.com/blog/atom.xml"
+
+// 教程源地址:环境变量 > 用户配置 > 内置默认。
 func (s *Server) 教程源() string {
 	if v := strings.TrimSpace(os.Getenv("TUTORIAL_RSS_URL")); v != "" {
 		return v
@@ -80,9 +83,12 @@ func (s *Server) 教程源() string {
 	// 用户可以在设置里保存到数据目录的同名文件
 	b, err := os.ReadFile(filepath.Join(s.DataDir, "tutorial-rss.txt"))
 	if err != nil {
-		return ""
+		return 默认教程源
 	}
-	return strings.TrimSpace(string(b))
+	if v := strings.TrimSpace(string(b)); v != "" {
+		return v
+	}
+	return 默认教程源
 }
 
 // 抓取并解析 RSS

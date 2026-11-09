@@ -55,12 +55,27 @@ const 新tag = `sha-${短}`
 const H = { Authorization: 'Bearer ' + TOKEN, 'User-Agent': 'dsh', Accept: 'application/vnd.github+json' }
 日志('[2] 等待 GHCR 构建…')
 let 构建成功 = false
-for (let i = 0; i < 40; i++) {
+let 已重跑 = false
+for (let i = 0; i < 50; i++) {
   const runs = await (await fetch('https://api.github.com/repos/WJMA-GIT/dockerman/actions/runs?per_page=1', { headers: H })).json()
   const w = runs.workflow_runs[0]
   if (w.head_sha.startsWith(短) && w.status === 'completed') {
-    构建成功 = w.conclusion === 'success'
-    日志('[2] 构建', w.conclusion)
+    if (w.conclusion === 'success') {
+      构建成功 = true
+      日志('[2] 构建 success')
+      break
+    }
+    // GitHub Actions 偶发瞬时故障(job 没起来),自动重跑一次
+    if (!已重跑) {
+      已重跑 = true
+      const rr = await fetch('https://api.github.com/repos/WJMA-GIT/dockerman/actions/workflows/ghcr.yml/dispatches', {
+        method: 'POST', headers: { ...H, 'Content-Type': 'application/json' }, body: JSON.stringify({ ref: 'main' }),
+      })
+      日志('[2] 构建失败,自动重跑一次:', rr.status)
+      await 睡(10000)
+      continue
+    }
+    日志('[2] 构建重跑后仍失败', w.conclusion)
     break
   }
   await 睡(25000)
