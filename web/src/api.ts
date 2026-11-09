@@ -72,6 +72,7 @@ export const api = {
   },
 
   卷列表: () => 请求<卷[]>('/volumes'),
+  卷使用情况: () => 请求<Record<string, { name: string; id: string; state: string; target: string }[]>>('/volumes/usage'),
   创建卷: (name: string, driver = 'local') => 请求<{ message: string }>('/volumes', { method: 'POST', body: JSON.stringify({ name, driver }) }),
   删除卷: (name: string) => 请求<{ message: string }>(`/volumes/${编码(name)}`, { method: 'DELETE' }),
   网络列表: () => 请求<网络[]>('/networks'),

@@ -32,6 +32,7 @@ type container struct {
 	State   string            `json:"State"`
 	Status  string            `json:"Status"`
 	Ports   []any             `json:"Ports"`
+	Mounts  []any             `json:"Mounts"`
 	Labels  map[string]string `json:"Labels"`
 	Logs    []string          `json:"-"`
 }
@@ -107,7 +108,7 @@ func (s *State) reset() {
 func (s *State) seedLocked() {
 	s.images["sha256:img001"] = &image{ID: "sha256:img001", RepoTags: []string{"mawjgit/heart-rate-share:latest"}, Created: time.Now().Unix(), Size: 42_000_000, Containers: 1}
 	s.images["sha256:img002"] = &image{ID: "sha256:img002", RepoTags: []string{"alpine:3.19"}, Created: time.Now().Unix(), Size: 7_000_000}
-	s.containers["c001"] = &container{ID: "c001", Names: []string{"/heart-rate-relay"}, Image: "mawjgit/heart-rate-share:latest", ImageID: "sha256:img001", Command: "node server.js", Created: time.Now().Unix(), State: "running", Status: "Up 2 hours", Ports: []any{map[string]any{"IP": "0.0.0.0", "PrivatePort": 8765, "PublicPort": 8765, "Type": "tcp"}, map[string]any{"IP": "0.0.0.0", "PrivatePort": 8765, "PublicPort": 8765, "Type": "udp"}}, Labels: map[string]string{"com.docker.compose.project": "demo"}, Logs: []string{"服务已启动", "监听 8765 端口"}}
+	s.containers["c001"] = &container{ID: "c001", Names: []string{"/heart-rate-relay"}, Image: "mawjgit/heart-rate-share:latest", ImageID: "sha256:img001", Command: "node server.js", Created: time.Now().Unix(), State: "running", Status: "Up 2 hours", Ports: []any{map[string]any{"IP": "0.0.0.0", "PrivatePort": 8765, "PublicPort": 8765, "Type": "tcp"}, map[string]any{"IP": "0.0.0.0", "PrivatePort": 8765, "PublicPort": 8765, "Type": "udp"}}, Mounts: []any{map[string]any{"Type": "volume", "Name": "app-data", "Source": "/var/lib/docker/volumes/app-data/_data", "Destination": "/app/data"}}, Labels: map[string]string{"com.docker.compose.project": "demo"}, Logs: []string{"服务已启动", "监听 8765 端口"}}
 	s.containers["c002"] = &container{ID: "c002", Names: []string{"/old-worker"}, Image: "alpine:3.19", ImageID: "sha256:img002", Command: "sleep 100", Created: time.Now().Unix(), State: "exited", Status: "Exited (0) 5 minutes ago", Ports: []any{}, Labels: map[string]string{"com.docker.compose.project": "demo"}}
 	s.volumes["app-data"] = &volume{Name: "app-data", Driver: "local", Mountpoint: "/var/lib/docker/volumes/app-data/_data", Scope: "local"}
 	s.networks["net001"] = &network{Name: "bridge", ID: "net001", Driver: "bridge", Scope: "local", Containers: map[string]json.RawMessage{"c001": json.RawMessage("{}")}, IPAM: map[string][]map[string]string{"Config": {{"Subnet": "172.17.0.0/16", "Gateway": "172.17.0.1"}}}}

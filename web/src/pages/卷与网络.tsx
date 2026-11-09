@@ -9,14 +9,24 @@ export function 数据卷页() {
   const [实时, 设实时] = useState<卷[] | null>(null)
   const [新建中, 设新建中] = useState(false)
   const [提交中, 设提交中] = useState(false)
+  const [卷使用情况, 设卷使用情况] = useState<Record<string, { name: string; state: string; target: string }[]>>({})
   const { 错误, 消息, 执行, 设消息 } = 用操作()
 
-  const 刷新 = () => api.卷列表().then(设实时).catch(e => 执行('load', () => Promise.reject(e)))
+  const 刷新 = () => Promise.all([api.卷列表(), api.卷使用情况()])
+    .then(([v, u]) => { 设实时(v); 设卷使用情况(u) })
+    .catch(e => 执行('load', () => Promise.reject(e)))
   useEffect(() => { 刷新() }, [])
 
-  const 行 = (实时 ?? []).map(v => ({ 名: v.Name, 驱动: v.Driver, 挂载点: v.Mountpoint, 容器数: 0, 时间: '-' }))
+  const 行 = (实时 ?? []).map(v => {
+    const 关联 = 卷使用情况[v.Name] || []
+    return { 名: v.Name, 驱动: v.Driver, 挂载点: v.Mountpoint, 容器数: 关联.length,
+      使用中: 关联.length > 0, 关联, 时间: '-' }
+  })
+  const 使用数 = 行.filter(r => r.使用中).length
+  const 本地驱动数 = 行.filter(r => r.驱动 === 'local').length
 
-  function 删除(r: { 名: string }) {
+  function 删除(r: { 名: string; 使用中?: boolean }) {
+    if (r.使用中) { void 执行('del', () => Promise.reject(new Error('卷正被容器挂载,请先停止并移除相关容器'))); return }
     if (!window.confirm(`确定删除数据卷「${r.名}」吗?卷内数据会永久丢失,此操作不可撤销。`)) return
     void 执行('del', async () => { await api.删除卷(r.名); await 刷新() }, `数据卷「${r.名}」已删除`)
   }
@@ -60,9 +70,9 @@ export function 数据卷页() {
     <资源页 配置={{
       统计: [
         { 图标名: '数据卷', 值: 行.length, 标签: '数据卷', 提示: `${行.length} 个匹配`, 色调: 'blue' },
-        { 图标名: '容器', 值: 0, 标签: '使用中', 提示: '被容器挂载', 色调: 'green' },
-        { 图标名: '删除', 值: 行.length, 标签: '未使用', 提示: '可清理候选', 色调: 'gray' },
-        { 图标名: '数据卷', 值: 0, 标签: 'local 驱动', 提示: '本机存储', 色调: 'blue' },
+        { 图标名: '容器', 值: 使用数, 标签: '使用中', 提示: '被容器挂载', 色调: 'green' },
+        { 图标名: '删除', 值: 行.length - 使用数, 标签: '未使用', 提示: '可清理候选', 色调: 'gray' },
+        { 图标名: '数据卷', 值: 本地驱动数, 标签: 'local 驱动', 提示: '本机存储', 色调: 'blue' },
       ],
       单行工具栏: true,
       搜索占位: '搜索卷名称...',
@@ -95,7 +105,7 @@ export function 数据卷页() {
           { 标签: '驱动', 值: r?.驱动 || 'local' }, { 标签: '容器', 值: String(r?.容器数 ?? 0) },
           { 标签: '创建', 值: r?.时间 || '-' }, { 标签: '名称', 值: r?.名 || '-' },
         ]}
-        关联={{ 标题: '使用关系', 计数: r?.容器数 ?? 0, 项: [] }}
+        关联={{ 标题: '使用关系', 计数: r.容器数, 项: (r.关联 as { name: string; state: string; target: string }[]).map((x: { name: string; state: string; target: string }) => ({ 名称: x.name, 说明: x.state + ' · ' + (x.target || '') })) }}
       />,
     }} />
   </>

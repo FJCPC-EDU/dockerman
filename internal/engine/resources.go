@@ -27,9 +27,10 @@ type Container struct {
 }
 
 type Mount struct {
-	Type   string `json:"Type"`
-	Name   string `json:"Name"`
-	Source string `json:"Source"`
+	Type        string `json:"Type"`
+	Name        string `json:"Name"`
+	Source      string `json:"Source"`
+	Destination string `json:"Destination"`
 }
 
 type Port struct {

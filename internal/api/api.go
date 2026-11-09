@@ -63,6 +63,7 @@ func (s *Server) Handler() http.Handler {
 	mux.HandleFunc("POST /api/images/batch-remove", s.batchRemoveImages)
 
 	mux.HandleFunc("GET /api/volumes", s.listVolumes)
+	mux.HandleFunc("GET /api/volumes/usage", s.volumeUsage)
 	mux.HandleFunc("POST /api/volumes", s.createVolume)
 	mux.HandleFunc("DELETE /api/volumes/{name}", s.removeVolume)
 	mux.HandleFunc("GET /api/networks", s.listNetworks)
