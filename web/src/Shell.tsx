@@ -78,7 +78,7 @@ export function 顶栏({ 当前, 切换, 切主题, 开移动, 开搜索, 开通
   </header>
 }
 
-export function 移动端底栏({ 当前, 切换 }: { 当前: string; 切换: (p: string) => void }) {
+export function 移动端底栏({ 当前, 切换, 开移动 }: { 当前: string; 切换: (p: string) => void; 开移动: () => void }) {
   const 项 = [
     { 名: '仪表盘', 路径: '/' }, { 名: '容器', 路径: '/containers' },
     { 名: 'Compose', 路径: '/compose' }, { 名: '应用商店', 路径: '/appstore' },
@@ -89,7 +89,7 @@ export function 移动端底栏({ 当前, 切换 }: { 当前: string; 切换: (p
         aria-label={i.名} aria-current={当前 === i.路径 ? 'page' : undefined} onClick={() => 切换(i.路径)}>
         <图标 名={i.名} 尺寸={20} /><span>{i.名 === '应用商店' ? '商店' : i.名}</span>
       </button>)}
-      <button className="dock-item" aria-label="更多"><图标 名="更多" 尺寸={20} /><span>更多</span></button>
+      <button className="dock-item" aria-label="更多" onClick={开移动}><图标 名="更多" 尺寸={20} /><span>更多</span></button>
     </div>
   </nav>
 }

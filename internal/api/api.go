@@ -76,6 +76,9 @@ func (s *Server) Handler() http.Handler {
 	mux.HandleFunc("GET /api/appstore/apps", s.listAppStoreApps)
 	mux.HandleFunc("GET /api/appstore/apps/{id}", s.getAppStoreApp)
 
+	mux.HandleFunc("GET /api/tutorials", s.listTutorials)
+	mux.HandleFunc("PUT /api/tutorials/source", s.setTutorialSource)
+	mux.HandleFunc("GET /api/tutorials/{slug}", s.getTutorial)
 	mux.HandleFunc("GET /api/tasks", s.listTasks)
 	mux.HandleFunc("POST /api/tasks", s.createTask)
 	mux.HandleFunc("PUT /api/tasks/{id}", s.updateTask)
