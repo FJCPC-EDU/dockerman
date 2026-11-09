@@ -120,6 +120,18 @@ export const api = {
     请求<{ message: string }>('/tasks/batch', { method: 'POST', body: JSON.stringify({ ids, action }) }),
   镜像更新结果: () => 请求<{ updates: Record<string, boolean>; checkedAt: string; updatable: number }>('/image-updates'),
   清除镜像更新标记: (tag: string) => 请求<{ message: string }>('/image-updates/clear', { method: 'POST', body: JSON.stringify({ tag }) }),
+  镜像历史: (id: string) => 请求<{ Id: string; Created: number; CreatedBy: string; Size: number; Comment: string }[]>(`/images/${编码(id)}/history`),
+  镜像导出地址: (id: string) => `/api/images/${编码(id)}/export`,
+  应用全部镜像更新: () => 请求<{ message: string; results: Record<string, string> }>('/images/updates/apply', { method: 'POST' }),
+  批量删除镜像: (ids: string[], force = true) => 请求<{ message: string; ok: number; failed: string[] }>('/images/batch-remove', { method: 'POST', body: JSON.stringify({ ids, force }) }),
+  导入镜像: async (file: File) => {
+    const fd = new FormData()
+    fd.append('file', file)
+    const r = await fetch('/api/images/import', { method: 'POST', body: fd, signal: AbortSignal.timeout(600000) })
+    const j = await r.json().catch(() => ({}))
+    if (!r.ok) throw new Error(j.error || `HTTP ${r.status}`)
+    return j as { message: string; output: string }
+  },
   教程列表: (force = false) => 请求<{ source: string; count: number; error: string; articles: { slug: string; title: string; link: string; summary: string; published: string }[] }>('/tutorials' + (force ? '?refresh=1' : '')),
   教程详情: (slug: string) => 请求<{ slug: string; title: string; link: string; summary: string; content: string; published: string }>('/tutorials/' + 编码(slug)),
   保存教程源: (url: string) => 请求<{ message: string }>('/tutorials/source', { method: 'PUT', body: JSON.stringify({ url }) }),

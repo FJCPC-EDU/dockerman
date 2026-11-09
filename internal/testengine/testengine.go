@@ -211,6 +211,13 @@ func (s *State) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		out := []image{}
 		for _, i := range s.images { out = append(out, *i) }
 		write(w, out)
+	case strings.HasPrefix(p, "/images/") && strings.HasSuffix(p, "/history"):
+		id := segment(p, "/images/", "/history")
+		if _, ok := s.images[id]; !ok { fail(w, 404, "没有这个镜像: "+id); return }
+		write(w, []map[string]any{
+			{"Id": id, "Created": time.Now().Unix() - 3600, "CreatedBy": "ADD file:app /app", "Size": 8_345_678, "Comment": ""},
+			{"Id": "<missing>", "Created": time.Now().Unix() - 7200, "CreatedBy": "/bin/sh -c #(nop) CMD [\"/app\"]", "Size": 0, "Comment": ""},
+		})
 	case strings.HasPrefix(p, "/images/") && strings.HasSuffix(p, "/json"):
 		id := segment(p, "/images/", "/json")
 		if i, ok := s.images[id]; ok { write(w, i) } else { fail(w, 404, "没有这个镜像: "+id) }

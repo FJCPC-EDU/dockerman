@@ -53,6 +53,11 @@ func (s *Server) Handler() http.Handler {
 	mux.HandleFunc("POST /api/images/check-updates", s.checkImageUpdates)
 	mux.HandleFunc("POST /api/images/{id}/tag", s.tagImage)
 	mux.HandleFunc("DELETE /api/images/{id}", s.removeImage)
+	mux.HandleFunc("GET /api/images/{id}/history", s.imageHistory)
+	mux.HandleFunc("GET /api/images/{id}/export", s.exportImage)
+	mux.HandleFunc("POST /api/images/import", s.importImage)
+	mux.HandleFunc("POST /api/images/updates/apply", s.applyImageUpdates)
+	mux.HandleFunc("POST /api/images/batch-remove", s.batchRemoveImages)
 
 	mux.HandleFunc("GET /api/volumes", s.listVolumes)
 	mux.HandleFunc("POST /api/volumes", s.createVolume)

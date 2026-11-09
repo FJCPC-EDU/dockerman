@@ -120,10 +120,14 @@ const helperCompose = `services:
       - /var/run/docker.sock:/var/run/docker.sock
       - /vol1/1000/Docker/测试:/vol1/1000/Docker/测试
 `
-// 用旧面板创建 helper 项目,再启动它来重建自己
+// 用旧面板创建 helper 项目。启动请求不能同步等结果:helper 要拉几十 MB 镜像,
+// 同步等待会超过 HTTP 超时并让调用方误判失败(实际后台仍在拉)。
+// 这里 fire-and-forget,后续只轮询 self-update 判断新版本是否上线。
 await api('POST', '/api/projects', { name: 'updater-auto', compose: helperCompose })
-const 启动 = await api('POST', '/api/projects/updater-auto/start', null, 240000)
-日志('[5] helper 启动:', 启动.status, String(启动.data?.output || 启动.data?.message || '').slice(0, 160))
+fetch(B + '/api/projects/updater-auto/start', { method: 'POST', signal: AbortSignal.timeout(300000) })
+  .then(r => r.text()).then(t => 日志('[5] helper 已触发:', t.slice(0, 100)))
+  .catch(e => 日志('[5] helper 触发返回(可忽略):', e.message))
+日志('[5] 已在后台触发重建')
 
 // ---------- 6. 等新版本上线 ----------
 日志('[6] 等待新版本上线…')
@@ -140,7 +144,12 @@ for (let i = 0; i < 60; i++) {
     }
   } catch { }
 }
-if (!上线) { 日志('✗ 新版本未上线,停止(不要删旧镜像)'); process.exit(1) }
+if (!上线) {
+  日志('✗ 新版本未上线,回滚 compose 到旧镜像并停止(不删旧镜像)')
+  await api('PUT', '/api/projects/dockerman/compose', { compose: 原文 })
+  await api('DELETE', '/api/projects/updater-auto')
+  process.exit(1)
+}
 
 // 清理 helper 项目与容器
 await api('DELETE', '/api/projects/updater-auto')

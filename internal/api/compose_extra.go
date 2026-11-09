@@ -62,8 +62,9 @@ func (s *Server) importProject(w http.ResponseWriter, r *http.Request) {
 		writeError(w, http.StatusBadRequest, err.Error())
 		return
 	}
-	if _, err := exec.LookPath("git"); err != nil {
-		writeError(w, http.StatusBadRequest, "镜像内未安装 git,无法导入")
+	git路径, err := findGit()
+	if err != nil {
+		writeError(w, http.StatusBadRequest, err.Error())
 		return
 	}
 
@@ -96,7 +97,7 @@ func (s *Server) importProject(w http.ResponseWriter, r *http.Request) {
 		args = append(args, "-b", b)
 	}
 	args = append(args, 仓库, 临时)
-	cmd := exec.CommandContext(ctx, "git", args...)
+	cmd := exec.CommandContext(ctx, git路径, args...)
 	// 不交互:仓库需要认证时直接失败,而不是卡在等待输入
 	cmd.Env = append(os.Environ(), "GIT_TERMINAL_PROMPT=0")
 	if out, err := cmd.CombinedOutput(); err != nil {
@@ -152,6 +153,20 @@ func validProjectName(n string) bool {
 		return false
 	}
 	return regexp.MustCompile(`^[A-Za-z0-9][A-Za-z0-9._-]*$`).MatchString(n)
+}
+
+// findGit 优先用 PATH 里的 git;Windows 上再回退到便携版 MinGit。
+func findGit() (string, error) {
+	if p, err := exec.LookPath("git"); err == nil {
+		return p, nil
+	}
+	if 本地 := os.Getenv("LOCALAPPDATA"); 本地 != "" {
+		p := filepath.Join(本地, "mingit", "cmd", "git.exe")
+		if _, err := os.Stat(p); err == nil {
+			return p, nil
+		}
+	}
+	return "", errors.New("未找到 git 命令,无法导入;请在镜像内安装 git 或设置 PATH")
 }
 
 func hashOf(s string) string {

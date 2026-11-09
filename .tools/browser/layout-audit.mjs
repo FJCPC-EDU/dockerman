@@ -29,8 +29,9 @@ for (const p of PAGES) {
         }
         continue
       }
-      // 横向溢出容器
-      if (el.scrollWidth > el.clientWidth + 4 && cs.overflowX !== 'auto' && cs.overflowX !== 'scroll') {
+      // 横向溢出容器(排除有意的 ellipsis 文字截断与多行 line-clamp)
+      const 有意截断 = cs.textOverflow === 'ellipsis' || (cs.webkitLineClamp && cs.webkitLineClamp !== 'none')
+      if (!有意截断 && el.scrollWidth > el.clientWidth + 4 && cs.overflowX !== 'auto' && cs.overflowX !== 'scroll') {
         out.溢出.push(`${el.tagName}.${String(el.className).slice(0, 40)} ${el.scrollWidth}>${el.clientWidth}`)
       }
       // 文本被单行裁切(ellipsis 是故意的,排除)

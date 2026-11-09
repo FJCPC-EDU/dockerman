@@ -168,7 +168,7 @@ table.data tbody tr.selected { background: var(--green-50); box-shadow: inset 3p
 .cell-icon { width: 30px; height: 30px; border-radius: 8px; display: grid; place-items: center; flex: 0 0 auto; }
 .cell-title { min-width: 0; }
 .cell-name { display: flex; align-items: center; gap: 6px; font-weight: 600; color: var(--ink); min-width: 0; }
-.cell-name .txt { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.cell-name .txt { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .cell-sub { font-size: .7rem; color: var(--ink-4); font-family: var(--font-mono); margin-top: 2px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .mono { font-family: var(--font-mono); font-size: .74rem; white-space: normal; overflow-wrap: anywhere; color: var(--ink-2); }
 .mono-link { font-family: var(--font-mono); font-size: .74rem; color: var(--blue-600); }
