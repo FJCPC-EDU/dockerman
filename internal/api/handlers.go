@@ -83,11 +83,19 @@ func (s *Server) getContainer(w http.ResponseWriter, r *http.Request) {
 
 func (s *Server) containerAction(w http.ResponseWriter, r *http.Request) {
 	action := r.PathValue("action")
+	if s.是自身容器(r.PathValue("id")) && action != "restart" {
+		writeError(w, http.StatusBadRequest, "不能停止或删除面板自身容器")
+		return
+	}
 	if err := s.engine().ContainerAction(r.Context(), r.PathValue("id"), action); err != nil { engineError(w, err); return }
 	writeJSON(w, http.StatusOK, map[string]string{"message": "操作成功", "action": action})
 }
 
 func (s *Server) removeContainer(w http.ResponseWriter, r *http.Request) {
+	if s.是自身容器(r.PathValue("id")) {
+		writeError(w, http.StatusBadRequest, "不能删除面板自身容器")
+		return
+	}
 	force := r.URL.Query().Get("force") == "true"
 	if err := s.engine().RemoveContainer(r.Context(), r.PathValue("id"), force); err != nil { engineError(w, err); return }
 	writeJSON(w, http.StatusOK, map[string]string{"message": "容器已删除"})

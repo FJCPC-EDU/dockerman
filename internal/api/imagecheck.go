@@ -38,7 +38,7 @@ func (s *Server) checkImageUpdates(w http.ResponseWriter, r *http.Request) {
 	// 镜像加速地址对 Docker Hub 有效,读一次即可
 	mirrors := s.engine().EffectiveMirrors(r.Context())
 	cli := registry.New(mirrors)
-	cli.HTTP.Timeout = 25 * time.Second
+	cli.HTTP.Timeout = 12 * time.Second
 
 	type 任务 struct {
 		Tag       string
@@ -72,7 +72,7 @@ func (s *Server) checkImageUpdates(w http.ResponseWriter, r *http.Request) {
 			并发 <- struct{}{}
 			defer func() { <-并发 }()
 
-			ctx, cancel := context.WithTimeout(r.Context(), 25*time.Second)
+			ctx, cancel := context.WithTimeout(r.Context(), 45*time.Second)
 			defer cancel()
 
 			digest, err := cli.RemoteDigest(ctx, t.Tag)

@@ -43,6 +43,8 @@ func (s *Server) Handler() http.Handler {
 	mux.HandleFunc("DELETE /api/containers/{id}", s.removeContainer)
 	mux.HandleFunc("GET /api/containers/{id}/logs", s.containerLogs)
 	mux.HandleFunc("GET /api/containers/{id}/exec", s.containerExec)
+	mux.HandleFunc("POST /api/containers/{id}/recreate", s.recreateContainer)
+	mux.HandleFunc("GET /api/containers/{id}/stats", s.containerStats)
 
 	mux.HandleFunc("GET /api/images", s.listImages)
 	mux.HandleFunc("GET /api/images/{id}", s.getImage)

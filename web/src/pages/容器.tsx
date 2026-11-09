@@ -5,18 +5,18 @@ import { 资源页 } from '../资源页'
 import { 名称单元格, 状态文字, 操作按钮组, 详情面板, 用操作, 提示条, 表单弹窗 } from '../ui'
 import { 终端弹窗 } from '../终端'
 
-type 行 = { id: string; 名: string; 短ID: string; 镜像: string; 状态: string; 资源: string; 端口: string }
+type 行 = { id: string; 名: string; 短ID: string; 镜像: string; 状态: string; 资源: string; 端口: string; 自身: boolean }
 
 const 演示行: 行[] = [
-  { id: 'demo-47754c7abc32', 名: 'cli-proxy-api', 短ID: '47754c7abc32', 镜像: 'eceasy/cli-proxy-api:latest', 状态: '运行中', 资源: '-', 端口: '8317:8317' },
-  { id: 'demo-f13be0ea69ee', 名: 'cookiecloud-app', 短ID: 'f13be0ea69ee', 镜像: 'easychen/cookiecloud:latest', 状态: '运行中', 资源: '-', 端口: '8088:8088' },
-  { id: 'demo-2412781bb618', 名: 'cpa-manager-plus', 短ID: '2412781bb618', 镜像: 'seakee/cpa-manager-plus:latest', 状态: '运行中', 资源: '-', 端口: '18317:18317' },
-  { id: 'demo-a4bee46487e7', 名: 'daidai-panel', 短ID: 'a4bee46487e7', 镜像: 'linzixuanzz/daidai-panel:latest', 状态: '运行中', 资源: '-', 端口: '5700:5700' },
-  { id: 'demo-0267749afb5d', 名: 'dockerman', 短ID: '0267749afb5d', 镜像: 'ghcr.io/wjma-git/dockerman:latest', 状态: '运行中', 资源: '-', 端口: '8081:8080' },
-  { id: 'demo-9ed1009e782a', 名: 'stars-manager', 短ID: '9ed1009e782a', 镜像: 'ghcr.io/示例/stars-manager:latest', 状态: '运行中', 资源: '-', 端口: '3000:3000' },
-  { id: 'demo-a57e39b95d6b', 名: 'heart-rate-relay', 短ID: 'a57e39b95d6b', 镜像: 'mawjgit/heart-rate-share:latest', 状态: '运行中', 资源: '-', 端口: '8765:8765' },
-  { id: 'demo-4d121a5b9b7c', 名: 'litepan', 短ID: '4d121a5b9b7c', 镜像: 'ponphil/litepan:beta', 状态: '运行中', 资源: '-', 端口: '5211:5211' },
-  { id: 'demo-a0e25f0b9252', 名: 'sun-panel', 短ID: 'a0e25f0b9252', 镜像: 'hslr/sun-panel:beta', 状态: '运行中', 资源: '-', 端口: '3002:3002' },
+  { id: 'demo-47754c7abc32', 名: 'cli-proxy-api', 短ID: '47754c7abc32', 镜像: 'eceasy/cli-proxy-api:latest', 状态: '运行中', 资源: '-', 端口: '8317:8317', 自身: false },
+  { id: 'demo-f13be0ea69ee', 名: 'cookiecloud-app', 短ID: 'f13be0ea69ee', 镜像: 'easychen/cookiecloud:latest', 状态: '运行中', 资源: '-', 端口: '8088:8088', 自身: false },
+  { id: 'demo-2412781bb618', 名: 'cpa-manager-plus', 短ID: '2412781bb618', 镜像: 'seakee/cpa-manager-plus:latest', 状态: '运行中', 资源: '-', 端口: '18317:18317', 自身: false },
+  { id: 'demo-a4bee46487e7', 名: 'daidai-panel', 短ID: 'a4bee46487e7', 镜像: 'linzixuanzz/daidai-panel:latest', 状态: '运行中', 资源: '-', 端口: '5700:5700', 自身: false },
+  { id: 'demo-0267749afb5d', 名: 'dockerman', 短ID: '0267749afb5d', 镜像: 'ghcr.io/wjma-git/dockerman:latest', 状态: '运行中', 资源: '-', 端口: '8081:8080', 自身: false },
+  { id: 'demo-9ed1009e782a', 名: 'stars-manager', 短ID: '9ed1009e782a', 镜像: 'ghcr.io/示例/stars-manager:latest', 状态: '运行中', 资源: '-', 端口: '3000:3000', 自身: false },
+  { id: 'demo-a57e39b95d6b', 名: 'heart-rate-relay', 短ID: 'a57e39b95d6b', 镜像: 'mawjgit/heart-rate-share:latest', 状态: '运行中', 资源: '-', 端口: '8765:8765', 自身: false },
+  { id: 'demo-4d121a5b9b7c', 名: 'litepan', 短ID: '4d121a5b9b7c', 镜像: 'ponphil/litepan:beta', 状态: '运行中', 资源: '-', 端口: '5211:5211', 自身: false },
+  { id: 'demo-a0e25f0b9252', 名: 'sun-panel', 短ID: 'a0e25f0b9252', 镜像: 'hslr/sun-panel:beta', 状态: '运行中', 资源: '-', 端口: '3002:3002', 自身: false },
 ]
 
 export function 容器页() {
@@ -26,10 +26,31 @@ export function 容器页() {
   const [新建中, 设新建中] = useState(false)
   const [提交中, 设提交中] = useState(false)
   const [终端目标, 设终端目标] = useState<{ id: string; name: string } | null>(null)
-  const { 错误, 消息, 忙, 执行 } = 用操作()
+  const [自身ID, 设自身ID] = useState('')
+  const [资源表, 设资源表] = useState<Record<string, string>>({})
+  const { 错误, 消息, 忙, 执行, 设错误, 设消息 } = 用操作()
 
   const 刷新 = () => api.容器列表().then(设实时).catch(e => 执行('load', () => Promise.reject(e)))
-  useEffect(() => { 刷新() }, [])
+  useEffect(() => {
+    刷新()
+    // 面板自身的容器要禁止危险操作
+    api.自更新信息().then(i => 设自身ID(i.containerId)).catch(() => {})
+  }, [])
+
+  // 拉一次运行中容器的资源采样,填「资源」列
+  useEffect(() => {
+    const 运行 = (实时 ?? []).filter(c => c.State === 'running')
+    if (!运行.length) return
+    let 取消 = false
+    Promise.all(运行.map(async c => {
+      try {
+        const s = await api.容器资源(c.Id)
+        const 内存 = s.mem >= 1024 ** 3 ? (s.mem / 1024 ** 3).toFixed(2) + 'G' : Math.round(s.mem / 1024 ** 2) + 'M'
+        return [c.Id, `${s.cpu.toFixed(1)}% · ${内存}`] as const
+      } catch { return [c.Id, '-'] as const }
+    })).then(结果 => { if (!取消) 设资源表(Object.fromEntries(结果)) })
+    return () => { 取消 = true }
+  }, [实时])
 
   const 行: 行[] = 实时 && 实时.length > 0
     ? 实时.map(c => ({
@@ -38,7 +59,8 @@ export function 容器页() {
         短ID: c.Id.slice(0, 12),
         镜像: c.Image,
         状态: c.State === 'running' ? '运行中' : c.State === 'paused' ? '已暂停' : '已停止',
-        资源: '-',
+        自身: c.Id === 自身ID,
+        资源: 资源表[c.Id] ?? '-',
         端口: c.Ports?.[0] ? `${c.Ports[0].PublicPort}:${c.Ports[0].PrivatePort}` : '-',
       }))
     : 演示行
@@ -59,6 +81,18 @@ export function 容器页() {
     const 容器对象 = 实时?.[行.indexOf(目标)]
     if (!容器对象) { void 执行(action, () => Promise.reject(new Error('当前引擎里没有这个容器,无法操作'))) ; return }
     void 执行(action, async () => { await api.容器操作(容器对象.Id, action); await 刷新() }, 成功文案)
+  }
+
+  async function 更新容器(目标: 行) {
+    if (目标.自身) { 设错误('不能重建面板自身容器,请用设置页的「检查并更新」'); return }
+    if (!window.confirm(`将拉取「${目标.镜像}」的最新版本并重建容器「${目标.名}」。重建期间该容器会短暂中断。继续吗?`)) return
+    const 容器对象 = 实时?.[行.indexOf(目标)]
+    if (!容器对象) return
+    await 执行('update', async () => {
+      const r = await api.重建容器(容器对象.Id, true)
+      设消息(r.message + ':' + r.steps.map(s => s.step).join(' → '))
+      await 刷新()
+    })
   }
 
   function 删除(目标: 行) {
@@ -131,7 +165,8 @@ export function 容器页() {
             ? { 图标名: '停止', 色调: 'red', 标题: '停止', 禁用: 忙 === 'stop', 点击: () => { 设选中(i); 动作(r, 'stop', `容器「${r.名}」已停止`) } }
             : { 图标名: '播放', 色调: 'green', 标题: '启动', 禁用: 忙 === 'start', 点击: () => { 设选中(i); 动作(r, 'start', `容器「${r.名}」已启动`) } },
           { 图标名: '重放', 色调: 'green', 标题: '重启', 禁用: 忙 === 'restart', 点击: () => { 设选中(i); 动作(r, 'restart', `容器「${r.名}」已重启`) } },
-          { 图标名: '删除', 色调: 'red', 标题: '删除', 点击: () => { 设选中(i); 删除(r) } },
+          { 图标名: '下载', 色调: 'orange', 标题: '更新', 禁用: 忙 === 'update' || r.自身, 点击: () => { 设选中(i); void 更新容器(r) } },
+          { 图标名: '删除', 色调: 'red', 标题: '删除', 禁用: r.自身, 点击: () => { 设选中(i); 删除(r) } },
         ]} /> },
       ],
       行,

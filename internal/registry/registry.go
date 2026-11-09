@@ -104,33 +104,63 @@ func New(mirrors []string) *Client {
 	}
 }
 
+// 公共 Docker Hub 镜像站。当 daemon 里没配、或配的站不可用时按序兜底,
+// 只用于 Docker Hub 官方仓库(其他 registry 不会被这些站代理)。
+var 公共Hub镜像 = []string{
+	"docker.1panel.live",
+	"docker.m.daocloud.io",
+	"docker.1ms.run",
+}
+
 // RemoteDigest 返回远端清单的 digest。
 func (c *Client) RemoteDigest(ctx context.Context, ref string) (string, error) {
 	r, err := Parse(ref)
 	if err != nil {
 		return "", err
 	}
-	// Docker Hub 优先走镜像加速地址
 	候选 := []string{r.Registry}
 	if r.Registry == "registry-1.docker.io" {
+		// daemon 里配的加速地址优先,其次是公共镜像站,最后才是官方源
+		前 := []string{}
 		for _, m := range c.Mirrors {
-			if u, err := url.Parse(strings.TrimSpace(m)); err == nil && u.Host != "" {
-				候选 = append([]string{u.Host}, 候选...)
+			if u, err := url.Parse(strings.TrimSpace(m)); err == nil && u.Host != "" && u.Host != "registry-1.docker.io" {
+				前 = append(前, u.Host)
 			}
 		}
+		前 = append(前, 公共Hub镜像...)
+		候选 = append(前, "registry-1.docker.io")
 	}
-	var 最后 error
-	for _, 主机 := range 候选 {
+	// 去重
+	见过 := map[string]bool{}
+	最终 := 候选[:0]
+	for _, h := range 候选 {
+		if !见过[h] {
+			见过[h] = true
+			最终 = append(最终, h)
+		}
+	}
+
+	var 错误集 []string
+	for _, 主机 := range 最终 {
 		d, err := c.digestFrom(ctx, 主机, r.Repo, r.Tag, r.Registry)
 		if err == nil && d != "" {
 			return d, nil
 		}
-		最后 = err
+		if err != nil {
+			错误集 = append(错误集, 主机+": "+err.Error())
+		}
+		if ctx.Err() != nil {
+			break
+		}
 	}
-	if 最后 == nil {
-		最后 = fmt.Errorf("仓库未返回可核验的镜像摘要")
+	if len(错误集) == 0 {
+		return "", fmt.Errorf("仓库未返回可核验的镜像摘要")
 	}
-	return "", 最后
+	// 只保留最后两条,避免错误信息过长
+	if len(错误集) > 2 {
+		错误集 = 错误集[len(错误集)-2:]
+	}
+	return "", fmt.Errorf("所有镜像源均不可用(%s)", strings.Join(错误集, "; "))
 }
 
 func (c *Client) digestFrom(ctx context.Context, 主机, repo, tag, 原始registry string) (string, error) {
@@ -191,7 +221,8 @@ func (c *Client) do(ctx context.Context, url, tokenKey string, auth bool, tok ..
 func (c *Client) token(ctx context.Context, resp *http.Response, 主机, repo string) (string, error) {
 	挑战 := resp.Header.Get("WWW-Authenticate")
 	if 挑战 == "" {
-		return "", fmt.Errorf("%s 要求认证但未给出认证方式", 主机)
+		// 有些站会返回 401 但没有任何认证信息(比如需要 Cookie 的私有代理),快速跳过
+		return "", fmt.Errorf("%s 返回 401 且未提供认证方式", 主机)
 	}
 	realm, service := 解析挑战(挑战)
 	if realm == "" {

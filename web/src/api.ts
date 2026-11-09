@@ -24,6 +24,10 @@ export const api = {
   保存设置: (engine: string) => 请求<设置>('/settings', { method: 'PUT', body: JSON.stringify({ engine }) }),
 
   容器列表: () => 请求<容器[]>('/containers'),
+  重建容器: (id: string, pull = true) =>
+    请求<{ message: string; id: string; steps: { step: string; ok: boolean; message: string }[] }>(
+      `/containers/${编码(id)}/recreate?pull=${pull}`, { method: 'POST' }),
+  容器资源: (id: string) => 请求<{ cpu: number; mem: number; memLimit: number }>(`/containers/${编码(id)}/stats`),
   创建容器: (data: { name?: string; image: string; ports?: string[]; env?: string[]; command?: string[]; restart?: string; volumes?: string[] }) =>
     请求<{ message: string; id: string }>('/containers', { method: 'POST', body: JSON.stringify(data) }),
   容器详情: (id: string) => 请求<Record<string, unknown>>(`/containers/${编码(id)}`),
