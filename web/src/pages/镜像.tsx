@@ -2,7 +2,7 @@ import { useEffect, useRef, useState } from 'react'
 import { api } from '../api'
 import type { 镜像, 拉取进度 } from '../types'
 import { 资源页 } from '../资源页'
-import { 名称单元格, 状态文字, 操作按钮组, 详情面板, 用操作, 提示条 } from '../ui'
+import { 名称单元格, 状态文字, 操作按钮组, 详情面板, 用操作, 提示条, 统计行 } from '../ui'
 import { 图标 } from '../icons'
 
 // 把 repo:tag 拆开(registry 可能带端口,必须按最后一个冒号切)
@@ -55,6 +55,10 @@ export function 镜像页() {
   const [历史层, 设历史层] = useState<{ Id: string; Created: number; CreatedBy: string; Size: number; Comment: string }[]>([])
   const [导入中, 设导入中] = useState(false)
   const [删标签目标, 设删标签目标] = useState<行 | null>(null)
+  const [视图, 设视图] = useState<'镜像列表' | '构建缓存'>('镜像列表')
+  const [缓存, 设缓存] = useState<{ ID: string; Type: string; Description: string; Size: number; InUse: boolean; Shared: boolean; UsageCount: number; CreatedAt: string; LastUsedAt: string }[]>([])
+  const [缓存统计, 设缓存统计] = useState({ totalSize: 0, count: 0, activeCount: 0 })
+  const [缓存载入, 设缓存载入] = useState(false)
   const 文件输入 = useRef<HTMLInputElement>(null)
 
   const 刷新 = () => api.镜像列表().then(设实时).catch(e => 执行('load', () => Promise.reject(e)))
@@ -192,6 +196,27 @@ export function 镜像页() {
       await 刷新()
     }, '标签已添加')
   }
+
+  async function 加载缓存() {
+    设缓存载入(true)
+    try {
+      const r = await api.构建缓存()
+      设缓存(r.items || [])
+      设缓存统计({ totalSize: r.totalSize, count: r.count, activeCount: r.activeCount })
+    } catch { 设缓存([]) }
+    finally { 设缓存载入(false) }
+  }
+
+  async function 清理缓存(all: boolean) {
+    if (!window.confirm(all ? '清理全部构建缓存(含仍在使用的)?' : '清理未使用的构建缓存?')) return
+    await 执行('prune', async () => {
+      const r = await api.清理构建缓存(all)
+      设消息(r.message + (r.spaceReclaimed ? ',释放 ' + 格式化(r.spaceReclaimed) : ''))
+      await 加载缓存()
+    })
+  }
+
+  useEffect(() => { if (视图 === '构建缓存') void 加载缓存() }, [视图])
 
   async function 删标签(tag: string) {
     if (!window.confirm('确定删除标签「' + tag + '」吗?镜像层会保留。')) return
@@ -333,6 +358,47 @@ export function 镜像页() {
       </div>
     </div>}
 
+    {视图 === '构建缓存' ? <div className="page">
+      <统计行 列数={4} 项={[
+        { 图标名: '文件', 值: 缓存统计.count, 标签: '缓存条目', 提示: '构建缓存', 色调: 'blue' },
+        { 图标名: '活动', 值: 缓存统计.activeCount, 标签: '使用中', 提示: '被镜像引用', 色调: 'green' },
+        { 图标名: '删除', 值: 格式化(缓存统计.totalSize), 标签: '占用空间', 提示: '可回收', 色调: 'orange' },
+        { 图标名: '刷新', 值: 缓存.length, 标签: '当前显示', 提示: '实时读取', 色调: 'gray' },
+      ]} />
+      <div className="toolbar"><div className="toolbar-row">
+        <div className="segmented">
+          <button className="seg" onClick={() => 设视图('镜像列表')}>镜像列表</button>
+          <button className="seg active">构建缓存</button>
+        </div>
+        <span className="chip chip-gray">Docker 构建缓存明细</span>
+        <div className="spacer" />
+        <button className="icon-btn" title="刷新" onClick={() => void 加载缓存()}><图标 名="刷新" 尺寸={15} /></button>
+        <button className="btn btn-warn" onClick={() => void 清理缓存(false)}>清理未使用</button>
+        <button className="btn btn-danger" onClick={() => void 清理缓存(true)}>清理全部</button>
+      </div></div>
+      <div className="table-card"><table className="data">
+        <thead><tr><th style={{width:'120px'}}>ID</th><th style={{width:'110px'}}>类型</th><th>描述</th>
+          <th style={{width:'100px'}}>大小</th><th style={{width:'100px'}}>状态</th>
+          <th style={{width:'80px'}}>使用次数</th><th style={{width:'150px'}}>创建时间</th><th style={{width:'150px'}}>最后使用</th></tr></thead>
+        <tbody>
+          {缓存载入 && <tr><td colSpan={8} style={{textAlign:'center',padding:40,color:'var(--ink-4)'}}>加载中…</td></tr>}
+          {!缓存载入 && 缓存.length === 0 && <tr><td colSpan={8} style={{textAlign:'center',padding:50}}>
+            <图标 名="文件" 尺寸={26} /><div style={{marginTop:8,color:'var(--ink-2)'}}>暂无构建缓存</div>
+          </td></tr>}
+          {缓存.map(e => <tr key={e.ID}>
+            <td className="mono-nowrap" title={e.ID}>{e.ID.slice(0,12)}</td>
+            <td><span className="chip chip-gray">{e.Type || '-'}</span></td>
+            <td title={e.Description}>{e.Description || '-'}</td>
+            <td>{e.Size >= 0 ? 格式化(e.Size) : '未知'}</td>
+            <td><span className={`chip ${e.InUse ? 'chip-green' : 'chip-orange'}`}>
+              {(e.InUse ? '使用中' : '空闲') + (e.Shared ? '(共享)' : '')}</span></td>
+            <td>{e.UsageCount}</td>
+            <td>{e.CreatedAt ? new Date(e.CreatedAt).toLocaleString('zh-CN',{hour12:false}) : '-'}</td>
+            <td>{e.LastUsedAt ? new Date(e.LastUsedAt).toLocaleString('zh-CN',{hour12:false}) : '-'}</td>
+          </tr>)}
+        </tbody>
+      </table></div>
+    </div> :
     <资源页 选中={选中} on选中={设选中} 配置={{
       统计: [
         { 图标名: '镜像', 值: 行.length, 标签: '镜像总数', 提示: `${行.length} 个匹配`, 色调: 'green' },
@@ -347,7 +413,8 @@ export function 镜像页() {
       排序选项: ['默认排序', '按名称', '按状态', '按大小', '按创建时间'],
       on刷新: 刷新,
       分组: [
-        { 项: [{ 标签: '镜像列表' }, { 标签: '构建缓存' }], 当前: '镜像列表' },
+        { 项: [{ 标签: '镜像列表' }, { 标签: '构建缓存' }], 当前: 视图,
+          变更: (v: string) => 设视图(v === '构建缓存' ? '构建缓存' : '镜像列表') },
         { 项: [{ 标签: '全部' }, { 标签: '可更新' }, { 标签: '不可更新' }] },
         { 项: [{ 标签: '全部' }, { 标签: '已使用' }, { 标签: '未使用' }] },
       ],
@@ -413,5 +480,6 @@ export function 镜像页() {
         关联={{ 标题: '关联容器', 计数: r.状态 === '使用中' ? 1 : 0, 项: r.状态 === '使用中' ? [{ 名称: r.名.split('/').pop() || '容器', 说明: `${r.短ID} · created` }] : [] }}
       />,
     }} />
+    }
   </>
 }

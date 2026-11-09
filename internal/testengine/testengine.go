@@ -131,6 +131,15 @@ func (s *State) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		write(w, map[string]any{"Version": "27.0.0-test", "ApiVersion": "1.44", "Os": "linux", "Arch": "amd64", "KernelVersion": "6.1.0-test"})
 	case p == "/_ping":
 		w.WriteHeader(http.StatusOK)
+	case p == "/system/df":
+		write(w, map[string]any{
+			"LayersSize": int64(120_000_000),
+			"Images": []any{}, "Containers": []any{}, "Volumes": []any{},
+			"BuildCache": []any{
+				map[string]any{"ID": "cache001", "Type": "regular", "Description": "mount / from exec /bin/sh -c apk add", "Size": int64(12_345_678), "InUse": false, "Shared": false, "UsageCount": 1, "CreatedAt": "2026-11-01T10:00:00Z", "LastUsedAt": "2026-11-02T10:00:00Z"},
+				map[string]any{"ID": "cache002", "Type": "source.local", "Description": "local source for context", "Size": int64(4_567_890), "InUse": true, "Shared": true, "UsageCount": 3, "CreatedAt": "2026-11-03T10:00:00Z", "LastUsedAt": "2026-11-09T10:00:00Z"},
+			},
+		})
 	case p == "/info":
 		running := 0
 		for _, c := range s.containers { if c.State == "running" { running++ } }

@@ -130,6 +130,15 @@ func (c *Client) Prune(ctx context.Context, kind string) (PruneResult, error) {
 	return out, err
 }
 
+// PruneBuild 清理构建缓存;all=true 时连仍在使用的缓存一起清。
+func (c *Client) PruneBuild(ctx context.Context, all bool) (PruneResult, error) {
+	path := "/build/prune"
+	if all { path += "?all=true" }
+	var out PruneResult
+	err := c.Do(ctx, http.MethodPost, path, nil, &out)
+	return out, err
+}
+
 func splitPort(s string) (string, string, bool) {
 	for i := 0; i < len(s); i++ {
 		if s[i] == ':' {

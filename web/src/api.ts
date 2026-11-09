@@ -149,6 +149,11 @@ export const api = {
   镜像导出地址: (id: string) => `/api/images/${编码(id)}/export`,
   应用全部镜像更新: () => 请求<{ message: string; results: Record<string, string> }>('/images/updates/apply', { method: 'POST' }),
   批量删除镜像: (ids: string[], force = true) => 请求<{ message: string; ok: number; failed: string[] }>('/images/batch-remove', { method: 'POST', body: JSON.stringify({ ids, force }) }),
+  构建缓存: () => 请求<{
+    items: { ID: string; Type: string; Description: string; Size: number; InUse: boolean; Shared: boolean; UsageCount: number; CreatedAt: string; LastUsedAt: string }[]
+    totalSize: number; count: number; activeCount: number
+  }>('/images/build-cache'),
+  清理构建缓存: (all = false) => 请求<{ message: string; deleted: number; spaceReclaimed: number }>('/images/build-cache/prune?all=' + all, { method: 'POST' }),
   删除镜像标签: (repoTag: string) => 请求<{ message: string }>('/images/untag', { method: 'POST', body: JSON.stringify({ repoTag }) }),
   导入镜像: async (file: File) => {
     const fd = new FormData()
