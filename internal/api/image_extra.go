@@ -94,6 +94,28 @@ func (s *Server) applyImageUpdates(w http.ResponseWriter, r *http.Request) {
 	})
 }
 
+// removeImageTag 删除镜像的某个标签(只删 tag 引用,镜像层保留)。
+func (s *Server) removeImageTag(w http.ResponseWriter, r *http.Request) {
+	var req struct {
+		RepoTag string `json:"repoTag"`
+	}
+	if err := decodeJSON(r, &req); err != nil {
+		writeError(w, http.StatusBadRequest, err.Error())
+		return
+	}
+	tag := strings.TrimSpace(req.RepoTag)
+	if tag == "" || tag == "<none>:<none>" {
+		writeError(w, http.StatusBadRequest, "标签不合法")
+		return
+	}
+	if err := s.engine().UntagImage(r.Context(), tag); err != nil {
+		engineError(w, err)
+		return
+	}
+	_ = s.Store.SetImageUpdate(tag, false)
+	writeJSON(w, http.StatusOK, map[string]string{"message": "标签已删除"})
+}
+
 // batchRemoveImages 批量删除镜像(逐张,记录失败)。
 func (s *Server) batchRemoveImages(w http.ResponseWriter, r *http.Request) {
 	var req struct {

@@ -54,6 +54,7 @@ export function 镜像页() {
   const [历史目标, 设历史目标] = useState<行 | null>(null)
   const [历史层, 设历史层] = useState<{ Id: string; Created: number; CreatedBy: string; Size: number; Comment: string }[]>([])
   const [导入中, 设导入中] = useState(false)
+  const [删标签目标, 设删标签目标] = useState<行 | null>(null)
   const 文件输入 = useRef<HTMLInputElement>(null)
 
   const 刷新 = () => api.镜像列表().then(设实时).catch(e => 执行('load', () => Promise.reject(e)))
@@ -192,6 +193,15 @@ export function 镜像页() {
     }, '标签已添加')
   }
 
+  async function 删标签(tag: string) {
+    if (!window.confirm('确定删除标签「' + tag + '」吗?镜像层会保留。')) return
+    await 执行('untag', async () => {
+      await api.删除镜像标签(tag)
+      设删标签目标(null)
+      await 刷新()
+    }, '标签已删除')
+  }
+
   async function 运行容器(r: 行) {
     const 镜像 = r.全部标签[0] || `${r.名}:${r.标签 || 'latest'}`
     const 名称 = window.prompt('容器名称(留空由 Docker 自动生成):', r.名.split('/').pop() || '')
@@ -265,6 +275,24 @@ export function 镜像页() {
           </div>)}
         </div>
         <div className="modal-foot"><button className="btn btn-primary" onClick={() => 设历史目标(null)}>关闭</button></div>
+      </div>
+    </div>}
+
+    {删标签目标 && <div className="modal-mask" onClick={() => 设删标签目标(null)}>
+      <div className="modal" style={{ width: 'min(460px, 100%)' }} onClick={e => e.stopPropagation()} role="dialog" aria-modal="true" aria-label="删除镜像标签">
+        <div className="modal-head">
+          <h3 className="modal-title">删除镜像标签</h3>
+          <button className="icon-btn" onClick={() => 设删标签目标(null)} title="关闭">✕</button>
+        </div>
+        <div className="modal-body">
+          <div className="setting-hint" style={{ marginBottom: 8 }}>选中一个标签删除,镜像层本身会保留</div>
+          {删标签目标.全部标签.map(t => <button key={t} className="palette-item" style={{ width: '100%' }}
+            onClick={() => void 删标签(t)}>
+            <span className="palette-title">{t}</span>
+            <图标 名="删除" 尺寸={13} />
+          </button>)}
+        </div>
+        <div className="modal-foot"><button className="btn" onClick={() => 设删标签目标(null)}>取消</button></div>
       </div>
     </div>}
 
@@ -370,6 +398,7 @@ export function 镜像页() {
           { 标签: '构建历史', 图标名: '时钟', 样式: 'blue' as const, 点击: () => void 打开历史(r) },
           { 标签: '查看详情', 图标名: '眼睛', 样式: 'blue' as const, 点击: () => void 查看详情(r) },
           { 标签: '标签', 图标名: '标签', 样式: 'blue' as const, 点击: () => { 设仓库(r.名.split('/').pop() || ''); 设标签值(r.标签 || 'latest'); 设标签弹窗(true) } },
+          ...(r.全部标签.length ? [{ 标签: '删除标签', 图标名: '删除', 样式: 'blue' as const, 点击: () => 设删标签目标(r) }] : []),
           { 标签: '删除', 图标名: '删除', 样式: 'danger' as const, 点击: () => 删除(r) },
         ]}
         小卡={[

@@ -243,9 +243,25 @@ func (s *State) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		w.WriteHeader(http.StatusCreated)
 	case strings.HasPrefix(p, "/images/") && r.Method == http.MethodDelete:
 		id := strings.TrimPrefix(p, "/images/")
-		if _, ok := s.images[id]; !ok { fail(w, 404, "没有这个镜像: "+id); return }
-		delete(s.images, id)
-		w.WriteHeader(http.StatusNoContent)
+		if _, ok := s.images[id]; ok {
+			// 按 ID 删除整个镜像
+			delete(s.images, id)
+			w.WriteHeader(http.StatusNoContent)
+			return
+		}
+		// 按 repoTag 删除标签引用(镜像层保留)
+		for _, img := range s.images {
+			保留 := img.RepoTags[:0]
+			for _, t := range img.RepoTags {
+				if t != id { 保留 = append(保留, t) }
+			}
+			if len(保留) != len(img.RepoTags) {
+				img.RepoTags = 保留
+				w.WriteHeader(http.StatusNoContent)
+				return
+			}
+		}
+		fail(w, 404, "没有这个镜像或标签: "+id)
 	case p == "/volumes/create" && r.Method == http.MethodPost:
 		var req struct{ Name, Driver string }
 		raw, _ := io.ReadAll(r.Body)
