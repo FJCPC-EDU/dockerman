@@ -41,6 +41,7 @@ export function 设置页() {
   const [诊断, 设诊断] = useState<{ health: string; engine: string; api: string } | null>(null)
   const [渠道, 设渠道] = useState<{ id: string; name: string; type: string; config: Record<string, string>; enabled: boolean }[]>([])
   const [渠道草稿, 设渠道草稿] = useState<{ name: string; type: string; config: Record<string, string> } | null>(null)
+  const [通知偏好, 设通知偏好] = useState<Record<string, boolean>>({ task_failed: true, image_update: false, deploy: false })
 
   // 与其他页面 用操作() 的调用形态保持一致
   async function 执行(_标记: string, 动作: () => Promise<unknown>, 成功?: string): Promise<boolean> {
@@ -67,6 +68,9 @@ export function 设置页() {
     }).catch(() => {})
     api.健康().then(h => 设诊断({ health: h.ok ? '正常' : '异常', engine: h.engine || '-', api: h.apiVersion || '-' })).catch(() => {})
     api.通知渠道().then(设渠道).catch(() => {})
+    api.读取KV().then(kv => {
+      try { 设通知偏好(JSON.parse(kv['notify.prefs'] || '{}')) } catch { /* 忽略 */ }
+    }).catch(() => {})
   }, [])
 
   function 切分类(key: string) {
@@ -87,6 +91,14 @@ export function 设置页() {
     设隐藏侧栏(新)
     await api.写KV('sidebar.hidden', JSON.stringify(新))
     window.dispatchEvent(new Event('dockerman:kv'))
+  }
+
+  async function 切通知偏好(键: string) {
+    const 新 = { ...通知偏好, [键]: !通知偏好[键] }
+    设通知偏好(新)
+    // 后端 notifyAll 用逗号分隔的事件名匹配
+    const 启用 = Object.entries(新).filter(([, v]) => v).map(([k]) => k).join(',')
+    await api.写KV('notify.prefs', 启用)
   }
 
   async function 保存渠道() {
@@ -240,6 +252,13 @@ export function 设置页() {
           <div className="setting-hint" style={{ marginBottom: 8 }}>
             定时任务执行失败时会向所有启用的渠道推送消息
           </div>
+          <div className="form-label" style={{ marginTop: 6 }}>通知事件偏好</div>
+          {[{ k: 'task_failed', 名: '定时任务失败' }, { k: 'image_update', 名: '镜像可更新' }, { k: 'deploy', 名: '部署完成' }].map(x =>
+            <label key={x.k} className="setting-row" style={{ cursor: 'pointer' }}>
+              <div className="setting-label">{x.名}</div>
+              <input type="checkbox" checked={!!通知偏好[x.k]}
+                onChange={() => void 切通知偏好(x.k)} />
+            </label>)}
           {渠道.length === 0 ? <div className="setting-hint">还没有配置通知渠道</div>
             : 渠道.map(ch => <div className="history-row" key={ch.id}>
               <span style={{ flex: 1, fontSize: '.8rem' }}>{ch.name}</span>

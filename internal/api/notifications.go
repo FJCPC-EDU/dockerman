@@ -88,8 +88,13 @@ func (s *Server) testChannel(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, http.StatusOK, map[string]string{"message": "测试通知已发送"})
 }
 
-// notifyAll 向所有启用的渠道广播一条消息(定时任务失败时调用)。
-func (s *Server) notifyAll(标题, 内容 string) {
+// notifyAll 向所有启用的渠道广播一条消息,并尊重用户的事件偏好。
+func (s *Server) notifyAll(标题, 内容 string, 事件 string) {
+	偏好, 已设置 := s.Store.GetKV("notify.prefs")
+	// 未设置偏好时默认发送;设置后只发勾选的事件
+	if 已设置 && 偏好 != "" && !strings.Contains(","+偏好+",", ","+事件+",") {
+		return
+	}
 	for _, ch := range s.Store.Channels() {
 		if ch.Enabled {
 			_ = 发送通知(context.Background(), ch, 标题, 内容)

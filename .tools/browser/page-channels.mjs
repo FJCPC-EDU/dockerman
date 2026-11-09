@@ -40,7 +40,8 @@ check('渠道已创建', 列表?.length === 1, JSON.stringify(列表))
 check('渠道类型正确', 列表?.[0]?.type === 'ntfy', 列表?.[0]?.type)
 
 // 停用
-const 勾 = p.locator('.setting-card').filter({ hasText: '通知渠道管理' }).locator('input[type=checkbox]').first()
+const 勾 = p.locator('.setting-card').filter({ hasText: '通知渠道管理' })
+  .locator('input[type=checkbox][aria-label^="启用e2e"]').first()
 await 勾.click()
 await p.waitForTimeout(700)
 const 停用 = (await j('GET', '/api/notification-channels')).d
