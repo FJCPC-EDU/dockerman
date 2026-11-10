@@ -6,18 +6,18 @@ import { 名称单元格, 状态文字, 操作按钮组, 详情面板, 用操作
 import { 终端弹窗 } from '../终端'
 import { 图标 } from '../icons'
 
-type 行 = { id: string; 名: string; 短ID: string; 镜像: string; 状态: string; 资源: string; 端口: string; 自身: boolean }
+type 行 = { id: string; 名: string; 短ID: string; 镜像: string; 状态: string; 资源: string; 端口: string; 自身: boolean; 备注: string }
 
 const 演示行: 行[] = [
-  { id: 'demo-47754c7abc32', 名: 'cli-proxy-api', 短ID: '47754c7abc32', 镜像: 'eceasy/cli-proxy-api:latest', 状态: '运行中', 资源: '-', 端口: '8317:8317', 自身: false },
-  { id: 'demo-f13be0ea69ee', 名: 'cookiecloud-app', 短ID: 'f13be0ea69ee', 镜像: 'easychen/cookiecloud:latest', 状态: '运行中', 资源: '-', 端口: '8088:8088', 自身: false },
-  { id: 'demo-2412781bb618', 名: 'cpa-manager-plus', 短ID: '2412781bb618', 镜像: 'seakee/cpa-manager-plus:latest', 状态: '运行中', 资源: '-', 端口: '18317:18317', 自身: false },
-  { id: 'demo-a4bee46487e7', 名: 'daidai-panel', 短ID: 'a4bee46487e7', 镜像: 'linzixuanzz/daidai-panel:latest', 状态: '运行中', 资源: '-', 端口: '5700:5700', 自身: false },
-  { id: 'demo-0267749afb5d', 名: 'dockerman', 短ID: '0267749afb5d', 镜像: 'ghcr.io/wjma-git/dockerman:latest', 状态: '运行中', 资源: '-', 端口: '8081:8080', 自身: false },
-  { id: 'demo-9ed1009e782a', 名: 'stars-manager', 短ID: '9ed1009e782a', 镜像: 'ghcr.io/示例/stars-manager:latest', 状态: '运行中', 资源: '-', 端口: '3000:3000', 自身: false },
-  { id: 'demo-a57e39b95d6b', 名: 'heart-rate-relay', 短ID: 'a57e39b95d6b', 镜像: 'mawjgit/heart-rate-share:latest', 状态: '运行中', 资源: '-', 端口: '8765:8765', 自身: false },
-  { id: 'demo-4d121a5b9b7c', 名: 'litepan', 短ID: '4d121a5b9b7c', 镜像: 'ponphil/litepan:beta', 状态: '运行中', 资源: '-', 端口: '5211:5211', 自身: false },
-  { id: 'demo-a0e25f0b9252', 名: 'sun-panel', 短ID: 'a0e25f0b9252', 镜像: 'hslr/sun-panel:beta', 状态: '运行中', 资源: '-', 端口: '3002:3002', 自身: false },
+  { id: 'demo-47754c7abc32', 名: 'cli-proxy-api', 短ID: '47754c7abc32', 镜像: 'eceasy/cli-proxy-api:latest', 状态: '运行中', 资源: '-', 端口: '8317:8317', 自身: false, 备注: '' },
+  { id: 'demo-f13be0ea69ee', 名: 'cookiecloud-app', 短ID: 'f13be0ea69ee', 镜像: 'easychen/cookiecloud:latest', 状态: '运行中', 资源: '-', 端口: '8088:8088', 自身: false, 备注: '' },
+  { id: 'demo-2412781bb618', 名: 'cpa-manager-plus', 短ID: '2412781bb618', 镜像: 'seakee/cpa-manager-plus:latest', 状态: '运行中', 资源: '-', 端口: '18317:18317', 自身: false, 备注: '' },
+  { id: 'demo-a4bee46487e7', 名: 'daidai-panel', 短ID: 'a4bee46487e7', 镜像: 'linzixuanzz/daidai-panel:latest', 状态: '运行中', 资源: '-', 端口: '5700:5700', 自身: false, 备注: '' },
+  { id: 'demo-0267749afb5d', 名: 'dockerman', 短ID: '0267749afb5d', 镜像: 'ghcr.io/wjma-git/dockerman:latest', 状态: '运行中', 资源: '-', 端口: '8081:8080', 自身: false, 备注: '' },
+  { id: 'demo-9ed1009e782a', 名: 'stars-manager', 短ID: '9ed1009e782a', 镜像: 'ghcr.io/示例/stars-manager:latest', 状态: '运行中', 资源: '-', 端口: '3000:3000', 自身: false, 备注: '' },
+  { id: 'demo-a57e39b95d6b', 名: 'heart-rate-relay', 短ID: 'a57e39b95d6b', 镜像: 'mawjgit/heart-rate-share:latest', 状态: '运行中', 资源: '-', 端口: '8765:8765', 自身: false, 备注: '' },
+  { id: 'demo-4d121a5b9b7c', 名: 'litepan', 短ID: '4d121a5b9b7c', 镜像: 'ponphil/litepan:beta', 状态: '运行中', 资源: '-', 端口: '5211:5211', 自身: false, 备注: '' },
+  { id: 'demo-a0e25f0b9252', 名: 'sun-panel', 短ID: 'a0e25f0b9252', 镜像: 'hslr/sun-panel:beta', 状态: '运行中', 资源: '-', 端口: '3002:3002', 自身: false, 备注: '' },
 ]
 
 export function 容器页() {
@@ -29,9 +29,15 @@ export function 容器页() {
   const [终端目标, 设终端目标] = useState<{ id: string; name: string } | null>(null)
   const [自身ID, 设自身ID] = useState('')
   const [资源表, 设资源表] = useState<Record<string, string>>({})
+  const [备注表, 设备注表] = useState<Record<string, string>>({})
+  const [备注编辑, 设备注编辑] = useState<{ name: string; value: string } | null>(null)
+  const [备注提交中, 设备注提交中] = useState(false)
   const { 错误, 消息, 忙, 执行, 设错误, 设消息 } = 用操作()
 
-  const 刷新 = () => api.容器列表().then(设实时).catch(e => 执行('load', () => Promise.reject(e)))
+  const 刷新 = () => {
+    api.容器列表().then(设实时).catch(e => 执行('load', () => Promise.reject(e)))
+    api.容器备注().then(设备注表).catch(() => {})
+  }
   useEffect(() => {
     刷新()
     // 面板自身的容器要禁止危险操作
@@ -63,6 +69,7 @@ export function 容器页() {
         自身: c.Id === 自身ID,
         资源: 资源表[c.Id] ?? '-',
         端口: c.Ports?.[0] ? `${c.Ports[0].PublicPort}:${c.Ports[0].PrivatePort}` : '-',
+        备注: 备注表[(c.Names?.[0] || '').replace(/^\//, '')] ?? '',
       }))
     : 演示行
 
@@ -82,6 +89,18 @@ export function 容器页() {
     const 容器对象 = 实时?.[行.indexOf(目标)]
     if (!容器对象) { void 执行(action, () => Promise.reject(new Error('当前引擎里没有这个容器,无法操作'))) ; return }
     void 执行(action, async () => { await api.容器操作(容器对象.Id, action); await 刷新() }, 成功文案)
+  }
+
+  async function 保存备注() {
+    if (!备注编辑) return
+    设备注提交中(true)
+    const 成功 = await 执行('remark', async () => {
+      await api.保存容器备注(备注编辑.name, 备注编辑.value)
+      设备注表(await api.容器备注())
+      设备注编辑(null)
+    }, '备注已保存')
+    设备注提交中(false)
+    return 成功
   }
 
   async function 更新容器(目标: 行) {
@@ -131,6 +150,28 @@ export function 容器页() {
   })
 
   return <>
+    {备注编辑 && <div className="modal-mask" onClick={() => 设备注编辑(null)}>
+      <div className="modal" style={{ width: 'min(440px, 100%)' }} onClick={e => e.stopPropagation()} role="dialog" aria-modal="true" aria-label="编辑容器备注">
+        <div className="modal-head">
+          <h3 className="modal-title">备注 · {备注编辑.name}</h3>
+          <button className="icon-btn" onClick={() => 设备注编辑(null)} title="关闭">✕</button>
+        </div>
+        <div className="modal-body">
+          <label className="form-field">
+            <span className="form-label">备注内容</span>
+            <textarea className="input" rows={3} maxLength={128} value={备注编辑.value}
+              placeholder="给这个容器加个说明..." onChange={e => 设备注编辑({ ...备注编辑, value: e.target.value })} />
+            <span className="form-hint">最多 128 字;留空可清除</span>
+          </label>
+        </div>
+        <div className="modal-foot">
+          <button className="btn" onClick={() => 设备注编辑(null)}>取消</button>
+          <button className="btn btn-primary" disabled={备注提交中} onClick={() => void 保存备注()}>
+            {备注提交中 ? '保存中…' : '保存'}
+          </button>
+        </div>
+      </div>
+    </div>}
     <提示条 错误={错误} 消息={消息} />
     {终端目标 && <终端弹窗 容器={终端目标} 关闭={() => 设终端目标(null)} />}
     {新建中 && <表单弹窗
@@ -189,6 +230,9 @@ export function 容器页() {
       主按钮: { 标签: '新建容器', 图标: '加号', 点击: () => 设新建中(true) },
       列: [
         { 键: '名', 标题: '名称', 排序: true, 宽: '230px', 渲染: r => <名称单元格 图标名="容器" 名称={r.名} 副标题={r.短ID} /> },
+        { 键: '备注', 标题: '备注', 宽: '150px', 渲染: r => <button className="link-mini" style={{ border: 0, background: 'transparent', padding: 0, textAlign: 'left' }}
+          title="点击编辑备注" onClick={() => 设备注编辑({ name: r.名, value: r.备注 || '' })}>
+          {r.备注 || <span style={{ color: 'var(--ink-4)' }}>+ 添加备注</span>}</button> },
         { 键: '镜像', 标题: '镜像', 排序: true, 宽: '210px', 渲染: r => <span className="mono">{r.镜像}</span> },
         { 键: '状态', 标题: '状态', 排序: true, 宽: '120px', 渲染: r => <状态文字 文本={r.状态} 色调={r.状态 === '运行中' ? 'green' : 'gray'} /> },
         { 键: '资源', 标题: '资源', 宽: '80px', 渲染: r => <span>{r.资源}</span> },
@@ -228,7 +272,7 @@ export function 容器页() {
           } },
         ]}
         小卡={[{ 标签: '公开端口', 值: r.端口 === '-' ? '0' : '1' }, { 标签: '已运行时间', 值: r.状态 === '运行中' ? '运行中' : '-' }]}
-        信息卡={[{ 标题: '端口 / 资源', 行: [{ 键: 'PORT', 值: r.端口 }, { 键: 'CPU', 值: '-' }, { 键: 'MEM', 值: '-' }] }]}
+        信息卡={[{ 标题: '端口 / 资源', 行: [{ 键: 'PORT', 值: r.端口 }, { 键: 'CPU', 值: '-' }, { 键: 'MEM', 值: '-' }, { 键: '备注', 值: r.备注 || '-' }] }]}
         日志={{ 标题: `容器日志${行对象 ? ' · ' + 行对象.Id.slice(0, 12) : ''}`, 实时: !!行对象, 行: 日志行 }}
       />,
     }} />

@@ -42,6 +42,12 @@ export function 设置页() {
   const [渠道, 设渠道] = useState<{ id: string; name: string; type: string; config: Record<string, string>; enabled: boolean }[]>([])
   const [渠道草稿, 设渠道草稿] = useState<{ name: string; type: string; config: Record<string, string> } | null>(null)
   const [通知偏好, 设通知偏好] = useState<Record<string, boolean>>({ task_failed: true, image_update: false, deploy: false })
+  const [内网地址, 设内网地址] = useState<string[]>([])
+
+  async function 复制内网(a: string) {
+    try { await navigator.clipboard.writeText(a); 设消息('已复制: ' + a) }
+    catch { 设错误('浏览器拒绝了剪贴板访问') }
+  }
 
   // 与其他页面 用操作() 的调用形态保持一致
   async function 执行(_标记: string, 动作: () => Promise<unknown>, 成功?: string): Promise<boolean> {
@@ -68,6 +74,7 @@ export function 设置页() {
       if (kv['ui.theme']) { 设主题(kv['ui.theme']); document.documentElement.setAttribute('data-theme', kv['ui.theme']) }
     }).catch(() => {})
     api.健康().then(h => 设诊断({ health: h.ok ? '正常' : '异常', engine: h.engine || '-', api: h.apiVersion || '-' })).catch(() => {})
+    api.内网地址().then(r => 设内网地址(r.addresses || [])).catch(() => {})
     api.通知渠道().then(设渠道).catch(() => {})
     api.读取KV().then(kv => {
       try { 设通知偏好(JSON.parse(kv['notify.prefs'] || '{}')) } catch { /* 忽略 */ }
@@ -187,6 +194,14 @@ export function 设置页() {
           </div>
           <div className="setting-row" style={{ marginTop: 12 }}><div><div className="setting-label">当前连接</div><div className="setting-hint mono">{原始 || '未配置'}</div></div></div>
           <div className="setting-row"><div><div className="setting-label">API 版本</div><div className="setting-hint">{版本 || '-'}</div></div></div>
+          <div className="setting-row"><div><div className="setting-label">内网地址</div>
+            <div className="setting-hint">面板所在主机的 IPv4,用于填导航页的内网访问</div></div>
+            {内网地址.length === 0 ? <span className="chip chip-gray">未检测到</span>
+              : <div style={{ display: 'flex', flexWrap: 'wrap', gap: 4, justifyContent: 'flex-end' }}>
+                {内网地址.map(a => <button key={a} className="chip chip-blue" style={{ cursor: 'pointer', border: 0 }}
+                  title="点击复制" onClick={() => void 复制内网(a)}>{a}</button>)}
+              </div>}
+          </div>
         </section>
 
         <section className="card setting-card">

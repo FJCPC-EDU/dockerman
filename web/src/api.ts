@@ -33,6 +33,7 @@ export const api = {
     note: string
   }>('/system/metrics/history?days=' + days),
   读取设置: () => 请求<设置>('/settings'),
+  内网地址: () => 请求<{ addresses: string[]; suggested: string }>('/settings/lan-addresses'),
   通知列表: () => 请求<{ id: number; type: string; category: string; title: string; message: string; read: boolean; createdAt: string }[]>('/notifications'),
   通知摘要: () => 请求<{ total: number; unread: number }>('/notifications/summary'),
   标记通知已读: (id: number) => 请求<{ message: string }>('/notifications/' + id + '/read', { method: 'POST' }),
@@ -55,6 +56,9 @@ export const api = {
     请求<{ message: string; id: string; steps: { step: string; ok: boolean; message: string }[] }>(
       `/containers/${编码(id)}/recreate?pull=${pull}`, { method: 'POST' }),
   容器资源: (id: string) => 请求<{ cpu: number; mem: number; memLimit: number }>(`/containers/${编码(id)}/stats`),
+  容器备注: () => 请求<Record<string, string>>('/container-remarks'),
+  保存容器备注: (name: string, remark: string) =>
+    请求<{ name: string; remark: string }>('/container-remarks/' + encodeURIComponent(name), { method: 'PUT', body: JSON.stringify({ remark }) }),
   批量容器操作: (ids: string[], action: 'start' | 'stop' | 'restart' | 'kill' | 'pause' | 'unpause') =>
     请求<{ message: string; ok: number; failed: string[] }>('/containers/batch', { method: 'POST', body: JSON.stringify({ ids, action }) }),
   创建容器: (data: { name?: string; image: string; ports?: string[]; env?: string[]; command?: string[]; restart?: string; volumes?: string[] }) =>

@@ -38,6 +38,7 @@ func (s *Server) Handler() http.Handler {
 	mux.HandleFunc("GET /api/settings/kv", s.listKV)
 	mux.HandleFunc("GET /api/settings/kv/{key}", s.getKV)
 	mux.HandleFunc("POST /api/settings/kv/{key}", s.setKV)
+	mux.HandleFunc("GET /api/settings/lan-addresses", s.lanAddresses)
 
 	mux.HandleFunc("GET /api/containers", s.listContainers)
 	mux.HandleFunc("POST /api/containers", s.createContainer)
@@ -49,6 +50,8 @@ func (s *Server) Handler() http.Handler {
 	mux.HandleFunc("POST /api/containers/batch", s.containerBatch)
 	mux.HandleFunc("POST /api/containers/{id}/recreate", s.recreateContainer)
 	mux.HandleFunc("GET /api/containers/{id}/stats", s.containerStats)
+	mux.HandleFunc("GET /api/container-remarks", s.listContainerRemarks)
+	mux.HandleFunc("PUT /api/container-remarks/{name}", s.updateContainerRemark)
 
 	mux.HandleFunc("GET /api/images", s.listImages)
 	mux.HandleFunc("GET /api/images/{id}", s.getImage)
