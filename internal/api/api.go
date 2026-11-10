@@ -66,6 +66,8 @@ func (s *Server) Handler() http.Handler {
 	mux.HandleFunc("POST /api/images/batch-remove", s.batchRemoveImages)
 	mux.HandleFunc("POST /api/images/untag", s.removeImageTag)
 	mux.HandleFunc("POST /api/images/mirrors/check", s.mirrorCheckHandler)
+	mux.HandleFunc("GET /api/image-registry", s.listImageRegistries)
+	mux.HandleFunc("POST /api/image-registry", s.updateImageRegistries)
 	mux.HandleFunc("GET /api/images/build-cache", s.listBuildCache)
 	mux.HandleFunc("POST /api/images/build-cache/prune", s.pruneBuildCache)
 

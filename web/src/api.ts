@@ -128,6 +128,12 @@ export const api = {
   镜像源测速: (url: string) => 请求<{
     url: string; status: string; latencyMs: number; httpStatus?: number; error?: string; checkedAt: string
   }>('/images/mirrors/check', { method: 'POST', body: JSON.stringify({ url }) }),
+  镜像仓库列表: () => 请求<{ registries: {
+    name: string; url: string; username: string; password: string; passwordSet: boolean; isDefault: boolean; updatedAt: string
+  }[] }>('/image-registry'),
+  保存镜像仓库: (registries: {
+    name: string; url: string; username: string; password: string
+  }[]) => 请求<{ message: string }>('/image-registry', { method: 'POST', body: JSON.stringify({ registries }) }),
 
   自更新信息: () => 请求<{ containerId: string; image: string; revision: string; project: string; workingDir: string; configFile: string; canUpdate: boolean; reason?: string }>('/self-update'),
   自更新: (image?: string) => 请求<{ message: string; image: string; project: string }>('/self-update', { method: 'POST', body: JSON.stringify({ image }) }),

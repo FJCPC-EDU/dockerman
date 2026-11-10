@@ -2,6 +2,7 @@ import { useEffect, useState } from 'react'
 import { api } from '../api'
 import { 图标 } from '../icons'
 import { AI设置 } from '../AI设置'
+import { 镜像仓库设置 } from '../镜像仓库设置'
 
 const 主题名 = ['forest', 'violet', 'amber', 'periwinkle', 'magenta', 'mocha', 'orchid', 'tangerine']
 const 渠道类型中文: Record<string, string> = {
@@ -315,6 +316,11 @@ export function 设置页() {
             : <button className="btn" style={{ marginTop: 8 }} onClick={() => 设渠道草稿({ name: '', type: 'webhook', config: {} })}>
               <图标 名="加号" 尺寸={14} />添加渠道
             </button>}
+        </section>
+
+        <section className="card setting-card">
+          <h2 className="section-title" style={{ marginBottom: 10 }}>私有镜像仓库</h2>
+          <镜像仓库设置 on提示={设消息} />
         </section>
 
         <section className="card setting-card">
