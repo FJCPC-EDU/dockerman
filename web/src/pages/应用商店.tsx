@@ -197,7 +197,7 @@ export function 应用商店页({ 跳转 }: { 跳转: (p: string) => void }) {
         : <div className="appstore-grid">
           {列表.map(a => <article className="app-card" key={a.id}>
             <div className="app-top">
-              <应用图标 名称={a.name} 尺寸={40} />
+              <应用图标 名称={a.name} 尺寸={40} 图片地址={a.logo || undefined} />
               <div style={{ minWidth: 0 }}>
                 <div className="app-name" title={a.name}>{a.name}</div>
                 <div className="app-ver">{a.version || 'latest'}</div>

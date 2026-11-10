@@ -85,14 +85,23 @@ const 图标配色 = [
   ['#ffe4e6', '#be123c'], ['#e0e7ff', '#4338ca'],
 ]
 
-export function 应用图标({ 名称, 尺寸 = 40 }: { 名称: string; 尺寸?: number }) {
+export function 应用图标({ 名称, 尺寸 = 40, 图片地址 }: { 名称: string; 尺寸?: number; 图片地址?: string }) {
   let h = 0
   for (let i = 0; i < 名称.length; i++) h = (h * 31 + 名称.charCodeAt(i)) >>> 0
   const [bg, fg] = 图标配色[h % 图标配色.length]
   const 字 = (名称.replace(/[^a-zA-Z0-9\u4e00-\u9fa5]/g, '')[0] || '?').toUpperCase()
+  const [失败, 设失败] = useState(false)
+  const 样式 = {
+    width: 尺寸, height: 尺寸, borderRadius: 尺寸 * 0.26, flex: '0 0 auto',
+  }
+  if (图片地址 && !失败) {
+    return <img src={图片地址} alt={名称} aria-hidden="true"
+      style={{ ...样式, objectFit: 'contain', background: '#fff' }}
+      onError={() => 设失败(true)} loading="lazy" />
+  }
   return <div style={{
-    width: 尺寸, height: 尺寸, borderRadius: 尺寸 * 0.26, background: bg, color: fg,
-    display: 'grid', placeItems: 'center', fontWeight: 800, fontSize: 尺寸 * 0.44, flex: '0 0 auto',
+    ...样式, background: bg, color: fg,
+    display: 'grid', placeItems: 'center', fontWeight: 800, fontSize: 尺寸 * 0.44,
   }} aria-hidden="true">{字}</div>
 }
 
