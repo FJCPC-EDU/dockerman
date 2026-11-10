@@ -112,9 +112,28 @@ for (let i = 0; i < 40; i++) {
   await 睡(20000)
 }
 if (!同步) {
-  日志(全挂
-    ? '✗ 镜像站整体故障,代码已推送且官方 ghcr.io 已同步;远端保持旧版本不动,待镜像站恢复后重跑本脚本即可'
-    : '✗ 镜像站未同步到该 tag,停止(远端未改动)')
+  if (全挂) {
+    日志('[2] 镜像站整体故障 → 走官方源 helper 兜底部署(不依赖镜像站)…')
+    try {
+      const out = execFileSync('node', ['deploy-via-official.mjs', 新tag], {
+        cwd: ROOT + '/.tools', encoding: 'utf8', timeout: 900000,
+      })
+      日志(out.split('\n').filter(l => /\[|✓|✗|完成/.test(l)).join('\n'))
+      // helper 已完成 compose 修改 + 重建;核对新版本
+      const s = (await api('GET', '/api/self-update')).data
+      if ((s?.revision || '').startsWith(短)) {
+        日志('[2] ✓ 官方源兜底部署成功:', 短)
+        日志('\n=== 自动迭代完成(官方源兜底),当前远端版本', 短, '===')
+        process.exit(0)
+      }
+      日志('✗ 官方源兜底后版本仍不对,停止')
+      process.exit(1)
+    } catch (e) {
+      日志('✗ 官方源兜底失败:', String(e.stdout || e.message).slice(-300))
+      process.exit(1)
+    }
+  }
+  日志('✗ 镜像站未同步到该 tag,停止(远端未改动)')
   process.exit(1)
 }
 
