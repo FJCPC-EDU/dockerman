@@ -534,6 +534,14 @@ func (s *Store) AddMetric(p MetricPoint) error {
 	return s.save()
 }
 
+// LatestMetric 返回最近一次采样点。
+func (s *Store) LatestMetric() (MetricPoint, bool) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if len(s.data.Metrics) == 0 { return MetricPoint{}, false }
+	return s.data.Metrics[len(s.data.Metrics)-1], true
+}
+
 // MetricsSince 返回 from 之后的采样点。
 func (s *Store) MetricsSince(from time.Time) []MetricPoint {
 	s.mu.Lock()

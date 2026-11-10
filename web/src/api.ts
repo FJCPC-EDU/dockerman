@@ -20,6 +20,11 @@ async function 请求<T>(路径: string, 选项?: RequestInit): Promise<T> {
 export const api = {
   健康: () => 请求<健康>('/health'),
   总览: () => 请求<总览>('/overview'),
+  系统资源: () => 请求<{
+    cpuPct: number; cpuRaw: number; memUsed: number; memLimit: number; memPct: number
+    diskUsed: number; diskTotal: number; diskPct: number
+    cpus: number; sampled: boolean; note: string
+  }>('/system/stats'),
   系统事件: () => 请求<{ id: number; type: string; message: string; time: string; timestamp: number }[]>('/system/events'),
   性能历史: (days: 1 | 7 | 30) => 请求<{
     days: number

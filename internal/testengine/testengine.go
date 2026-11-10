@@ -134,7 +134,16 @@ func (s *State) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	case p == "/system/df":
 		write(w, map[string]any{
 			"LayersSize": int64(120_000_000),
-			"Images": []any{}, "Containers": []any{}, "Volumes": []any{},
+			"Images": []any{
+				map[string]any{"Id": "sha256:img001", "Size": int64(42_000_000), "SharedSize": int64(0)},
+				map[string]any{"Id": "sha256:img002", "Size": int64(7_000_000), "SharedSize": int64(0)},
+			},
+			"Containers": []any{
+				map[string]any{"Id": "c001", "SizeRw": int64(2_000_000)},
+			},
+			"Volumes": []any{
+				map[string]any{"Name": "app-data", "UsageData": map[string]any{"Size": int64(5_000_000)}},
+			},
 			"BuildCache": []any{
 				map[string]any{"ID": "cache001", "Type": "regular", "Description": "mount / from exec /bin/sh -c apk add", "Size": int64(12_345_678), "InUse": false, "Shared": false, "UsageCount": 1, "CreatedAt": "2026-11-01T10:00:00Z", "LastUsedAt": "2026-11-02T10:00:00Z"},
 				map[string]any{"ID": "cache002", "Type": "source.local", "Description": "local source for context", "Size": int64(4_567_890), "InUse": true, "Shared": true, "UsageCount": 3, "CreatedAt": "2026-11-03T10:00:00Z", "LastUsedAt": "2026-11-09T10:00:00Z"},

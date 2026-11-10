@@ -1,6 +1,6 @@
 import { useEffect, useState } from 'react'
 import { api } from '../api'
-import { 快捷入口, 系统资源 } from '../data'
+import { 快捷入口 } from '../data'
 import { 图标 } from '../icons'
 import { 统计行, 提示条 } from '../ui'
 import { 镜像维护弹窗 } from '../镜像维护'
@@ -30,10 +30,18 @@ export function 仪表盘页({ 跳转 }: { 跳转: (p: string) => void }) {
   const [历史点, 设历史点] = useState<{ at: string; cpuPct: number; memBytes: number; memLimit: number }[]>([])
   const [历史载入, 设历史载入] = useState(false)
   const [事件列表, 设事件列表] = useState<{ id: number; type: string; message: string; time: string }[]>([])
+  const [资源, 设资源] = useState<{
+    cpuPct: number; memUsed: number; memLimit: number; memPct: number
+    diskUsed: number; diskTotal: number; diskPct: number; cpus: number; note: string
+  } | null>(null)
 
   const 刷新 = () => {
     api.总览().then(设实时).catch(e => 设错误(e.message))
     api.系统事件().then(设事件列表).catch(() => {})
+    api.系统资源().then(r => 设资源({
+      cpuPct: r.cpuPct, memUsed: r.memUsed, memLimit: r.memLimit, memPct: r.memPct,
+      diskUsed: r.diskUsed, diskTotal: r.diskTotal, diskPct: r.diskPct, cpus: r.cpus, note: r.note,
+    })).catch(() => {})
   }
   useEffect(() => { 刷新() }, [])
 
@@ -170,10 +178,12 @@ export function 仪表盘页({ 跳转 }: { 跳转: (p: string) => void }) {
           </button>
         </div>
         <div className="res-panel">
-          {系统资源.map(r => {
-            const 百分比 = r.名称 === '内存' && 实时
-              ? Math.round((1 - (实时.memory / (31.13 * 1024 ** 3))) * 100)
-              : r.百分比
+          {([
+            { 名称: 'CPU', 图标: 'CPU', 百分比: 资源?.cpuPct ?? 0, 已用: 资源 ? 资源.cpuPct.toFixed(1) + '%' : '—', 总量: 资源?.cpus ? 资源.cpus + ' 核' : '多核' },
+            { 名称: '内存', 图标: '内存', 百分比: 资源?.memPct ?? 0, 已用: 资源 ? 格式化大小(资源.memUsed) : '—', 总量: 资源 ? 格式化大小(资源.memLimit) : '—' },
+            { 名称: '磁盘', 图标: '磁盘', 百分比: 资源?.diskPct ?? 0, 已用: 资源 ? 格式化大小(资源.diskUsed) : '—', 总量: 资源 ? 格式化大小(资源.diskTotal) : '—' },
+          ] as { 名称: string; 图标: string; 百分比: number; 已用: string; 总量: string }[]).map(r => {
+            const 百分比 = Math.round(r.百分比)
             return <div className="res-item" key={r.名称}>
               <div className="res-top">
                 <div className="res-left">
@@ -184,7 +194,7 @@ export function 仪表盘页({ 跳转 }: { 跳转: (p: string) => void }) {
               </div>
               <div className="bar"><div className={`bar-fill ${百分比 > 70 ? 'warn' : ''}`} style={{ width: `${Math.min(100, 百分比)}%` }} /></div>
               <div className="res-meta">
-                <span>已用: {r.名称 === '内存' && 实时 ? 格式化大小(实时.memory) : r.已用}</span>
+                <span>已用: {r.已用}</span>
                 <span>总量: {r.总量}</span>
               </div>
             </div>
