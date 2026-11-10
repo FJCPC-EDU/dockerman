@@ -4,6 +4,7 @@ import type { 编排项目 } from '../types'
 import { 资源页 } from '../资源页'
 import { 名称单元格, 详情面板, 用操作, 提示条, 表单弹窗 } from '../ui'
 import { 图标 } from '../icons'
+import { 编排AI生成弹窗 } from '../编排AI生成'
 
 const 示例 = `services:
   relay:
@@ -47,6 +48,7 @@ export function 编排页() {
     issues: { level: string; message: string }[]; summary: string
   } | null>(null)
   const [预检中, 设预检中] = useState(false)
+  const [AI生成打开, 设AI生成打开] = useState(false)
   const [有Git来源, 设有Git来源] = useState(false)
   const { 错误, 消息, 执行, 设消息 } = 用操作()
 
@@ -152,6 +154,8 @@ export function 编排页() {
   }
 
   return <>
+    {AI生成打开 && <编排AI生成弹窗 当前compose={草稿} 关闭={() => 设AI生成打开(false)}
+      采用={(内容) => { 设草稿(内容); 设预检结果(null) }} />}
     <提示条 错误={错误} 消息={消息} />
 
     {新建中 && <div className="toolbar" style={{ marginBottom: 10 }}>
@@ -315,6 +319,9 @@ export function 编排页() {
               <textarea className="compose-input" style={{ minHeight: 160 }} value={草稿} onChange={e => 设草稿(e.target.value)} spellCheck={false} />
               <div style={{ display: 'flex', gap: 8, marginTop: 8, justifyContent: 'flex-end' }}>
                 <button className="btn" onClick={() => 设编辑中(false)}>取消</button>
+                <button className="btn" onClick={() => 设AI生成打开(true)}>
+                  <图标 名="火箭" 尺寸={13} />AI 生成 / 模板
+                </button>
                 <button className="btn" disabled={预检中} onClick={() => void 预检()}>
                   {预检中 ? '预检中…' : '预检'}
                 </button>
