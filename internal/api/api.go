@@ -144,6 +144,7 @@ func (s *Server) Handler() http.Handler {
 	mux.HandleFunc("GET /api/projects/{name}/history", s.listHistory)
 	mux.HandleFunc("GET /api/projects/{name}/history/{id}", s.getHistory)
 	mux.HandleFunc("POST /api/projects/{name}/history/{id}/restore", s.restoreHistory)
+	mux.HandleFunc("POST /api/compose/preflight", s.composePreflightHandler)
 	mux.HandleFunc("GET /api/projects/{name}/logs", s.projectLogs)
 
 	mux.HandleFunc("GET /api/", func(w http.ResponseWriter, _ *http.Request) {

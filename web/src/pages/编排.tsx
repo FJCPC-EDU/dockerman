@@ -42,6 +42,11 @@ export function 编排页() {
   const [历史弹窗, 设历史弹窗] = useState<{ 项目: string; 列表: 快照[]; 预览?: { id: number; content: string } } | null>(null)
   const [导入弹窗, 设导入弹窗] = useState(false)
   const [提交中, 设提交中] = useState(false)
+  const [预检结果, 设预检结果] = useState<{
+    valid: boolean; services: number; images: string[]; ports: string[]
+    issues: { level: string; message: string }[]; summary: string
+  } | null>(null)
+  const [预检中, 设预检中] = useState(false)
   const [有Git来源, 设有Git来源] = useState(false)
   const { 错误, 消息, 执行, 设消息 } = 用操作()
 
@@ -82,6 +87,14 @@ export function 编排页() {
     if (!当前) return
     await 执行(action, async () => { await api.项目操作(当前.name, action); await 刷新() },
       `项目「${当前.name}」${action === 'start' ? '已启动' : action === 'stop' ? '已停止' : '已重启'}`)
+  }
+
+  async function 预检() {
+    if (!草稿.trim()) { 设预检结果(null); return }
+    设预检中(true)
+    try { 设预检结果(await api.编排预检(草稿)) }
+    catch { 设预检结果(null) }
+    finally { 设预检中(false) }
   }
 
   async function 保存() {
@@ -302,8 +315,21 @@ export function 编排页() {
               <textarea className="compose-input" style={{ minHeight: 160 }} value={草稿} onChange={e => 设草稿(e.target.value)} spellCheck={false} />
               <div style={{ display: 'flex', gap: 8, marginTop: 8, justifyContent: 'flex-end' }}>
                 <button className="btn" onClick={() => 设编辑中(false)}>取消</button>
+                <button className="btn" disabled={预检中} onClick={() => void 预检()}>
+                  {预检中 ? '预检中…' : '预检'}
+                </button>
                 <button className="btn btn-primary" onClick={保存}>保存</button>
               </div>
+              {预检结果 && <div style={{ marginTop: 8, padding: 10, borderRadius: 8, background: 'var(--bg-soft)' }}>
+                <span className={`chip ${预检结果.valid ? 'chip-green' : 'chip-red'}`}>{预检结果.summary}</span>
+                <div style={{ fontSize: '.72rem', color: 'var(--ink-2)', marginTop: 6 }}>
+                  {预检结果.services} 个服务 · {预检结果.images.length} 个镜像 · {预检结果.ports.length} 个端口映射
+                </div>
+                {预检结果.issues.map((it, i) => <div key={i} style={{ fontSize: '.72rem', marginTop: 4,
+                  color: it.level === 'error' ? 'var(--red-500)' : it.level === 'warning' ? 'var(--orange-600)' : 'var(--ink-2)' }}>
+                  {it.level === 'error' ? '✗' : it.level === 'warning' ? '⚠' : 'ℹ'} {it.message}
+                </div>)}
+              </div>}
             </div>
             : <pre className="compose-view" style={{ border: 0, borderRadius: 0, maxHeight: 200 }}>{compose || '# 读取中…'}</pre>}
         </div>}
