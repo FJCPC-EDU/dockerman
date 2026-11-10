@@ -12,6 +12,36 @@ import (
 	"dockerman/internal/store"
 )
 
+// cronPreview 用真实 cron 解析器算出表达式的下 5 次执行时间。
+func (s *Server) cronPreview(w http.ResponseWriter, r *http.Request) {
+	expr := strings.TrimSpace(r.URL.Query().Get("expr"))
+	if expr == "" {
+		writeJSON(w, http.StatusOK, map[string]any{"valid": false, "message": "请输入 cron 表达式"})
+		return
+	}
+	sched, err := cron.Parse(expr)
+	if err != nil {
+		writeJSON(w, http.StatusOK, map[string]any{"valid": false, "message": "表达式无效: " + err.Error()})
+		return
+	}
+	基准 := time.Now()
+	下次 := []string{}
+	for i := 0; i < 5; i++ {
+		t := sched.Next(基准)
+		if t.IsZero() { break }
+		下次 = append(下次, t.Format(time.RFC3339))
+		基准 = t
+	}
+	if len(下次) == 0 {
+		writeJSON(w, http.StatusOK, map[string]any{"valid": true, "next": []string{}, "describe": cron.Describe(expr), "message": "该表达式在一年内没有可执行时间"})
+		return
+	}
+	writeJSON(w, http.StatusOK, map[string]any{
+		"valid": true, "next": 下次, "describe": cron.Describe(expr),
+		"message": "接下来 5 次执行时间",
+	})
+}
+
 // 任务列表项(带可读描述)
 type taskView struct {
 	store.ScheduledTask

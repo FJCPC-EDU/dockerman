@@ -120,6 +120,7 @@ func (s *Server) Handler() http.Handler {
 	mux.HandleFunc("DELETE /api/tasks/{id}", s.deleteTask)
 	mux.HandleFunc("POST /api/tasks/{id}/run", s.runTaskNow)
 	mux.HandleFunc("POST /api/tasks/{id}/enabled", s.toggleTask)
+	mux.HandleFunc("GET /api/tasks/cron-preview", s.cronPreview)
 	mux.HandleFunc("POST /api/tasks/batch", s.batchTasks)
 	mux.HandleFunc("GET /api/tasks/{id}/history", s.taskHistory)
 	mux.HandleFunc("GET /api/image-updates", s.getImageUpdates)

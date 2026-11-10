@@ -185,6 +185,7 @@ export const api = {
   教程列表: (force = false) => 请求<{ source: string; count: number; error: string; articles: { slug: string; title: string; link: string; summary: string; published: string }[] }>('/tutorials' + (force ? '?refresh=1' : '')),
   教程详情: (slug: string) => 请求<{ slug: string; title: string; link: string; summary: string; content: string; published: string }>('/tutorials/' + 编码(slug)),
   保存教程源: (url: string) => 请求<{ message: string }>('/tutorials/source', { method: 'PUT', body: JSON.stringify({ url }) }),
+  Cron预览: (expr: string) => 请求<{ valid: boolean; next: string[]; describe: string; message: string }>('/tasks/cron-preview?expr=' + encodeURIComponent(expr)),
   任务列表: () => 请求<定时任务[]>('/tasks'),
   创建任务: (data: Partial<定时任务>) => 请求<定时任务>('/tasks', { method: 'POST', body: JSON.stringify(data) }),
   更新任务: (id: number, data: Partial<定时任务>) => 请求<定时任务>('/tasks/' + id, { method: 'PUT', body: JSON.stringify(data) }),

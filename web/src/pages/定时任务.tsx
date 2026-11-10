@@ -89,6 +89,8 @@ export function 定时任务页() {
   const [勾选, 设勾选] = useState<Set<number>>(new Set())
   const [历史任务, 设历史任务] = useState<任务 | null>(null)
   const [历史, 设历史] = useState<执行记录[]>([])
+  const [预览, 设预览] = useState<{ valid: boolean; next: string[]; describe: string; message: string } | null>(null)
+  const [预览中, 设预览中] = useState(false)
   const { 错误, 消息, 执行 } = 用操作()
 
   const 刷新 = () => {
@@ -99,6 +101,16 @@ export function 定时任务页() {
       .finally(() => 设载入中(false))
   }
   useEffect(() => { 刷新() }, [])
+  useEffect(() => {
+    if (!草稿 || !草稿.schedule.trim()) { 设预览(null); return }
+    const t = setTimeout(async () => {
+      设预览中(true)
+      try { 设预览(await api.Cron预览(草稿.schedule)) }
+      catch { 设预览(null) }
+      finally { 设预览中(false) }
+    }, 400)
+    return () => clearTimeout(t)
+  }, [草稿?.schedule, 草稿 !== null])
 
   const 显示 = 列表.filter(t =>
     (筛选 === '全部' || (筛选 === '已启用' ? t.enabled : 筛选 === '已停用' ? !t.enabled : t.taskType === 筛选)) &&
@@ -229,8 +241,17 @@ export function 定时任务页() {
             <input className="input" value={草稿.schedule} onChange={e => 设草稿({ ...草稿, schedule: e.target.value })}
               placeholder="分 时 日 月 周,例如 0 3 * * *" style={{ fontFamily: 'var(--font-mono)' }} />
             <span className="form-hint">支持 5 段 cron、*/n、范围、列表,以及 @daily @hourly @weekly</span>
-            {草稿.schedule.trim() && <span className={描述草稿.startsWith('表达式无效') ? 'chip chip-red' : 'chip chip-green'}
-              style={{ alignSelf: 'flex-start', marginTop: 4 }}>{描述草稿}</span>}
+            {草稿.schedule.trim() && <div style={{ marginTop: 4, alignSelf: 'stretch' }}>
+              <span className={预览 && !预览.valid ? 'chip chip-red' : 'chip chip-green'}>
+                {预览中 ? '校验中…' : (预览 ? (预览.valid ? 预览.describe : '表达式无效') : 描述草稿)}
+              </span>
+              {预览?.valid && 预览.next.length > 0 && <div style={{ marginTop: 6, fontSize: '.7rem', color: 'var(--ink-2)' }}>
+                <div style={{ fontWeight: 600, marginBottom: 3 }}>{预览.message}</div>
+                {预览.next.map((t, i) => <div key={i} style={{ fontFamily: 'var(--font-mono)' }}>
+                  {new Date(t).toLocaleString('zh-CN', { hour12: false })}</div>)}
+              </div>}
+              {预览 && !预览.valid && <div style={{ marginTop: 4, fontSize: '.7rem', color: 'var(--red-500)' }}>{预览.message}</div>}
+            </div>}
           </label>
           <div style={{ display: 'flex', flexWrap: 'wrap', gap: 6 }}>
             {预设.map(p => <button key={p.值} className="chip chip-gray" style={{ cursor: 'pointer', border: 0 }}
