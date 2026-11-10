@@ -127,7 +127,11 @@ export const api = {
 
   自更新信息: () => 请求<{ containerId: string; image: string; revision: string; project: string; workingDir: string; configFile: string; canUpdate: boolean; reason?: string }>('/self-update'),
   自更新: (image?: string) => 请求<{ message: string; image: string; project: string }>('/self-update', { method: 'POST', body: JSON.stringify({ image }) }),
-  端口列表: () => 请求<{ tcp: { port: string; proto: string; source: string; state: string; service: string; detail: string }[]; udp: { port: string; proto: string; source: string; state: string; service: string; detail: string }[]; scope: string; note: string; notes?: Record<string, string> }>('/ports'),
+  端口列表: () => 请求<{ tcp: { port: string; proto: string; source: string; state: string; service: string; detail: string }[]; udp: { port: string; proto: string; source: string; state: string; service: string; detail: string }[]; scope: string; note: string; notes?: Record<string, string>; reserved?: { port: number; proto: string; reservedBy: string; note: string }[] }>('/ports'),
+  分配端口: (data: { count: number; proto: string; reservedBy?: string; note?: string; dryRun?: boolean }) =>
+    请求<{ ports: number[]; message?: string; dryRun?: boolean }>('/ports/allocate', { method: 'POST', body: JSON.stringify(data) }),
+  释放端口: (data: { ports?: number[]; reservedBy?: string }) =>
+    请求<{ message: string }>('/ports/release', { method: 'POST', body: JSON.stringify(data) }),
   保存端口备注: (key: string, note: string) => 请求<{ message: string; notes: Record<string, string> }>('/ports/notes', { method: 'POST', body: JSON.stringify({ key, note }) }),
   清理候选: () => 请求<{ groups: { group: string; icon: string; risk: string; kind: string; items: { name: string; detail: string; size: number; kind: string; ident: string }[]; size: number; recommendation: 'clean' | 'optional' | 'keep'; reason: string; defaultSelected: boolean }[]; totalSize: number }>('/cleanup/candidates'),
   应用商店列表: () => 请求<{
