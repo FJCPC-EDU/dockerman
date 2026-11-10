@@ -1,5 +1,6 @@
 import { useEffect, useState } from 'react'
 import { api } from './api'
+import { 图标 } from './icons'
 
 type 配置 = {
   path: string
@@ -21,13 +22,15 @@ export function 镜像维护弹窗({ 打开, 关闭, on提示 }: { 打开: boole
   const [http代理, 设HTTP代理] = useState('')
   const [https代理, 设HTTPS代理] = useState('')
   const [no代理, 设No代理] = useState('')
+  const [测速结果, 设测速结果] = useState<Record<string, { status: string; latencyMs: number; httpStatus?: number; error?: string }>>({})
+  const [测速中, 设测速中] = useState('')
 
   useEffect(() => {
     if (!打开) return
     设错误('')
     api.读取镜像配置().then(c => {
       设配置(c)
-      设镜像((c.registryMirrors ?? []).join('\n'))
+      设镜像(((c.registryMirrors ?? []).length ? c.registryMirrors! : (c.effectiveMirrors ?? [])).join('\n'))
       设HTTP代理(c.proxies?.['http-proxy'] ?? '')
       设HTTPS代理(c.proxies?.['https-proxy'] ?? '')
       设No代理(c.proxies?.['no-proxy'] ?? '')
@@ -35,6 +38,17 @@ export function 镜像维护弹窗({ 打开, 关闭, on提示 }: { 打开: boole
   }, [打开])
 
   if (!打开) return null
+
+  async function 测速(u: string) {
+    if (!u.trim()) return
+    设测速中(u)
+    try {
+      const r = await api.镜像源测速(u.trim())
+      设测速结果(prev => ({ ...prev, [u]: { status: r.status, latencyMs: r.latencyMs, httpStatus: r.httpStatus, error: r.error } }))
+    } catch (e) {
+      设测速结果(prev => ({ ...prev, [u]: { status: '失败', latencyMs: 0, error: (e as Error).message } }))
+    } finally { 设测速中('') }
+  }
 
   async function 保存() {
     设保存中(true); 设错误('')
@@ -61,7 +75,17 @@ export function 镜像维护弹窗({ 打开, 关闭, on提示 }: { 打开: boole
         <div className="info-card" style={{ marginBottom: 0 }}>
           <div className="info-card-title">当前生效的镜像加速(来自引擎)</div>
           {配置?.effectiveMirrors?.length
-            ? 配置.effectiveMirrors.map((m, i) => <div className="info-row" key={i}><span className="info-k">MIRROR</span><span className="info-v">{m}</span></div>)
+            ? 配置.effectiveMirrors.map((m, i) => {
+                const r = 测速结果[m]
+                return <div className="info-row" key={i}>
+                  <span className="info-k">MIRROR</span>
+                  <span className="info-v" style={{ flex: 1 }}>{m}</span>
+                  {r && <span className={`chip ${r.status === '可用' ? 'chip-green' : 'chip-red'}`} title={r.error}>
+                    {测速中 === m ? '检测中…' : `${r.status} ${r.latencyMs}ms`}</span>}
+                  <button className="icon-btn is-blue" title="测速" disabled={测速中 === m} onClick={() => void 测速(m)}>
+                    <图标 名="刷新" 尺寸={12} /></button>
+                </div>
+              })
             : <div className="info-row"><span className="info-k">MIRROR</span><span className="info-v">未配置(直连 Docker Hub)</span></div>}
           <div className="info-row"><span className="info-k">FILE</span><span className="info-v">{配置?.path || '-'}</span></div>
         </div>
@@ -76,6 +100,18 @@ export function 镜像维护弹窗({ 打开, 关闭, on提示 }: { 打开: boole
           <textarea className="input" rows={3} value={镜像} onChange={e => 设镜像(e.target.value)}
             placeholder={'每行一个,例如\nhttps://docker.mirrors.ustc.edu.cn'} disabled={!配置?.writable} />
           <span className="form-hint">写入 daemon.json 的 registry-mirrors,重启 Docker 后生效</span>
+          {镜像.split('\n').map(s => s.trim()).filter(Boolean).length > 0 && <div style={{ marginTop: 6 }}>
+            {镜像.split('\n').map(s => s.trim()).filter(Boolean).map((m, i) => {
+              const r = 测速结果[m]
+              return <div className="info-row" key={i}>
+                <span className="info-v" style={{ flex: 1 }}>{m}</span>
+                {r && <span className={`chip ${r.status === '可用' ? 'chip-green' : 'chip-red'}`} title={r.error}>
+                  {r.status} {r.latencyMs}ms</span>}
+                <button className="icon-btn is-blue" title="测速" disabled={测速中 === m} onClick={() => void 测速(m)}>
+                  <图标 名="刷新" 尺寸={12} /></button>
+              </div>
+            })}
+          </div>}
         </label>
 
         <div className="form-label" style={{ marginTop: 4 }}>拉取代理</div>

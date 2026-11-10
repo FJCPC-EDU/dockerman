@@ -152,7 +152,8 @@ func (s *State) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	case p == "/info":
 		running := 0
 		for _, c := range s.containers { if c.State == "running" { running++ } }
-		write(w, map[string]any{"Containers": len(s.containers), "ContainersRunning": running, "ContainersPaused": 0, "ContainersStopped": len(s.containers) - running, "Images": len(s.images), "Driver": "overlay2", "OperatingSystem": "测试引擎", "ServerVersion": "27.0.0-test", "MemTotal": int64(8 << 30), "NCPU": 4})
+		write(w, map[string]any{"Containers": len(s.containers), "ContainersRunning": running, "ContainersPaused": 0, "ContainersStopped": len(s.containers) - running, "Images": len(s.images), "Driver": "overlay2", "OperatingSystem": "测试引擎", "ServerVersion": "27.0.0-test", "MemTotal": int64(8 << 30), "NCPU": 4,
+			"RegistryConfig": map[string]any{"IndexConfigs": map[string]any{}, "Mirrors": []string{"https://docker.m.daocloud.io"}}})
 	case p == "/containers/create" && r.Method == http.MethodPost:
 		var req struct {
 			Image string `json:"Image"`

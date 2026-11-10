@@ -121,6 +121,9 @@ export const api = {
   }>('/docker/daemon-config'),
   保存镜像配置: (data: { registryMirrors: string[]; proxies: Record<string, string> }) =>
     请求<{ message: string; restartRequired: boolean }>('/docker/daemon-config', { method: 'PUT', body: JSON.stringify(data) }),
+  镜像源测速: (url: string) => 请求<{
+    url: string; status: string; latencyMs: number; httpStatus?: number; error?: string; checkedAt: string
+  }>('/images/mirrors/check', { method: 'POST', body: JSON.stringify({ url }) }),
 
   自更新信息: () => 请求<{ containerId: string; image: string; revision: string; project: string; workingDir: string; configFile: string; canUpdate: boolean; reason?: string }>('/self-update'),
   自更新: (image?: string) => 请求<{ message: string; image: string; project: string }>('/self-update', { method: 'POST', body: JSON.stringify({ image }) }),
