@@ -82,22 +82,41 @@ for (let i = 0; i < 50; i++) {
 }
 if (!构建成功) { 日志('✗ 构建未成功,停止'); process.exit(1) }
 
-// 等镜像站同步到该 tag
+// 等镜像站同步到该 tag。注意:镜像站(ghcr.nju.edu.cn)偶尔整体 502,此时连旧 tag 也取不到,
+// 属于基础设施故障,不是"tag 未同步"。这种情况必须显式区分,避免误判;且绝不改远端 compose。
 日志('[2] 等待镜像站同步', 新tag)
 let 同步 = false
-for (let i = 0; i < 30; i++) {
+let 全挂 = false
+for (let i = 0; i < 40; i++) {
   try {
-    const tr = await fetch('https://ghcr.nju.edu.cn/token?scope=repository:wjma-git/dockerman:pull&service=ghcr.nju.edu.cn', { signal: AbortSignal.timeout(15000) })
+    const tr = await fetch('https://ghcr.nju.edu.cn/token?scope=repository:wjma-git/dockerman:pull&service=ghcr.nju.edu.cn', { signal: AbortSignal.timeout(20000) })
     const tj = await tr.json().catch(() => ({}))
     const mr = await fetch('https://ghcr.nju.edu.cn/v2/wjma-git/dockerman/manifests/' + 新tag, {
       headers: { Authorization: 'Bearer ' + (tj.token || tj.access_token || ''), Accept: 'application/vnd.oci.image.index.v1+json, application/vnd.docker.distribution.manifest.list.v2+json' },
-      signal: AbortSignal.timeout(15000),
+      signal: AbortSignal.timeout(30000),
     })
     if (mr.ok) { 同步 = true; 日志('[2] 镜像站已同步'); break }
-  } catch { }
-  await 睡(15000)
+    // 每 10 次探一次旧 tag:旧 tag 也失败 => 镜像站整体故障
+    if (i > 0 && i % 10 === 0) {
+      const old = await fetch('https://ghcr.nju.edu.cn/v2/wjma-git/dockerman/manifests/latest', {
+        headers: { Authorization: 'Bearer ' + (tj.token || tj.access_token || ''), Accept: 'application/vnd.oci.image.index.v1+json' },
+        signal: AbortSignal.timeout(30000),
+      }).then(r => r.status).catch(() => 0)
+      if (old === 0 || old >= 500) {
+        全挂 = true
+        日志('[2] 镜像站整体故障(latest 也', old || '超时', '),停止等待')
+        break
+      }
+    }
+  } catch { /* 超时按未就绪继续 */ }
+  await 睡(20000)
 }
-if (!同步) { 日志('✗ 镜像站未同步到该 tag,停止'); process.exit(1) }
+if (!同步) {
+  日志(全挂
+    ? '✗ 镜像站整体故障,代码已推送且官方 ghcr.io 已同步;远端保持旧版本不动,待镜像站恢复后重跑本脚本即可'
+    : '✗ 镜像站未同步到该 tag,停止(远端未改动)')
+  process.exit(1)
+}
 
 // ---------- 3. 记录旧镜像 ----------
 const 旧镜像记录 = await api('GET', '/api/images')

@@ -167,7 +167,9 @@ func (c *Client) PullImage(ctx context.Context, reference string, onLine func(Pu
 	req, err := http.NewRequestWithContext(ctx, http.MethodPost, "http://docker/images/create?"+q.Encode(), nil)
 	if err != nil { return err }
 	req.URL.Path = "/" + c.APIVer + req.URL.Path
-	resp, err := c.HTTP.Do(req)
+	cli := c.HTTP
+	if c.PullHTTP != nil { cli = c.PullHTTP }
+	resp, err := cli.Do(req)
 	if err != nil { return fmt.Errorf("连接 Docker 引擎失败: %w", err) }
 	defer resp.Body.Close()
 	if resp.StatusCode >= 300 {

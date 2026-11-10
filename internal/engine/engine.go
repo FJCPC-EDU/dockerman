@@ -18,9 +18,11 @@ import (
 // Client 是 Docker Engine 的轻量客户端。
 // Host 形如 tcp://127.0.0.1:2375 或 unix:///var/run/docker.sock。
 type Client struct {
-	Host   string
-	APIVer string
-	HTTP   *http.Client
+	Host     string
+	APIVer   string
+	HTTP     *http.Client
+	// PullHTTP 专用于镜像拉取,超时按分钟级(拉大镜像/慢源时普通 60 秒客户端会掐断读进度流)。
+	PullHTTP *http.Client
 }
 
 // DefaultHost 按操作系统给出默认守护进程地址。
@@ -55,9 +57,10 @@ func New(host string) (*Client, error) {
 		}
 	}
 	return &Client{
-		Host:   host,
-		APIVer: "v1.44",
-		HTTP:   &http.Client{Transport: tr, Timeout: 60 * time.Second},
+		Host:     host,
+		APIVer:   "v1.44",
+		HTTP:     &http.Client{Transport: tr, Timeout: 60 * time.Second},
+		PullHTTP: &http.Client{Transport: tr, Timeout: 30 * time.Minute},
 	}, nil
 }
 
