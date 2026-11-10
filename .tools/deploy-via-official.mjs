@@ -76,6 +76,8 @@ for (let i = 0; i < 60; i++) {
     console.log('✓ 已更新到', rev, '| 镜像', s.image)
     console.log('[4] 清理 helper 与旧 dockerman 镜像')
     await api('DELETE', '/api/projects/updater-official')
+    // 重建后旧容器可能还没完全退出,等一会儿再读引用,避免旧镜像被误判为"在用"而没删
+    await 睡(8000)
     const cs = (await api('GET', '/api/containers?all=true')).data
     const 引用 = new Set((Array.isArray(cs) ? cs : []).map(x => x.ImageID))
     for (const x of (Array.isArray(cs) ? cs : [])) {

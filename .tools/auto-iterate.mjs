@@ -85,31 +85,31 @@ if (!构建成功) { 日志('✗ 构建未成功,停止'); process.exit(1) }
 // 等镜像站同步到该 tag。注意:镜像站(ghcr.nju.edu.cn)偶尔整体 502,此时连旧 tag 也取不到,
 // 属于基础设施故障,不是"tag 未同步"。这种情况必须显式区分,避免误判;且绝不改远端 compose。
 日志('[2] 等待镜像站同步', 新tag)
+const MIRROR = 'https://ghcr.nju.edu.cn'
 let 同步 = false
 let 全挂 = false
-for (let i = 0; i < 40; i++) {
-  try {
-    const tr = await fetch('https://ghcr.nju.edu.cn/token?scope=repository:wjma-git/dockerman:pull&service=ghcr.nju.edu.cn', { signal: AbortSignal.timeout(20000) })
-    const tj = await tr.json().catch(() => ({}))
-    const mr = await fetch('https://ghcr.nju.edu.cn/v2/wjma-git/dockerman/manifests/' + 新tag, {
-      headers: { Authorization: 'Bearer ' + (tj.token || tj.access_token || ''), Accept: 'application/vnd.oci.image.index.v1+json, application/vnd.docker.distribution.manifest.list.v2+json' },
-      signal: AbortSignal.timeout(30000),
-    })
-    if (mr.ok) { 同步 = true; 日志('[2] 镜像站已同步'); break }
-    // 每 10 次探一次旧 tag:旧 tag 也失败 => 镜像站整体故障
-    if (i > 0 && i % 10 === 0) {
-      const old = await fetch('https://ghcr.nju.edu.cn/v2/wjma-git/dockerman/manifests/latest', {
-        headers: { Authorization: 'Bearer ' + (tj.token || tj.access_token || ''), Accept: 'application/vnd.oci.image.index.v1+json' },
-        signal: AbortSignal.timeout(30000),
-      }).then(r => r.status).catch(() => 0)
-      if (old === 0 || old >= 500) {
-        全挂 = true
-        日志('[2] 镜像站整体故障(latest 也', old || '超时', '),停止等待')
-        break
-      }
-    }
-  } catch { /* 超时按未就绪继续 */ }
-  await 睡(20000)
+for (let i = 0; i < 8; i++) {
+  const 探 = async (tag) => {
+    try {
+      const tr = await fetch(MIRROR + '/token?scope=repository:wjma-git/dockerman:pull&service=ghcr.nju.edu.cn', { signal: AbortSignal.timeout(12000) })
+      const tj = await tr.json().catch(() => ({}))
+      const mr = await fetch(MIRROR + '/v2/wjma-git/dockerman/manifests/' + tag, {
+        headers: { Authorization: 'Bearer ' + (tj.token || tj.access_token || ''), Accept: 'application/vnd.oci.image.index.v1+json, application/vnd.docker.distribution.manifest.list.v2+json' },
+        signal: AbortSignal.timeout(15000),
+      })
+      return mr.status
+    } catch { return 0 }
+  }
+  const 新状态 = await 探(新tag)
+  if (新状态 === 200) { 同步 = true; 日志('[2] 镜像站已同步'); break }
+  // 新 tag 未就绪时探一次旧 tag:旧 tag 也失败 => 镜像站整体故障,别再空等
+  const 旧状态 = await 探('latest')
+  if (旧状态 === 0 || 旧状态 >= 500) {
+    全挂 = true
+    日志('[2] 镜像站整体故障(latest 也', 旧状态 || '超时', ')')
+    break
+  }
+  await 睡(12000)
 }
 if (!同步) {
   if (全挂) {
@@ -119,15 +119,16 @@ if (!同步) {
         cwd: ROOT + '/.tools', encoding: 'utf8', timeout: 900000,
       })
       日志(out.split('\n').filter(l => /\[|✓|✗|完成/.test(l)).join('\n'))
-      // helper 已完成 compose 修改 + 重建;核对新版本
       const s = (await api('GET', '/api/self-update')).data
-      if ((s?.revision || '').startsWith(短)) {
-        日志('[2] ✓ 官方源兜底部署成功:', 短)
-        日志('\n=== 自动迭代完成(官方源兜底),当前远端版本', 短, '===')
-        process.exit(0)
+      if (!(s?.revision || '').startsWith(短)) { 日志('✗ 官方源兜底后版本仍不对,停止'); process.exit(1) }
+      日志('[2] ✓ 官方源兜底部署成功:', 短)
+      // 兜底部署已含删旧镜像;补一次远端回归
+      if (!跳过测试) {
+        const rv = execFileSync('node', ['remote-verify.mjs'], { cwd: ROOT + '/.tools/browser', encoding: 'utf8', timeout: 300000 })
+        日志(rv.split('\n').filter(l => /结果:|✗/.test(l)).join('\n'))
       }
-      日志('✗ 官方源兜底后版本仍不对,停止')
-      process.exit(1)
+      日志('\n=== 自动迭代完成(官方源兜底),当前远端版本', 短, '===')
+      process.exit(0)
     } catch (e) {
       日志('✗ 官方源兜底失败:', String(e.stdout || e.message).slice(-300))
       process.exit(1)
