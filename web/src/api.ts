@@ -166,6 +166,22 @@ export const api = {
     valid: boolean; services: number; images: string[]; ports: string[]
     issues: { level: string; message: string }[]; summary: string
   }>('/compose/preflight', { method: 'POST', body: JSON.stringify({ compose }) }),
+  AI连接列表: () => 请求<{ defaultId: string; items: {
+    id: string; name: string; baseUrl: string; apiKey: string; apiKeySet: boolean
+    model: string; protocol: string; temperature: number; maxTokens: number; verified: boolean
+  }[] }>('/ai/connections'),
+  AI保存连接: (data: {
+    id?: string; name: string; baseUrl: string; apiKey: string; model: string
+    protocol?: string; temperature?: number; maxTokens?: number
+  }) => 请求<{ message: string; id: string }>('/ai/connections', { method: 'POST', body: JSON.stringify(data) }),
+  AI删除连接: (id: string) => 请求<{ message: string }>('/ai/connections/' + encodeURIComponent(id), { method: 'DELETE' }),
+  AI设默认: (id: string) => 请求<{ message: string }>('/ai/connections/' + encodeURIComponent(id) + '/default', { method: 'POST' }),
+  AI测试: (data: { id?: string; baseUrl?: string; apiKey?: string; model?: string }) =>
+    请求<{ ok: boolean; message: string }>('/ai/test', { method: 'POST', body: JSON.stringify(data) }),
+  AI模型列表: (data: { id?: string; baseUrl?: string; apiKey?: string; model?: string }) =>
+    请求<{ models: string[]; count: number }>('/ai/models', { method: 'POST', body: JSON.stringify(data) }),
+  AI生成编排: (data: { id?: string; prompt: string }) =>
+    请求<{ compose: string }>('/ai/compose/generate', { method: 'POST', body: JSON.stringify(data) }),
   项目日志: (name: string, tail = 200) => 请求<{ project: string; logs: string; tail: number }>('/projects/' + 编码(name) + '/logs?tail=' + tail),
   任务历史: (id: number) => 请求<{ id: number; taskId: number; status: string; message: string; manual: boolean; startedAt: string; finishedAt: string }[]>(`/tasks/${id}/history`),
   批量任务: (ids: number[], action: 'enable' | 'disable' | 'run' | 'delete') =>

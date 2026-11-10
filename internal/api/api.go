@@ -145,6 +145,15 @@ func (s *Server) Handler() http.Handler {
 	mux.HandleFunc("GET /api/projects/{name}/history/{id}", s.getHistory)
 	mux.HandleFunc("POST /api/projects/{name}/history/{id}/restore", s.restoreHistory)
 	mux.HandleFunc("POST /api/compose/preflight", s.composePreflightHandler)
+
+	// AI 连接(OpenAI 兼容端点,纯本地存储与转发)
+	mux.HandleFunc("GET /api/ai/connections", s.listAIConnections)
+	mux.HandleFunc("POST /api/ai/connections", s.saveAIConnection)
+	mux.HandleFunc("DELETE /api/ai/connections/{id}", s.deleteAIConnection)
+	mux.HandleFunc("POST /api/ai/connections/{id}/default", s.setDefaultAI)
+	mux.HandleFunc("POST /api/ai/test", s.aiTest)
+	mux.HandleFunc("POST /api/ai/models", s.aiModels)
+	mux.HandleFunc("POST /api/ai/compose/generate", s.aiGenerateCompose)
 	mux.HandleFunc("GET /api/projects/{name}/logs", s.projectLogs)
 
 	mux.HandleFunc("GET /api/", func(w http.ResponseWriter, _ *http.Request) {
