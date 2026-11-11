@@ -183,6 +183,11 @@ export const api = {
     valid: boolean; services: number; images: string[]; ports: string[]
     issues: { level: string; message: string }[]; summary: string
   }>('/compose/preflight', { method: 'POST', body: JSON.stringify({ compose }) }),
+  编排变更对比: (before: string, after: string) => 请求<{
+    hasChanges: boolean; added: number; removed: number
+    lines: { kind: string; text: string; old: number; new: number }[]
+    summary: { total: number; added: number; removed: number }
+  }>('/compose/diff', { method: 'POST', body: JSON.stringify({ before, after }) }),
   AI连接列表: () => 请求<{ defaultId: string; items: {
     id: string; name: string; baseUrl: string; apiKey: string; apiKeySet: boolean
     model: string; protocol: string; temperature: number; maxTokens: number; verified: boolean

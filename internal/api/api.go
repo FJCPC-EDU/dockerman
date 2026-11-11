@@ -151,6 +151,7 @@ func (s *Server) Handler() http.Handler {
 	mux.HandleFunc("GET /api/projects/{name}/history/{id}", s.getHistory)
 	mux.HandleFunc("POST /api/projects/{name}/history/{id}/restore", s.restoreHistory)
 	mux.HandleFunc("POST /api/compose/preflight", s.composePreflightHandler)
+	mux.HandleFunc("POST /api/compose/diff", s.composeDiffHandler)
 
 	// AI 连接(OpenAI 兼容端点,纯本地存储与转发)
 	mux.HandleFunc("GET /api/ai/connections", s.listAIConnections)

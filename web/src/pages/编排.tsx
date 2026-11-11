@@ -5,6 +5,7 @@ import { 资源页 } from '../资源页'
 import { 名称单元格, 详情面板, 用操作, 提示条, 表单弹窗 } from '../ui'
 import { 图标 } from '../icons'
 import { 编排AI生成弹窗 } from '../编排AI生成'
+import { 编排变更预览弹窗 } from '../编排变更预览'
 
 const 示例 = `services:
   relay:
@@ -49,6 +50,7 @@ export function 编排页() {
   } | null>(null)
   const [预检中, 设预检中] = useState(false)
   const [AI生成打开, 设AI生成打开] = useState(false)
+  const [变更预览打开, 设变更预览打开] = useState(false)
   const [有Git来源, 设有Git来源] = useState(false)
   const { 错误, 消息, 执行, 设消息 } = 用操作()
 
@@ -101,7 +103,13 @@ export function 编排页() {
 
   async function 保存() {
     if (!当前) return
-    await 执行('save', async () => { await api.存compose(当前.name, 草稿); 设compose(草稿); 设编辑中(false); await 刷新() }, 'compose 已保存')
+    if (草稿 === compose) { 设消息('内容没有变化'); 设编辑中(false); return }
+    设变更预览打开(true)
+  }
+
+  async function 确认保存() {
+    if (!当前) return
+    await 执行('save', async () => { await api.存compose(当前.name, 草稿); 设compose(草稿); 设编辑中(false); 设变更预览打开(false); await 刷新() }, 'compose 已保存')
   }
 
   async function 新建() {
@@ -156,6 +164,8 @@ export function 编排页() {
   return <>
     {AI生成打开 && <编排AI生成弹窗 当前compose={草稿} 关闭={() => 设AI生成打开(false)}
       采用={(内容) => { 设草稿(内容); 设预检结果(null) }} />}
+    {变更预览打开 && 当前 && <编排变更预览弹窗 原名={当前.name} before={compose} after={草稿}
+      关闭={() => 设变更预览打开(false)} 确认保存={() => void 确认保存()} />}
     <提示条 错误={错误} 消息={消息} />
 
     {新建中 && <div className="toolbar" style={{ marginBottom: 10 }}>
