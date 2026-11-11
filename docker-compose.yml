@@ -18,6 +18,11 @@ services:
       - ./data:/app/data
       # 镜像加速与拉取代理由面板探测宿主机 Docker 配置(对齐 NAS 设备方式),探测不到时自动只读
       - /etc/docker:/etc/docker
+      # 宿主机已有 compose 项目根:同路径只读挂载(对齐原项目 ${PROJECT_ROOT}:${PROJECT_ROOT})。
+      # 容器标签 com.docker.compose.project.config_files 指向这里的宿主路径,
+      # 同路径挂载后面板才能读取已有编排内容。可用 .env 的 PROJECT_ROOT 覆盖;
+      # 默认值即本机 NAS 的 Docker 项目根目录。
+      - ${PROJECT_ROOT:-/vol1/1000/Docker}:${PROJECT_ROOT:-/vol1/1000/Docker}:ro
     healthcheck:
       test: ["CMD-SHELL", "wget -qO- http://127.0.0.1:8080/api/health || exit 1"]
       interval: 30s

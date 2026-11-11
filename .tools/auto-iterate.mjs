@@ -160,8 +160,30 @@ const 旧dockermanIDs = (Array.isArray(旧镜像记录.data) ? 旧镜像记录.d
 日志('[3] 更新前 dockerman 镜像 ID:', 旧dockermanIDs.map(x => x.slice(0, 19)).join(', ') || '(无)')
 
 // ---------- 4. 改远端 compose 指向新 tag ----------
+// 旧版面板可能读不到 compose(项目根挂载问题),此时改用官方源 helper 兜底部署,
+// 避免整条自动链路因一次读取失败而中断。
 const composeRes = await api('GET', '/api/projects/dockerman/compose')
-let 原文 = composeRes.data.compose
+let 原文 = composeRes.data?.compose
+if (!原文 || composeRes.status !== 200) {
+  日志('[4] 面板读取 compose 失败,改用官方源 helper 兜底部署…')
+  try {
+    const out = execFileSync('node', ['deploy-via-official.mjs', 新tag], {
+      cwd: ROOT + '/.tools', encoding: 'utf8', timeout: 900000,
+    })
+    日志(out.split('\n').filter(l => /\[|✓|✗|完成/.test(l)).join('\n'))
+    const s = (await api('GET', '/api/self-update')).data
+    if (!(s?.revision || '').startsWith(短)) { 日志('✗ 兜底后版本仍不对,停止'); process.exit(1) }
+    if (!跳过测试) {
+      const rv = execFileSync('node', ['remote-verify.mjs'], { cwd: ROOT + '/.tools/browser', encoding: 'utf8', timeout: 300000 })
+      日志(rv.split('\n').filter(l => /结果:|✗/.test(l)).join('\n'))
+    }
+    日志('\n=== 自动迭代完成(helper 兜底),当前远端版本', 短, '===')
+    process.exit(0)
+  } catch (e) {
+    日志('✗ helper 兜底失败:', String(e.stdout || e.message).slice(-300))
+    process.exit(1)
+  }
+}
 const 新镜像 = `ghcr.nju.edu.cn/wjma-git/dockerman:${新tag}`
 const 改后 = 原文.replace(/image:\s*\S*dockerman:\S+/g, `image: ${新镜像}`)
 if (改后 === 原文) { 日志('✗ compose 里没有找到 image 行,停止'); process.exit(1) }
