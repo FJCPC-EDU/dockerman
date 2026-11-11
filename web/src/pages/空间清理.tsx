@@ -27,10 +27,16 @@ export function 空间清理页() {
   const [选中, 设选中] = useState<string[]>([])
   const [评估时间, 设评估时间] = useState(() => new Date())
   const [载入中, 设载入中] = useState(true)
+  const [磁盘明细, 设磁盘明细] = useState<{
+    imagesSize: number; containersSize: number; volumesSize: number; buildCacheSize: number
+    imagesCount: number; containersCount: number; volumesCount: number; buildCacheCount: number
+    reclaimable: number; note: string
+  } | null>(null)
   const { 错误, 消息, 忙, 执行, 设消息 } = 用操作()
 
   const 刷新 = () => {
     设载入中(true)
+    api.系统磁盘占用().then(设磁盘明细).catch(() => {})
     api.清理候选()
       .then(r => {
         设分组(r.groups ?? []); 设总计(r.totalSize ?? 0)
@@ -94,6 +100,24 @@ export function 空间清理页() {
       { 图标名: '勾选圆', 值: 选中.length, 标签: '已选择', 提示: 格式化(已选大小), 色调: 'green' },
       { 图标名: '时钟', 值: 评估时间.toLocaleTimeString('zh-CN', { hour: '2-digit', minute: '2-digit', hour12: false }), 标签: '最近评估', 提示: 评估时间.toLocaleDateString('zh-CN'), 色调: 'gray' },
     ]} />
+    {磁盘明细 && <section className="card" style={{ marginBottom: 10 }}>
+      <div className="logs-head"><图标 名="磁盘" 尺寸={13} />Docker 存储占用明细
+        <span className="chip chip-gray" style={{ marginLeft: 'auto' }}>来自 /system/df</span></div>
+      <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(130px, 1fr))', gap: 8, padding: 12 }}>
+        {[
+          { 名: '镜像', 值: 磁盘明细.imagesSize, 数: 磁盘明细.imagesCount, 图标: '镜像' },
+          { 名: '容器可写层', 值: 磁盘明细.containersSize, 数: 磁盘明细.containersCount, 图标: '容器' },
+          { 名: '数据卷', 值: 磁盘明细.volumesSize, 数: 磁盘明细.volumesCount, 图标: '数据卷' },
+          { 名: '构建缓存', 值: 磁盘明细.buildCacheSize, 数: 磁盘明细.buildCacheCount, 图标: '立方体' },
+        ].map(x => <div key={x.名} style={{ padding: 10, borderRadius: 8, background: 'var(--bg-soft)' }}>
+          <div className="setting-hint" style={{ marginBottom: 4 }}>{x.名} · {x.数} 项</div>
+          <div style={{ fontWeight: 700, fontSize: '.95rem' }}>{格式化(x.值)}</div>
+        </div>)}
+      </div>
+      <div className="setting-hint" style={{ padding: '0 12px 12px' }}>
+        可安全回收(构建缓存):{格式化(磁盘明细.reclaimable)} · {磁盘明细.note}
+      </div>
+    </section>}
     <div className="toolbar">
       <div className="toolbar-row">
         <搜索框 占位="搜索清理候选..." 值={搜索} 变更={设搜索} />
