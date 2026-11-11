@@ -434,11 +434,40 @@ func (s *Server) createProject(w http.ResponseWriter, r *http.Request) {
 }
 
 func (s *Server) getProject(w http.ResponseWriter, r *http.Request) {
-	p, err := s.Projects.Get(r.PathValue("name"))
+	name := r.PathValue("name")
+	p, err := s.Projects.Get(name)
+	if err != nil {
+		// 目录里没有(或同名残留),但容器标签里有 => 用标签信息
+		if info, ok := s.composeProjectsFromContainers(r.Context())[name]; ok {
+			p = project.Project{Name: name, Root: info.WorkingDir, ComposeFile: info.ConfigFile}
+			err = nil
+		}
+	}
 	if errors.Is(err, project.ErrInvalidName) { writeError(w, http.StatusBadRequest, err.Error()); return }
 	if err != nil { writeError(w, http.StatusNotFound, "项目不存在"); return }
+	if 配置, e := s.resolvedComposePath(r.Context(), name); e == nil {
+		p.ComposeFile = 配置
+		if b, e2 := os.ReadFile(配置); e2 == nil { p.Services = countServicesText(string(b)) }
+	}
 	s.fillProjectStatus(r.Context(), []project.Project{p})
 	writeJSON(w, http.StatusOK, p)
+}
+
+// countServicesText 计 compose 里 services 下的服务数(与 project 包同一规则)。
+func countServicesText(content string) int {
+	inServices, base, n := false, -1, 0
+	for _, raw := range strings.Split(content, "\n") {
+		t := strings.TrimSpace(raw)
+		if t == "" || strings.HasPrefix(t, "#") { continue }
+		ind := len(raw) - len(strings.TrimLeft(raw, " "))
+		if !inServices {
+			if strings.HasPrefix(t, "services:") { inServices, base = true, ind }
+			continue
+		}
+		if ind <= base { break }
+		if ind == base+2 && strings.HasSuffix(t, ":") { n++ }
+	}
+	return n
 }
 
 // composeFilesOf 把标签里的 config_files(可能是逗号分隔的覆盖链)规整为路径列表。
