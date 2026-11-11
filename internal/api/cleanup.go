@@ -3,6 +3,7 @@ package api
 import (
 	"net/http"
 	"sort"
+	"time"
 )
 
 // 注意:Go 的导出规则要求首字母是大写拉丁字母,中文标识符会被视为未导出,
@@ -161,7 +162,10 @@ func (s *Server) cleanupCandidates(w http.ResponseWriter, r *http.Request) {
 	for _, g := range groups {
 		total += g.Size
 	}
-	writeJSON(w, http.StatusOK, map[string]any{"groups": groups, "totalSize": total})
+	writeJSON(w, http.StatusOK, map[string]any{
+		"groups": groups, "totalSize": total,
+		"evaluatedAt": time.Now().Format(time.RFC3339),
+	})
 }
 
 func cleanupOrder(name string) int {

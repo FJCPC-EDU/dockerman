@@ -40,6 +40,7 @@ export function 空间清理页() {
     api.清理候选()
       .then(r => {
         设分组(r.groups ?? []); 设总计(r.totalSize ?? 0)
+        设评估时间(r.evaluatedAt ? new Date(r.evaluatedAt) : new Date())
         设展开((r.groups ?? []).map(g => g.group))
         const 默认键 = (r.groups ?? [])
           .filter(g => g.defaultSelected)
