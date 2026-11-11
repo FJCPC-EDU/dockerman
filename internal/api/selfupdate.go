@@ -2,6 +2,7 @@ package api
 
 import (
 	"context"
+	"errors"
 	"net/http"
 	"os"
 	"os/exec"
@@ -94,7 +95,18 @@ func (s *Server) selfUpdate(w http.ResponseWriter, r *http.Request) {
 	// helper 容器用当前镜像启动即可(它只需要 docker CLI);真正的拉取交给 compose。
 	镜像引用 := strings.TrimSpace(req.Image)
 	if 镜像引用 == "" {
-		镜像引用 = 自身.Image
+		// 「检查并更新」的语义是拉取 latest:compose pull 按文件里的 image 行执行,
+		// 若文件里钉的是 sha tag,拉同一 tag 等于什么都不更新。所以这里把 image 行
+		// 改成 <repo>:latest 再重建,按钮才名副其实。
+		镜像引用 = repoLatest(自身.Image)
+		if err := rewriteComposeImage(自身.ConfigFile, 镜像引用); err == nil {
+			_ = 镜像引用
+		} else {
+			// 改写失败(只读挂载等)时退回当前镜像,并如实告知
+			writeError(w, http.StatusBadRequest,
+				"无法改写 compose 的 image 行为 latest(compose 目录不可写):"+err.Error())
+			return
+		}
 	}
 	if _, err := exec.LookPath("docker"); err != nil {
 		writeError(w, http.StatusBadRequest, "容器内没有 docker CLI,无法自更新")
@@ -134,6 +146,54 @@ func (s *Server) selfUpdate(w http.ResponseWriter, r *http.Request) {
 
 func shellQuote(s string) string {
 	return "'" + strings.ReplaceAll(s, "'", `'\''`) + "'"
+}
+
+// repoLatest 把任意镜像引用规整为 <repo>:latest(去掉 tag 或 digest)。
+func repoLatest(ref string) string {
+	ref = strings.TrimSpace(ref)
+	if ref == "" {
+		return ref
+	}
+	if i := strings.Index(ref, "@"); i >= 0 {
+		ref = ref[:i]
+	}
+	// 最后一个冒号在最后一个斜杠之后,才是 tag
+	lastSlash := strings.LastIndex(ref, "/")
+	if c := strings.LastIndex(ref, ":"); c > lastSlash {
+		ref = ref[:c]
+	}
+	return ref + ":latest"
+}
+
+// rewriteComposeImage 把 compose 文件里的 image: 行改成给定引用(保留其余内容)。
+func rewriteComposeImage(path, image string) error {
+	b, err := os.ReadFile(path)
+	if err != nil {
+		return err
+	}
+	lines := strings.Split(string(b), "\n")
+	改了 := false
+	for i, l := range lines {
+		t := strings.TrimSpace(l)
+		if !strings.HasPrefix(t, "image:") {
+			continue
+		}
+		// 只改本项目的镜像行,避免误改同文件里的其他服务
+		if !strings.Contains(t, "dockerman") {
+			continue
+		}
+		缩进 := l[:len(l)-len(strings.TrimLeft(l, " \t"))]
+		lines[i] = 缩进 + "image: " + image
+		改了 = true
+	}
+	if !改了 {
+		return errors.New("compose 里没有找到 dockerman 的 image 行")
+	}
+	tmp := path + ".tmp-selfupdate"
+	if err := os.WriteFile(tmp, []byte(strings.Join(lines, "\n")), 0o644); err != nil {
+		return err
+	}
+	return os.Rename(tmp, path)
 }
 
 func min(a, b int) int {
