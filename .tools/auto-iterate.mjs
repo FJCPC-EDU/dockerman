@@ -20,6 +20,20 @@ const 睡 = ms => new Promise(r => setTimeout(r, ms))
 function git(...args) {
   return execFileSync(GIT, ['-C', ROOT, '-c', 'core.autocrlf=false', ...args], { encoding: 'utf8' }).trim()
 }
+// GitHub 偶发 schannel TLS 握手失败,重试几次即可;失败时 stdout/stderr 一起看。
+async function gitAuthPush() {
+  for (let i = 0; i < 5; i++) {
+    try {
+      return execFileSync(GIT, ['-C', ROOT, '-c', 'http.extraheader=AUTHORIZATION: ' + AUTH, '-c', 'core.autocrlf=false', 'push', 'origin', 'main:main'], { encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'] }).trim()
+    } catch (e) {
+      const msg = String(e.stderr || e.message || '')
+      if (i === 4) throw e
+      if (!/schannel|SSL|TLS|handshake|timed out|Could not resolve|unable to access/i.test(msg)) throw e
+      日志('[1] git push 瞬时失败,重试', i + 1)
+      await 睡(4000 * (i + 1))
+    }
+  }
+}
 function gitAuth(...args) {
   return execFileSync(GIT, ['-C', ROOT, '-c', 'http.extraheader=AUTHORIZATION: ' + AUTH, '-c', 'core.autocrlf=false', ...args], { encoding: 'utf8' }).trim()
 }
@@ -45,7 +59,7 @@ if (!有无改动) {
   git('commit', '-q', '-m', 消息)
   日志('[1] 已提交:', git('log', '--oneline', '-1'))
 }
-gitAuth('push', 'origin', 'main:main')
+await gitAuthPush()
 let sha = git('rev-parse', 'HEAD')
 const 短 = sha.slice(0, 7)
 const 新tag = `sha-${短}`
