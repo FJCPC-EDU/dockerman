@@ -42,18 +42,6 @@ function 端口单元格({ 文本, 端口列表 }: { 文本: string; 端口列�
   </div>
 }
 
-const 演示行: 行[] = [
-  { id: 'demo-47754c7abc32', 名: 'cli-proxy-api', 短ID: '47754c7abc32', 镜像: 'eceasy/cli-proxy-api:latest', 状态: '运行中', 资源: '-', 端口: '8317:8317', 端口列表: [{ IP: '0.0.0.0', PrivatePort: 8317, PublicPort: 8317, Type: 'tcp' }], 自身: false, 备注: '' },
-  { id: 'demo-f13be0ea69ee', 名: 'cookiecloud-app', 短ID: 'f13be0ea69ee', 镜像: 'easychen/cookiecloud:latest', 状态: '运行中', 资源: '-', 端口: '8088:8088', 端口列表: [{ IP: '0.0.0.0', PrivatePort: 8088, PublicPort: 8088, Type: 'tcp' }], 自身: false, 备注: '' },
-  { id: 'demo-2412781bb618', 名: 'cpa-manager-plus', 短ID: '2412781bb618', 镜像: 'seakee/cpa-manager-plus:latest', 状态: '运行中', 资源: '-', 端口: '18317:18317', 端口列表: [{ IP: '0.0.0.0', PrivatePort: 18317, PublicPort: 18317, Type: 'tcp' }], 自身: false, 备注: '' },
-  { id: 'demo-a4bee46487e7', 名: 'daidai-panel', 短ID: 'a4bee46487e7', 镜像: 'linzixuanzz/daidai-panel:latest', 状态: '运行中', 资源: '-', 端口: '5700:5700', 端口列表: [{ IP: '0.0.0.0', PrivatePort: 5700, PublicPort: 5700, Type: 'tcp' }], 自身: false, 备注: '' },
-  { id: 'demo-0267749afb5d', 名: 'dockerman', 短ID: '0267749afb5d', 镜像: 'ghcr.io/wjma-git/dockerman:latest', 状态: '运行中', 资源: '-', 端口: '8081:8080', 端口列表: [{ IP: '0.0.0.0', PrivatePort: 8080, PublicPort: 8081, Type: 'tcp' }], 自身: false, 备注: '' },
-  { id: 'demo-9ed1009e782a', 名: 'stars-manager', 短ID: '9ed1009e782a', 镜像: 'ghcr.io/示例/stars-manager:latest', 状态: '运行中', 资源: '-', 端口: '3000:3000', 端口列表: [{ IP: '0.0.0.0', PrivatePort: 3000, PublicPort: 3000, Type: 'tcp' }], 自身: false, 备注: '' },
-  { id: 'demo-a57e39b95d6b', 名: 'heart-rate-relay', 短ID: 'a57e39b95d6b', 镜像: 'mawjgit/heart-rate-share:latest', 状态: '运行中', 资源: '-', 端口: '8765:8765', 端口列表: [{ IP: '0.0.0.0', PrivatePort: 8765, PublicPort: 8765, Type: 'tcp' }], 自身: false, 备注: '' },
-  { id: 'demo-4d121a5b9b7c', 名: 'litepan', 短ID: '4d121a5b9b7c', 镜像: 'ponphil/litepan:beta', 状态: '运行中', 资源: '-', 端口: '5211:5211', 端口列表: [{ IP: '0.0.0.0', PrivatePort: 5211, PublicPort: 5211, Type: 'tcp' }], 自身: false, 备注: '' },
-  { id: 'demo-a0e25f0b9252', 名: 'sun-panel', 短ID: 'a0e25f0b9252', 镜像: 'hslr/sun-panel:beta', 状态: '运行中', 资源: '-', 端口: '3002:3002', 端口列表: [{ IP: '0.0.0.0', PrivatePort: 3002, PublicPort: 3002, Type: 'tcp' }], 自身: false, 备注: '' },
-]
-
 // 由容器 Created 时间戳算已运行时长(替代写死的「运行中」)。
 function 运行时长(created: number): string {
   if (!created) return '-'
@@ -103,20 +91,19 @@ export function 容器页() {
     return () => { 取消 = true }
   }, [实时])
 
-  const 行: 行[] = 实时 && 实时.length > 0
-    ? 实时.map(c => ({
-        id: c.Id,
-        名: (c.Names?.[0] || '').replace(/^\//, '') || c.Id.slice(0, 12),
-        短ID: c.Id.slice(0, 12),
-        镜像: c.Image,
-        状态: c.State === 'running' ? '运行中' : c.State === 'paused' ? '已暂停' : '已停止',
-        自身: c.Id === 自身ID,
-        资源: 资源表[c.Id] ?? '-',
-        端口: c.Ports?.[0] ? `${c.Ports[0].PublicPort}:${c.Ports[0].PrivatePort}` : '-',
-        端口列表: c.Ports ?? [],
-        备注: 备注表[(c.Names?.[0] || '').replace(/^\//, '')] ?? '',
-      }))
-    : 演示行
+  // 始终用引擎真实数据;无容器就是空列表,不回退到演示假数据。
+  const 行: 行[] = (实时 ?? []).map(c => ({
+      id: c.Id,
+      名: (c.Names?.[0] || '').replace(/^\//, '') || c.Id.slice(0, 12),
+      短ID: c.Id.slice(0, 12),
+      镜像: c.Image,
+      状态: c.State === 'running' ? '运行中' : c.State === 'paused' ? '已暂停' : '已停止',
+      自身: c.Id === 自身ID,
+      资源: 资源表[c.Id] ?? '-',
+      端口: c.Ports?.[0] ? `${c.Ports[0].PublicPort}:${c.Ports[0].PrivatePort}` : '-',
+      端口列表: c.Ports ?? [],
+      备注: 备注表[(c.Names?.[0] || '').replace(/^\//, '')] ?? '',
+    }))
 
   const 行对象 = 实时?.[选中] ?? null
 

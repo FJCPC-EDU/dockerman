@@ -3,7 +3,6 @@ import { api } from '../api'
 import type { 卷, 网络 } from '../types'
 import { 资源页 } from '../资源页'
 import { 名称单元格, 操作按钮组, 详情面板, 用操作, 提示条, 表单弹窗 } from '../ui'
-import { 网络数据 } from '../data'
 
 export function 数据卷页() {
   const [实时, 设实时] = useState<卷[] | null>(null)
@@ -122,18 +121,17 @@ export function 网络页() {
   useEffect(() => { 刷新() }, [])
 
   const 系统名 = ['bridge', 'host', 'none']
-  const 行 = (实时 ?? []).length > 0
-    ? 实时!.map(n => {
-        const ipam = n.IPAM?.Config?.[0]
-        return {
-          名: n.Name, 类型: n.Driver, 系统: 系统名.includes(n.Name),
-          子网: ipam?.Subnet || '-', 网关: ipam?.Gateway || '-',
-          容器数: Object.keys(n.Containers ?? {}).length,
-          容器键: Object.keys(n.Containers ?? {}),
-          副: `${n.Driver} · ${ipam?.Subnet || 'no subnet'}`,
-        }
-      })
-    : 网络数据
+  // 始终用引擎真实数据;引擎返回空就是空,不回退到演示假数据。
+  const 行 = (实时 ?? []).map(n => {
+      const ipam = n.IPAM?.Config?.[0]
+      return {
+        名: n.Name, 类型: n.Driver, 系统: 系统名.includes(n.Name),
+        子网: ipam?.Subnet || '-', 网关: ipam?.Gateway || '-',
+        容器数: Object.keys(n.Containers ?? {}).length,
+        容器键: Object.keys(n.Containers ?? {}),
+        副: `${n.Driver} · ${ipam?.Subnet || 'no subnet'}`,
+      }
+    })
 
   const 自定义 = 行.filter(r => !r.系统).length
   const 连接数 = 行.reduce((a, r) => a + r.容器数, 0)
