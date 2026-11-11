@@ -32,6 +32,16 @@ func (s *Server) engine() *engine.Client {
 func (s *Server) Handler() http.Handler {
 	mux := http.NewServeMux()
 	mux.HandleFunc("GET /api/health", s.health)
+
+	// 登录认证(opt-in,默认关闭;关闭时中间件完全放行)
+	mux.HandleFunc("GET /api/auth/status", s.authStatus)
+	mux.HandleFunc("POST /api/auth/login", s.authLogin)
+	mux.HandleFunc("POST /api/auth/logout", s.authLogout)
+	mux.HandleFunc("GET /api/auth/me", s.authMe)
+	mux.HandleFunc("POST /api/auth/change-password", s.authChangePassword)
+	mux.HandleFunc("POST /api/auth/change-username", s.authChangeUsername)
+	mux.HandleFunc("GET /api/auth/config", s.authConfig)
+	mux.HandleFunc("POST /api/auth/config", s.authConfig)
 	mux.HandleFunc("GET /api/overview", s.overview)
 	mux.HandleFunc("GET /api/settings", s.getSettings)
 	mux.HandleFunc("PUT /api/settings", s.putSettings)
@@ -192,7 +202,7 @@ func (s *Server) Handler() http.Handler {
 			writeJSON(w, http.StatusOK, map[string]string{"message": "Dockerman 后端已运行;前端产物未加载"})
 		})
 	}
-	return recoverMiddleware(jsonMiddleware(mux))
+	return recoverMiddleware(jsonMiddleware(s.authMiddleware(mux)))
 }
 
 func jsonMiddleware(next http.Handler) http.Handler {

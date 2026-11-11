@@ -1,5 +1,7 @@
 import { useEffect, useState } from 'react'
 import { 导航 } from './data'
+import { 登录页 } from './登录页'
+import { api, 设认证令牌, 取认证令牌 } from './api'
 import { 侧边栏, 顶栏, 移动端底栏 } from './Shell'
 import { 全局搜索, 通知面板 } from './搜索'
 import { 仪表盘页 } from './pages/仪表盘'
@@ -14,15 +16,29 @@ import { 编排页 } from './pages/编排'
 import { 数据卷页, 网络页 } from './pages/卷与网络'
 import { 端口页 } from './pages/端口'
 import { 设置页 } from './pages/设置'
-import { api } from './api'
 
 const 主题列表 = ['forest', 'violet', 'amber', 'periwinkle', 'magenta', 'mocha', 'orchid', 'tangerine']
 
 export default function App() {
+  // 认证门禁:默认关闭时 null 状态直接放行;开启后校验令牌,失败显示登录页。
+  const [认证, 设认证] = useState<{ enabled: boolean; username: string } | null>(null)
+  const [已登录, 设已登录] = useState(false)
   const [路径, 设路径] = useState(() => {
     const p = location.pathname
     return (导航.some(n => n.路径 === p) || p === '/settings') ? p : '/'
   })
+
+  useEffect(() => {
+    api.认证状态().then(st => {
+      if (!st.enabled) { 设认证(st); 设已登录(true); return }
+      设认证(st)
+      if (!取认证令牌()) { 设已登录(false); return }
+      api.当前用户().then(() => 设已登录(true)).catch(() => { 设认证令牌(''); 设已登录(false) })
+    }).catch(() => { 设认证({ enabled: false, username: 'admin' }); 设已登录(true) })
+    const on401 = () => { 设认证令牌(''); 设已登录(false) }
+    window.addEventListener('dockerman:unauthorized', on401)
+    return () => window.removeEventListener('dockerman:unauthorized', on401)
+  }, [])
   const [折叠, 设折叠] = useState(false)
   const [移动展开, 设移动展开] = useState(false)
   const [主题序号, 设主题序号] = useState(0)
@@ -86,6 +102,11 @@ export default function App() {
     case '/settings': 内容 = <设置页 />; break
     default: 内容 = <仪表盘页 跳转={切换} />
   }
+
+  // 认证门禁:未加载完显示占位;认证已启用但未登录时显示登录页。
+  // 默认关闭时 认证.enabled=false,始终直接放行(自动迭代/E2E 链路零改动)。
+  if (认证 === null) return <div style={{ minHeight: '100vh', display: 'grid', placeItems: 'center', color: 'var(--ink-2)' }}>正在加载…</div>
+  if (认证.enabled && !已登录) return <登录页 完成后={() => 设已登录(true)} />
 
   return <div className="layout">
     <侧边栏 当前={路径} 切换={切换} 折叠={折叠} 切折叠={() => 设折叠(!折叠)}

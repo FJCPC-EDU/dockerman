@@ -1,14 +1,29 @@
 import type { 容器, 镜像, 卷, 网络, 编排项目, 总览, 设置, 健康, 拉取进度, 导航项, 定时任务 } from './types'
 
+// 认证令牌:登录成功后存 localStorage,随每个 /api 请求发送。
+// 默认关闭认证时为空字符串,中间件完全放行(自动迭代/E2E 链路零改动)。
+let 认证令牌 = localStorage.getItem('dockerman_token') || ''
+export function 设认证令牌(令牌: string) {
+  认证令牌 = 令牌
+  if (令牌) localStorage.setItem('dockerman_token', 令牌)
+  else localStorage.removeItem('dockerman_token')
+}
+export function 取认证令牌() { return 认证令牌 }
+
 async function 请求<T>(路径: string, 选项?: RequestInit): Promise<T> {
+  const 头: Record<string, string> = { 'Content-Type': 'application/json', ...(选项?.headers as Record<string, string> | undefined) }
+  if (认证令牌) 头['Authorization'] = 'Bearer ' + 认证令牌
   const 响应 = await fetch(`/api${路径}`, {
     ...选项,
-    headers: { 'Content-Type': 'application/json', ...选项?.headers },
+    headers: 头,
   })
   const 文本 = await 响应.text()
   let 数据: unknown = null
   if (文本) {
     try { 数据 = JSON.parse(文本) } catch { 数据 = 文本 }
+  }
+  if (响应.status === 401) {
+    window.dispatchEvent(new Event('dockerman:unauthorized'))
   }
   if (!响应.ok) {
     const 消息 = (数据 as { error?: string } | null)?.error || `请求失败(${响应.status})`
@@ -18,6 +33,18 @@ async function 请求<T>(路径: string, 选项?: RequestInit): Promise<T> {
 }
 
 export const api = {
+  认证状态: () => 请求<{ enabled: boolean; username: string; hasPassword: boolean }>('/auth/status'),
+  登录: (username: string, password: string) =>
+    请求<{ token: string; username: string }>('/auth/login', { method: 'POST', body: JSON.stringify({ username, password }) }),
+  登出: () => 请求<{ message: string }>('/auth/logout', { method: 'POST' }),
+  当前用户: () => 请求<{ username: string; enabled: boolean }>('/auth/me'),
+  改密码: (oldPassword: string, newPassword: string) =>
+    请求<{ message: string; token: string }>('/auth/change-password', { method: 'POST', body: JSON.stringify({ oldPassword, newPassword }) }),
+  改用户名: (newUsername: string, password: string) =>
+    请求<{ message: string; token: string; username: string }>('/auth/change-username', { method: 'POST', body: JSON.stringify({ newUsername, password }) }),
+  读认证配置: () => 请求<{ enabled: boolean; username: string; hasPassword: boolean }>('/auth/config'),
+  写认证配置: (data: { enabled: boolean; username?: string; password?: string }) =>
+    请求<{ message: string; token?: string; username?: string }>('/auth/config', { method: 'POST', body: JSON.stringify(data) }),
   健康: () => 请求<健康>('/health'),
   总览: () => 请求<总览>('/overview'),
   系统资源: () => 请求<{
