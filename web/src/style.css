@@ -433,3 +433,15 @@ table.ports tr:last-child td { border-bottom: 0; }
 .tutorial-body p { margin: 0 0 10px; }
 .tutorial-body pre { background: var(--bg-soft); padding: 10px; border-radius: 6px; overflow-x: auto; font-size: .76rem; }
 .tutorial-body a { color: var(--blue-600); }
+/* 容器端口链接(对照原项目 PortLinksCell) */
+.port-jump { color: var(--blue-600); text-decoration: none; }
+.port-jump:hover { text-decoration: underline; }
+.port-cell-multi { position: relative; cursor: pointer; outline: none; }
+.port-popover {
+  display: none; position: absolute; z-index: 30; top: 100%; left: 0; min-width: 220px;
+  padding: 8px; background: var(--surface, #fff); border: 1px solid var(--border);
+  border-radius: 8px; box-shadow: 0 8px 24px rgba(0,0,0,.14); flex-direction: column; gap: 4px;
+}
+.port-cell-multi:hover .port-popover, .port-cell-multi:focus .port-popover { display: flex; }
+.port-popover-title { font-size: .68rem; color: var(--ink-4); margin-bottom: 2px; }
+.port-popover .port-jump { font-size: .72rem; font-family: var(--font-mono); padding: 2px 0; }

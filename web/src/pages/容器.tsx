@@ -6,18 +6,52 @@ import { 名称单元格, 状态文字, 操作按钮组, 详情面板, 用操作
 import { 终端弹窗 } from '../终端'
 import { 图标 } from '../icons'
 
-type 行 = { id: string; 名: string; 短ID: string; 镜像: string; 状态: string; 资源: string; 端口: string; 自身: boolean; 备注: string }
+type 端口信息 = { IP: string; PrivatePort: number; PublicPort: number; Type: string }
+type 行 = { id: string; 名: string; 短ID: string; 镜像: string; 状态: string; 资源: string; 端口: string; 端口列表: 端口信息[]; 自身: boolean; 备注: string }
+
+// 对照原项目 PortLinksCell:公开 TCP 端口渲染成 http(s)://<当前 hostname>:<port> 链接。
+// 按 PublicPort:PrivatePort 去重(IPv4/IPv6 两条),443/8443 用 https,UDP 无网页地址。
+function 构造端口链接(ports: 端口信息[]): { label: string; url: string }[] {
+  const seen = new Set<string>()
+  const out: { label: string; url: string }[] = []
+  const host = window.location.hostname || '127.0.0.1'
+  const authority = host.includes(':') && !host.startsWith('[') ? `[${host}]` : host
+  for (const p of ports || []) {
+    if (!p.PublicPort || String(p.Type || 'tcp').toLowerCase() !== 'tcp') continue
+    const key = `${p.PublicPort}:${p.PrivatePort}`
+    if (seen.has(key)) continue
+    seen.add(key)
+    const scheme = p.PublicPort === 443 || p.PublicPort === 8443 ? 'https' : 'http'
+    out.push({ label: key, url: `${scheme}://${authority}:${p.PublicPort}` })
+  }
+  return out
+}
+
+function 端口单元格({ 文本, 端口列表 }: { 文本: string; 端口列表: 端口信息[] }) {
+  const 链接 = 构造端口链接(端口列表)
+  if (链接.length === 0) return <span className="mono-link" title={文本 === '-' ? '无公开端口' : 文本}>{文本}</span>
+  if (链接.length === 1) return <a className="mono-link port-jump" href={链接[0].url} target="_blank" rel="noopener noreferrer"
+    title={`打开 ${链接[0].url}`}>{链接[0].label} ↗</a>
+  return <div className="port-cell-multi" tabIndex={0} aria-label={`${链接.length} 个公开端口,聚焦查看`}>
+    <span className="mono-link">{链接[0].label} +{链接.length - 1}</span>
+    <div className="port-popover">
+      <div className="port-popover-title">点击端口打开内网地址</div>
+      {链接.map(l => <a key={l.url} className="port-jump" href={l.url} target="_blank" rel="noopener noreferrer"
+        title={l.url}>{l.label} → {l.url}</a>)}
+    </div>
+  </div>
+}
 
 const 演示行: 行[] = [
-  { id: 'demo-47754c7abc32', 名: 'cli-proxy-api', 短ID: '47754c7abc32', 镜像: 'eceasy/cli-proxy-api:latest', 状态: '运行中', 资源: '-', 端口: '8317:8317', 自身: false, 备注: '' },
-  { id: 'demo-f13be0ea69ee', 名: 'cookiecloud-app', 短ID: 'f13be0ea69ee', 镜像: 'easychen/cookiecloud:latest', 状态: '运行中', 资源: '-', 端口: '8088:8088', 自身: false, 备注: '' },
-  { id: 'demo-2412781bb618', 名: 'cpa-manager-plus', 短ID: '2412781bb618', 镜像: 'seakee/cpa-manager-plus:latest', 状态: '运行中', 资源: '-', 端口: '18317:18317', 自身: false, 备注: '' },
-  { id: 'demo-a4bee46487e7', 名: 'daidai-panel', 短ID: 'a4bee46487e7', 镜像: 'linzixuanzz/daidai-panel:latest', 状态: '运行中', 资源: '-', 端口: '5700:5700', 自身: false, 备注: '' },
-  { id: 'demo-0267749afb5d', 名: 'dockerman', 短ID: '0267749afb5d', 镜像: 'ghcr.io/wjma-git/dockerman:latest', 状态: '运行中', 资源: '-', 端口: '8081:8080', 自身: false, 备注: '' },
-  { id: 'demo-9ed1009e782a', 名: 'stars-manager', 短ID: '9ed1009e782a', 镜像: 'ghcr.io/示例/stars-manager:latest', 状态: '运行中', 资源: '-', 端口: '3000:3000', 自身: false, 备注: '' },
-  { id: 'demo-a57e39b95d6b', 名: 'heart-rate-relay', 短ID: 'a57e39b95d6b', 镜像: 'mawjgit/heart-rate-share:latest', 状态: '运行中', 资源: '-', 端口: '8765:8765', 自身: false, 备注: '' },
-  { id: 'demo-4d121a5b9b7c', 名: 'litepan', 短ID: '4d121a5b9b7c', 镜像: 'ponphil/litepan:beta', 状态: '运行中', 资源: '-', 端口: '5211:5211', 自身: false, 备注: '' },
-  { id: 'demo-a0e25f0b9252', 名: 'sun-panel', 短ID: 'a0e25f0b9252', 镜像: 'hslr/sun-panel:beta', 状态: '运行中', 资源: '-', 端口: '3002:3002', 自身: false, 备注: '' },
+  { id: 'demo-47754c7abc32', 名: 'cli-proxy-api', 短ID: '47754c7abc32', 镜像: 'eceasy/cli-proxy-api:latest', 状态: '运行中', 资源: '-', 端口: '8317:8317', 端口列表: [{ IP: '0.0.0.0', PrivatePort: 8317, PublicPort: 8317, Type: 'tcp' }], 自身: false, 备注: '' },
+  { id: 'demo-f13be0ea69ee', 名: 'cookiecloud-app', 短ID: 'f13be0ea69ee', 镜像: 'easychen/cookiecloud:latest', 状态: '运行中', 资源: '-', 端口: '8088:8088', 端口列表: [{ IP: '0.0.0.0', PrivatePort: 8088, PublicPort: 8088, Type: 'tcp' }], 自身: false, 备注: '' },
+  { id: 'demo-2412781bb618', 名: 'cpa-manager-plus', 短ID: '2412781bb618', 镜像: 'seakee/cpa-manager-plus:latest', 状态: '运行中', 资源: '-', 端口: '18317:18317', 端口列表: [{ IP: '0.0.0.0', PrivatePort: 18317, PublicPort: 18317, Type: 'tcp' }], 自身: false, 备注: '' },
+  { id: 'demo-a4bee46487e7', 名: 'daidai-panel', 短ID: 'a4bee46487e7', 镜像: 'linzixuanzz/daidai-panel:latest', 状态: '运行中', 资源: '-', 端口: '5700:5700', 端口列表: [{ IP: '0.0.0.0', PrivatePort: 5700, PublicPort: 5700, Type: 'tcp' }], 自身: false, 备注: '' },
+  { id: 'demo-0267749afb5d', 名: 'dockerman', 短ID: '0267749afb5d', 镜像: 'ghcr.io/wjma-git/dockerman:latest', 状态: '运行中', 资源: '-', 端口: '8081:8080', 端口列表: [{ IP: '0.0.0.0', PrivatePort: 8080, PublicPort: 8081, Type: 'tcp' }], 自身: false, 备注: '' },
+  { id: 'demo-9ed1009e782a', 名: 'stars-manager', 短ID: '9ed1009e782a', 镜像: 'ghcr.io/示例/stars-manager:latest', 状态: '运行中', 资源: '-', 端口: '3000:3000', 端口列表: [{ IP: '0.0.0.0', PrivatePort: 3000, PublicPort: 3000, Type: 'tcp' }], 自身: false, 备注: '' },
+  { id: 'demo-a57e39b95d6b', 名: 'heart-rate-relay', 短ID: 'a57e39b95d6b', 镜像: 'mawjgit/heart-rate-share:latest', 状态: '运行中', 资源: '-', 端口: '8765:8765', 端口列表: [{ IP: '0.0.0.0', PrivatePort: 8765, PublicPort: 8765, Type: 'tcp' }], 自身: false, 备注: '' },
+  { id: 'demo-4d121a5b9b7c', 名: 'litepan', 短ID: '4d121a5b9b7c', 镜像: 'ponphil/litepan:beta', 状态: '运行中', 资源: '-', 端口: '5211:5211', 端口列表: [{ IP: '0.0.0.0', PrivatePort: 5211, PublicPort: 5211, Type: 'tcp' }], 自身: false, 备注: '' },
+  { id: 'demo-a0e25f0b9252', 名: 'sun-panel', 短ID: 'a0e25f0b9252', 镜像: 'hslr/sun-panel:beta', 状态: '运行中', 资源: '-', 端口: '3002:3002', 端口列表: [{ IP: '0.0.0.0', PrivatePort: 3002, PublicPort: 3002, Type: 'tcp' }], 自身: false, 备注: '' },
 ]
 
 export function 容器页() {
@@ -69,6 +103,7 @@ export function 容器页() {
         自身: c.Id === 自身ID,
         资源: 资源表[c.Id] ?? '-',
         端口: c.Ports?.[0] ? `${c.Ports[0].PublicPort}:${c.Ports[0].PrivatePort}` : '-',
+        端口列表: c.Ports ?? [],
         备注: 备注表[(c.Names?.[0] || '').replace(/^\//, '')] ?? '',
       }))
     : 演示行
@@ -236,7 +271,7 @@ export function 容器页() {
         { 键: '镜像', 标题: '镜像', 排序: true, 宽: '210px', 渲染: r => <span className="mono">{r.镜像}</span> },
         { 键: '状态', 标题: '状态', 排序: true, 宽: '120px', 渲染: r => <状态文字 文本={r.状态} 色调={r.状态 === '运行中' ? 'green' : 'gray'} /> },
         { 键: '资源', 标题: '资源', 宽: '80px', 渲染: r => <span>{r.资源}</span> },
-        { 键: '端口', 标题: '端口', 宽: '120px', 渲染: r => <span className="mono-link">{r.端口}</span> },
+        { 键: '端口', 标题: '端口', 宽: '120px', 渲染: r => <端口单元格 文本={r.端口} 端口列表={r.端口列表 ?? []} /> },
         { 键: '操作', 标题: '操作', 宽: '110px', 渲染: (r, i) => <操作按钮组 项={[
           r.状态 === '运行中'
             ? { 图标名: '停止', 色调: 'red', 标题: '停止', 禁用: 忙 === 'stop', 点击: () => { 设选中(i); 动作(r, 'stop', `容器「${r.名}」已停止`) } }
