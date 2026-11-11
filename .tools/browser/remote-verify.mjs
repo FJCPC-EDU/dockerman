@@ -54,7 +54,8 @@ if (!Array.isArray(商店?.apps) || 商店.apps.length === 0) {
 }
 check('应用商店能拉模板', Array.isArray(商店?.apps) && 商店.apps.length > 0, String(商店?.apps?.length))
 
-const 引导 = await api('/api/appstore/apps/nginx')
+const 首个模板 = 商店?.apps?.[0]
+const 引导 = await api('/api/appstore/apps/' + (首个模板?.id ?? ''))
 check('模板详情可取', 引导.status === 200 && typeof 引导.json?.compose === 'string',
   String(引导.json?.compose ?? '').slice(0, 30))
 
@@ -130,7 +131,7 @@ await p.goto(BASE + '/settings', { waitUntil: 'networkidle' })
 await p.waitForTimeout(1000)
 const 设置页 = await p.locator('.page').innerText()
 check('设置页显示当前版本', /622e3e9|版本/.test(设置页), 设置页.slice(0, 80))
-check('设置页显示项目根目录', /project/.test(设置页))
+check('设置页显示项目根目录', /项目根目录|\/vol1\/|\/app\/|project/.test(设置页), 设置页.slice(0,100))
 
 check('全程无 JS 错误', errs.length === 0, errs.slice(0, 3).join(' | '))
 

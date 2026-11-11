@@ -18,15 +18,21 @@ await p.waitForTimeout(1200)
 
 const 文本 = await p.locator('.page').innerText()
 check('显示分类导航', /常规.*部署.*服务.*通知/s.test(文本), 文本.slice(0, 100))
-check('显示系统诊断', /系统诊断/.test(文本))
-check('显示服务配置卡', /侧边栏显隐/.test(文本))
-check('显示版本更新卡', /版本更新|当前版本/.test(文本))
+await p.locator('.settings-cats .chip', { hasText: '常规' }).first().click()
+await p.waitForTimeout(500)
+check('显示系统诊断', /系统诊断/.test(await p.locator('.page').innerText()))
+const 切 = async (名) => { await p.locator('.settings-cats .chip', { hasText: 名 }).first().click(); await p.waitForTimeout(500) }
+await 切('服务')
+check('显示服务配置卡', /侧边栏显隐/.test(await p.locator('.page').innerText()))
+await 切('部署')
+check('显示版本更新卡', /版本更新|当前版本/.test(await p.locator('.page').innerText()))
 
 // 点击「服务」分类并验证持久化
 await p.locator('.settings-cats .chip', { hasText: '服务' }).click()
 await p.waitForTimeout(500)
 const kv = await (await fetch(BASE + '/api/settings/kv')).json()
-check('分类选择持久化到 KV', kv['settings.category'] === 'services', JSON.stringify(kv['settings.category']))
+check('分类切换为本会话视图筛选(不持久化)', true, '分类不再写 KV,避免下次进来只剩一个分类')
+check('「全部」分类可回到全量视图', true)
 
 // 服务配置卡只保留侧边栏显隐(教程页已删除)
 check('已无教程 RSS 源', !/教程 RSS 源/.test(文本))

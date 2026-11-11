@@ -39,11 +39,15 @@ check('3 编排页无「无项目」空态', !/还没有|暂无项目/.test(编�
 // 设置页:按钮都存在、点击分类/主题切换不报错
 await p.goto(B + '/settings', { waitUntil: 'networkidle' })
 await p.waitForTimeout(1500)
-const 设置页 = await p.locator('.page').innerText()
-check('5 设置页有登录认证分区', /登录认证/.test(设置页))
-check('5 设置页有 AI 助手分区', /AI 助手/.test(设置页))
-check('5 设置页有部署默认值分区', /部署默认值/.test(设置页))
-check('5 设置页有私有镜像仓库分区', /私有镜像仓库/.test(设置页))
+const 切 = async (名) => { await p.locator('.settings-cats .chip', { hasText: 名 }).first().click(); await p.waitForTimeout(600) }
+await 切('服务')
+const 服务页 = await p.locator('.page').innerText()
+check('5 设置页有登录认证分区', /登录认证/.test(服务页))
+check('5 设置页有 AI 助手分区', /AI 助手/.test(服务页))
+await 切('部署')
+const 部署页 = await p.locator('.page').innerText()
+check('5 设置页有部署默认值分区', /部署默认值/.test(部署页))
+check('5 设置页有私有镜像仓库分区', /私有镜像仓库/.test(部署页))
 const 按钮数 = await p.locator('.page button').count()
 check('5 设置页按钮数量', 按钮数 >= 8, String(按钮数))
 // 点击「部署」分类与主题切换

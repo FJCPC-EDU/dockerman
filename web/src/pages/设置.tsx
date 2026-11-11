@@ -38,7 +38,7 @@ export function 设置页() {
     workingDir: string; configFile: string; canUpdate: boolean; reason?: string
   } | null>(null)
   const [更新中, 设更新中] = useState(false)
-  const [分类, 设分类] = useState('general')
+  const [分类, 设分类] = useState('all')
   const [搜索, 设搜索] = useState('')
   const [隐藏侧栏, 设隐藏侧栏] = useState<Record<string, boolean>>({})
   const [诊断, 设诊断] = useState<{ health: string; engine: string; api: string } | null>(null)
@@ -77,7 +77,6 @@ export function 设置页() {
     api.自更新信息().then(设更新信息).catch(() => {})
     api.读取KV().then(kv => {
       try { 设隐藏侧栏(JSON.parse(kv['sidebar.hidden'] || '{}')) } catch { /* 忽略损坏的配置 */ }
-      if (kv['settings.category']) 设分类(kv['settings.category'])
       if (kv['ui.theme']) { 设主题(kv['ui.theme']); document.documentElement.setAttribute('data-theme', kv['ui.theme']) }
     }).catch(() => {})
     api.健康().then(h => 设诊断({ health: h.ok ? '正常' : '异常', engine: h.engine || '-', api: h.apiVersion || '-' })).catch(() => {})
@@ -91,7 +90,6 @@ export function 设置页() {
 
   function 切分类(key: string) {
     设分类(key)
-    void api.写KV('settings.category', key).catch(() => {})
   }
 
   async function 切侧栏(key: string) {
@@ -158,7 +156,7 @@ export function 设置页() {
     notifications: ['通知', '渠道', '事件偏好', 'webhook', '企业微信', 'ntfy'],
   }
   function 显(分类键: string, 关键词: string): boolean {
-    if (分类 !== 分类键) return false
+    if (分类 !== 'all' && 分类 !== 分类键) return false
     const q = 搜索.trim().toLowerCase()
     if (!q) return true
     const 词 = (关键词 + ' ' + (分类关键词[分类键] || []).join(' ')).toLowerCase()
@@ -187,7 +185,7 @@ export function 设置页() {
 
   return <div className="page">
     <div className="settings-cats">
-      {[{ k: 'general', 名: '常规' }, { k: 'deployment', 名: '部署' }, { k: 'services', 名: '服务' }, { k: 'notifications', 名: '通知' }].map(x =>
+      {[{ k: 'all', 名: '全部' }, { k: 'general', 名: '常规' }, { k: 'deployment', 名: '部署' }, { k: 'services', 名: '服务' }, { k: 'notifications', 名: '通知' }].map(x =>
         <button key={x.k} className={`chip ${分类 === x.k ? 'chip-green' : 'chip-gray'}`}
           style={{ cursor: 'pointer', border: 0 }} onClick={() => 切分类(x.k)}>{x.名}</button>)}
       <input className="input" style={{ width: 180, height: 28, marginLeft: 'auto' }}
