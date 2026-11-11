@@ -149,6 +149,12 @@ export const api = {
     请求<{ message: string }>('/ports/release', { method: 'POST', body: JSON.stringify(data) }),
   保存端口备注: (key: string, note: string) => 请求<{ message: string; notes: Record<string, string> }>('/ports/notes', { method: 'POST', body: JSON.stringify({ key, note }) }),
   清理候选: () => 请求<{ groups: { group: string; icon: string; risk: string; kind: string; items: { name: string; detail: string; size: number; kind: string; ident: string }[]; size: number; recommendation: 'clean' | 'optional' | 'keep'; reason: string; defaultSelected: boolean }[]; totalSize: number }>('/cleanup/candidates'),
+  应用商店源状态: () => 请求<{
+    connected: boolean; status: string; summary: string; source: string; lastSuccess: string
+    cachedAt: string; cacheAgeSec: number; appCount: number; candidateCount: number
+    customConfigured: boolean; cdnUrl: string
+  }>('/appstore/source-status'),
+  应用商店源重测: () => 请求<{ ok: boolean; message: string; source: string; appCount: number }>('/appstore/source-retest', { method: 'POST' }),
   应用商店列表: () => 请求<{
     source: string
     note: string

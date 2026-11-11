@@ -98,6 +98,70 @@ func 写缓存(d appIndex, base string) {
 	模板缓存.data, 模板缓存.at, 模板缓存.base = d, time.Now(), base
 }
 
+func 清缓存() {
+	模板缓存.Lock()
+	defer 模板缓存.Unlock()
+	模板缓存.data, 模板缓存.at, 模板缓存.base = appIndex{}, time.Time{}, ""
+}
+
+// 源健康状态:把缓存/上次成功源/候选源列表如实上报,供前端显示真实连接状态。
+func (s *Server) appStoreSourceStatus(w http.ResponseWriter, _ *http.Request) {
+	缓存数据, 缓存源, 缓存有效 := 读缓存()
+	模板缓存.RLock()
+	缓存时间 := 模板缓存.at
+	模板缓存.RUnlock()
+	源状态.RLock()
+	上次成功 := 源状态.ok
+	源状态.RUnlock()
+	候选 := 候选源()
+	已配置 := strings.TrimSpace(os.Getenv("APPSTORE_CDN_URL")) != ""
+
+	状态 := "未连接"
+	摘要 := "尚未成功拉取模板源"
+	if 缓存有效 {
+		状态 = "已连接"
+		摘要 = "模板源已连接"
+	} else if 上次成功 != "" {
+		状态 = "缓存过期"
+		摘要 = "缓存已过期,等待重新拉取"
+	}
+	writeJSON(w, http.StatusOK, map[string]any{
+		"connected": 缓存有效,
+		"status": 状态,
+		"summary": 摘要,
+		"source": 缓存源,
+		"lastSuccess": 上次成功,
+		"cachedAt": func() string {
+			if 缓存时间.IsZero() { return "" }
+			return 缓存时间.Format(time.RFC3339)
+		}(),
+		"cacheAgeSec": func() int64 {
+			if 缓存时间.IsZero() { return -1 }
+			return int64(time.Since(缓存时间).Seconds())
+		}(),
+		"appCount": len(缓存数据.Templates),
+		"candidateCount": len(候选),
+		"customConfigured": 已配置,
+		"cdnUrl": os.Getenv("APPSTORE_CDN_URL"),
+	})
+}
+
+// 重测:清缓存并立即重新拉取索引,返回是否成功(让「刷新」按钮有真实反馈)。
+func (s *Server) appStoreSourceRetest(w http.ResponseWriter, _ *http.Request) {
+	清缓存()
+	源状态.Lock()
+	源状态.ok = ""
+	源状态.Unlock()
+	d, base, err := 取模板索引()
+	if err != nil {
+		writeError(w, http.StatusBadGateway, "模板源重测失败: "+err.Error())
+		return
+	}
+	writeJSON(w, http.StatusOK, map[string]any{
+		"ok": true, "message": "模板源重测成功", "source": base, "appCount": len(d.Templates),
+	})
+}
+
 // 拉取路径:所有候选源并行竞速,取第一个成功者。
 // 串行逐个尝试在部分源超时时会把总耗时拖到几十秒,这里直接并发,最快者胜出。
 func 取远端(path string) ([]byte, string, error) {

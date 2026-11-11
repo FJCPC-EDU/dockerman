@@ -29,6 +29,11 @@ function 中文分类(raw: string): string {
 export function 应用商店页({ 跳转 }: { 跳转: (p: string) => void }) {
   const [全部, 设全部] = useState<模板[]>([])
   const [来源, 设来源] = useState('')
+  const [源状态, 设源状态] = useState<{
+    connected: boolean; status: string; summary: string; source: string
+    cacheAgeSec: number; appCount: number; candidateCount: number
+  } | null>(null)
+  const [重测中, 设重测中] = useState(false)
   const [分类, 设分类] = useState('全部')
   const [搜索, 设搜索] = useState('')
   const [显示数, 设显示数] = useState(12)
@@ -43,7 +48,7 @@ export function 应用商店页({ 跳转 }: { 跳转: (p: string) => void }) {
   const [原始compose, 设原始compose] = useState('')
   const [原始env, 设原始env] = useState('')
   const [显示高级, 设显示高级] = useState(false)
-  const { 错误, 消息, 执行 } = 用操作()
+  const { 错误, 消息, 执行, 设消息 } = 用操作()
 
   const 刷新 = () => {
     设载入中(true)
@@ -51,8 +56,19 @@ export function 应用商店页({ 跳转 }: { 跳转: (p: string) => void }) {
       .then(r => { 设全部(r.apps ?? []); 设来源(r.source ?? '') })
       .catch(e => 执行('load', () => Promise.reject(e)))
       .finally(() => 设载入中(false))
+    api.应用商店源状态().then(设源状态).catch(() => {})
   }
   useEffect(() => { 刷新() }, [])
+
+  async function 重测源() {
+    设重测中(true)
+    await 执行('retest', async () => {
+      const r = await api.应用商店源重测()
+      设消息(r.message + ' · ' + r.appCount + ' 个模板')
+    })
+    刷新()
+    设重测中(false)
+  }
 
   const 分类列表 = useMemo(() => {
     const m = new Map<string, number>()
@@ -176,9 +192,12 @@ export function 应用商店页({ 跳转 }: { 跳转: (p: string) => void }) {
         <搜索框 占位="搜索应用名称或描述..." 值={搜索} 变更={v => { 设搜索(v); 设显示数(12) }} />
         <分段 项={分类列表.slice(0, 8)} 当前={分类} 变更={v => { 设分类(v); 设显示数(12) }} />
         <div className="spacer" />
-        <span className="chip chip-green" title={来源}>
-          <span className="dot" />模板源已连接
-        </span>
+        <button className={`chip ${源状态?.connected ? 'chip-green' : 'chip-red'}`} style={{ cursor: 'pointer', border: 0 }}
+          disabled={重测中}
+          title={`${源状态?.source || 来源 || '未连接'} · ${源状态?.candidateCount ?? 0} 个候选源 · 点击重测`}
+          onClick={() => void 重测源()}>
+          <span className="dot" />{重测中 ? '重测中…' : (源状态?.summary || (载入中 ? '连接中…' : '模板源未连接'))}
+        </button>
         <span className="chip chip-gray">{全部.length} 个模板</span>
         <button className="icon-btn" title="刷新" onClick={() => { 设搜索(''); 设分类('全部'); 设显示数(12); 刷新() }}>
           <图标 名="刷新" 尺寸={15} />
