@@ -7,7 +7,6 @@ import { 全局搜索, 通知面板 } from './搜索'
 import { 仪表盘页 } from './pages/仪表盘'
 import { 导航页 } from './pages/导航页'
 import { 应用商店页 } from './pages/应用商店'
-import { 教程页 } from './pages/教程'
 import { 定时任务页 } from './pages/定时任务'
 import { 空间清理页 } from './pages/空间清理'
 import { 容器页 } from './pages/容器'
@@ -90,7 +89,6 @@ export default function App() {
     case '/': 内容 = <仪表盘页 跳转={切换} />; break
     case '/navigation': 内容 = <导航页 />; break
     case '/appstore': 内容 = <应用商店页 跳转={切换} />; break
-    case '/tutorials': 内容 = <教程页 />; break
     case '/scheduled-tasks': 内容 = <定时任务页 />; break
     case '/cleanup': 内容 = <空间清理页 />; break
     case '/containers': 内容 = <容器页 />; break

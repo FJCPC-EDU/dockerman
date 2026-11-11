@@ -6,10 +6,13 @@ import (
 	"errors"
 	"io"
 	"net/http"
+	"os"
 	"os/exec"
 	"path/filepath"
+	"sort"
 	"strconv"
 	"strings"
+	"time"
 
 	"dockerman/internal/engine"
 	"dockerman/internal/project"
@@ -120,6 +123,17 @@ func (s *Server) containerLogs(w http.ResponseWriter, r *http.Request) {
 func (s *Server) listImages(w http.ResponseWriter, r *http.Request) {
 	out, err := s.engine().ListImages(r.Context())
 	if err != nil { engineError(w, err); return }
+	// 真实 NAS/新版本 Docker 的 /images/json 常把 Containers 返回 -1(未统计)。
+	// 用容器列表的 ImageID 交集回填真实引用数,避免镜像页把在用镜像全判成「未使用」。
+	if containers, e := s.engine().ListContainers(r.Context(), true); e == nil {
+		useCount := map[string]int{}
+		for _, ct := range containers {
+			if ct.ImageID != "" { useCount[ct.ImageID]++ }
+		}
+		for i := range out {
+			out[i].Containers = useCount[out[i].ID]
+		}
+	}
 	writeJSON(w, http.StatusOK, out)
 }
 
@@ -208,22 +222,32 @@ func (s *Server) removeNetwork(w http.ResponseWriter, r *http.Request) {
 }
 
 // getDaemonConfig 返回 daemon.json 当前内容、引擎实际生效的加速地址,以及能否就地修改。
+// 对齐原项目 getDockerProxy:先做设备探测,探测不到时自动降级为只读(canUpdate*=false),
+// UI 仍展示已有配置但不提供保存,而不是要求用户手动挂载 /etc/docker。
 func (s *Server) getDaemonConfig(w http.ResponseWriter, r *http.Request) {
 	cfg, path, err := engine.ReadDaemonConfig()
 	可写, 原因 := engine.DaemonConfigWritable()
+	info, 探测失败 := s.engine().Info(r.Context())
+	设备可用 := 探测失败 == nil && info.OperatingSystem != ""
 	resp := map[string]any{
 		"path":            path,
 		"registryMirrors": cfg.RegistryMirrors,
 		"proxies":         cfg.Proxies,
-		"writable":        可写,
+		"writable":        可写 && 设备可用,
+		"canUpdateMirrors": 可写 && 设备可用,
+		"canUpdateProxy":   可写 && 设备可用,
+		"deviceDetected":    设备可用,
 		"effectiveMirrors": s.engine().EffectiveMirrors(r.Context()),
+	}
+	if !设备可用 {
+		resp["reason"] = "设备探测不可用,当前仅展示已有配置"
+		resp["hint"] = "无法连接 Docker 引擎探测设备,恢复连接后可保存。"
+	} else if !可写 {
+		resp["reason"] = 原因
+		resp["hint"] = "当前设备未开放 daemon.json 写权限,仅展示已有配置;请在宿主机上手动编辑后重启 Docker。"
 	}
 	if err != nil {
 		resp["readError"] = err.Error()
-	}
-	if !可写 {
-		resp["reason"] = 原因
-		resp["hint"] = "容器运行时需要把宿主机的 /etc/docker 挂载进容器才能就地修改;否则请在宿主机上手动编辑 daemon.json 后重启 Docker。"
 	}
 	writeJSON(w, http.StatusOK, resp)
 }
@@ -312,12 +336,48 @@ func (s *Server) prune(w http.ResponseWriter, r *http.Request) {
 	})
 }
 
-// listProjects 扫描项目根目录,并用 Docker 里 compose 项目的标签补运行状态。
+// listProjects 扫描项目根目录,并合并运行中容器的 compose 标签发现项目(对齐原项目)。
+// NAS 上项目根目录常挂载到不同路径,目录扫描可能为空;此时容器标签是唯一真相。
 func (s *Server) listProjects(w http.ResponseWriter, r *http.Request) {
 	items, err := s.Projects.Scan()
 	if err != nil { writeError(w, http.StatusInternalServerError, "扫描项目目录失败: "+err.Error()); return }
+
+	found := s.composeProjectsFromContainers(r.Context())
+	seen := map[string]bool{}
+	for i := range items { seen[items[i].Name] = true }
+	for name, info := range found {
+		if seen[name] { continue }
+		items = append(items, project.Project{
+			Name: name, Root: info.WorkingDir, ComposeFile: info.ConfigFile,
+			UpdatedAt: time.Now(),
+		})
+	}
+	sort.Slice(items, func(i, j int) bool { return items[i].Name < items[j].Name })
 	s.fillProjectStatus(r.Context(), items)
 	writeJSON(w, http.StatusOK, items)
+}
+
+type composeProjectInfo struct {
+	ConfigFile string
+	WorkingDir string
+}
+
+// composeProjectsFromContainers 从 com.docker.compose.* 标签发现编排项目。
+func (s *Server) composeProjectsFromContainers(ctx context.Context) map[string]composeProjectInfo {
+	out := map[string]composeProjectInfo{}
+	containers, err := s.engine().ListContainers(ctx, true)
+	if err != nil { return out }
+	for _, c := range containers {
+		name := c.Labels["com.docker.compose.project"]
+		if name == "" { continue }
+		if _, ok := out[name]; !ok {
+			out[name] = composeProjectInfo{
+				ConfigFile: c.Labels["com.docker.compose.project.config_files"],
+				WorkingDir: c.Labels["com.docker.compose.project.working_dir"],
+			}
+		}
+	}
+	return out
 }
 
 // fillProjectStatus 用容器的 com.docker.compose.project 标签统计每个项目的容器数。
@@ -373,7 +433,20 @@ func (s *Server) getProject(w http.ResponseWriter, r *http.Request) {
 }
 
 func (s *Server) getProjectCompose(w http.ResponseWriter, r *http.Request) {
-	content, err := s.Projects.ReadCompose(r.PathValue("name"))
+	name := r.PathValue("name")
+	content, err := s.Projects.ReadCompose(name)
+	if err != nil {
+		// 目录扫描不到时(NAS 项目根挂载到别处),回退到容器 compose 标签里的宿主路径。
+		// 该路径已由 /etc/docker 相同的 bind mount 可见,只按标签读取,不接受用户传入路径。
+		if info, ok := s.composeProjectsFromContainers(r.Context())[name]; ok && info.ConfigFile != "" {
+			for _, f := range strings.Split(info.ConfigFile, ",") {
+				if b, e := os.ReadFile(strings.TrimSpace(f)); e == nil {
+					content, err = string(b), nil
+					break
+				}
+			}
+		}
+	}
 	if errors.Is(err, project.ErrInvalidName) { writeError(w, http.StatusBadRequest, err.Error()); return }
 	if err != nil { writeError(w, http.StatusNotFound, "项目不存在或无法读取 compose"); return }
 	writeJSON(w, http.StatusOK, map[string]string{"compose": content})

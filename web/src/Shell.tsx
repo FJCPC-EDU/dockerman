@@ -7,10 +7,8 @@ export function 侧边栏({ 当前, 切换, 折叠, 切折叠, 移动展开, 关
   当前: string; 切换: (p: string) => void; 折叠: boolean; 切折叠: () => void; 移动展开: boolean; 关移动: () => void
 }) {
   const 分组 = [...new Set(导航.map(n => n.分组))]
-  const [在线, 设在线] = useState<boolean | null>(null)
   const [隐藏, 设隐藏] = useState<Record<string, boolean>>({})
   useEffect(() => {
-    api.健康().then(h => 设在线(h.ok)).catch(() => 设在线(false))
     const 读隐藏 = () => api.读取KV().then(kv => {
       try { 设隐藏(JSON.parse(kv['sidebar.hidden'] || '{}')) } catch { /* 忽略损坏的配置 */ }
     }).catch(() => {})
@@ -43,12 +41,6 @@ export function 侧边栏({ 当前, 切换, 折叠, 切折叠, 移动展开, 关
         </ul>
       </div>)}
     </nav>
-    <div className="sidebar-footer">
-      <div className="footer-card">
-        <div className="footer-row"><span className={`status-dot ${在线 ? 'is-success' : 'is-warning'}`} /><span>{在线 === null ? '检测引擎…' : 在线 ? '商城 CDN' : '引擎未连接'}</span></div>
-        {!折叠 && <div className="edition-line">本地版</div>}
-      </div>
-    </div>
   </aside>
 }
 

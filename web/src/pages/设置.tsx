@@ -40,7 +40,6 @@ export function 设置页() {
   const [更新中, 设更新中] = useState(false)
   const [分类, 设分类] = useState('general')
   const [搜索, 设搜索] = useState('')
-  const [教程源, 设教程源] = useState('')
   const [隐藏侧栏, 设隐藏侧栏] = useState<Record<string, boolean>>({})
   const [诊断, 设诊断] = useState<{ health: string; engine: string; api: string } | null>(null)
   const [渠道, 设渠道] = useState<{ id: string; name: string; type: string; config: Record<string, string>; enabled: boolean }[]>([])
@@ -76,7 +75,6 @@ export function 设置页() {
       设地址(s.engine); 设原始(s.engine); 设版本(s.apiVersion); 设项目根(s.projectRoot)
     }).catch(e => 设错误(e.message))
     api.自更新信息().then(设更新信息).catch(() => {})
-    api.教程列表().then(r => 设教程源(r.source || '')).catch(() => {})
     api.读取KV().then(kv => {
       try { 设隐藏侧栏(JSON.parse(kv['sidebar.hidden'] || '{}')) } catch { /* 忽略损坏的配置 */ }
       if (kv['settings.category']) 设分类(kv['settings.category'])
@@ -94,14 +92,6 @@ export function 设置页() {
   function 切分类(key: string) {
     设分类(key)
     void api.写KV('settings.category', key).catch(() => {})
-  }
-
-  async function 保存教程源() {
-    设错误(''); 设消息('')
-    try {
-      await api.保存教程源(教程源.trim())
-      设消息('教程源已保存')
-    } catch (e) { 设错误((e as Error).message) }
   }
 
   async function 切侧栏(key: string) {
@@ -244,17 +234,10 @@ export function 设置页() {
       <div style={{ display: 'flex', flexDirection: 'column', gap: 12 }}>
         <section className="card setting-card">
           <h2 className="section-title" style={{ marginBottom: 10 }}>服务配置</h2>
-          <div className="setting-row"><div><div className="setting-label">教程 RSS 源</div>
-            <div className="setting-hint">教程页会从这里拉取文章(RSS 2.0 / Atom)</div></div></div>
-          <div style={{ display: 'flex', gap: 8, marginTop: 8 }}>
-            <input className="input" style={{ flex: 1 }} value={教程源} onChange={e => 设教程源(e.target.value)}
-              placeholder="https://example.com/feed.xml" />
-            <button className="btn btn-primary" onClick={保存教程源}>保存</button>
-          </div>
           <div className="setting-row" style={{ marginTop: 10 }}>
             <div><div className="setting-label">侧边栏显隐</div><div className="setting-hint">勾选后从侧边栏隐藏对应入口</div></div>
           </div>
-          {[{ k: 'tutorials', 名: '教程' }, { k: 'navigation', 名: '导航页' }, { k: 'ports', 名: '端口' }].map(x =>
+          {[{ k: 'navigation', 名: '导航页' }, { k: 'ports', 名: '端口' }].map(x =>
             <label key={x.k} className="setting-row" style={{ cursor: 'pointer' }}>
               <div className="setting-label">{x.名}</div>
               <input type="checkbox" checked={!隐藏侧栏[x.k]}

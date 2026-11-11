@@ -54,49 +54,67 @@ func (s *Server) sampleMetrics(ctx context.Context) {
 }
 
 // systemStats 返回仪表盘用的实时资源概览。
+// CPU/内存取自宿主机 /proc(容器内与宿主共享内核),磁盘取自挂载点真实容量;
+// 都不再拿「运行中容器采样之和 / Docker df 估算」冒充系统全局值。
 func (s *Server) systemStats(w http.ResponseWriter, r *http.Request) {
 	info, infoErr := s.engine().Info(r.Context())
-	df, dfErr := s.engine().SystemDF(r.Context())
 
-	cpuPct, memUsed, memLimit := 0.0, uint64(0), uint64(0)
-	if p, ok := s.Store.LatestMetric(); ok {
-		cpuPct, memUsed, memLimit = p.CPUPct, p.MemBytes, p.MemLimit
+	cpuPct, cpuOK := hostCPUPercent()
+	if !cpuOK {
+		// 无 /proc(非 Linux 开发机):回退到面板采样,按核心数归一化
+		if p, ok := s.Store.LatestMetric(); ok && infoErr == nil && info.NCPU > 0 {
+			cpuPct = p.CPUPct / float64(info.NCPU)
+			if cpuPct > 100 { cpuPct = 100 }
+		}
 	}
-	if memLimit == 0 && infoErr == nil && info.MemTotal > 0 {
+	memTotal, memAvail, memOK := hostMemory()
+	var memUsed, memLimit uint64
+	var memPct float64
+	if memOK {
+		memLimit, memUsed = memTotal, memTotal-memAvail
+		memPct = float64(memUsed) / float64(memLimit) * 100
+	} else if infoErr == nil && info.MemTotal > 0 {
+		// 兜底:用引擎上报的物理内存总量,已用量退回定时采样值
 		memLimit = uint64(info.MemTotal)
+		if p, ok := s.Store.LatestMetric(); ok {
+			memUsed = p.MemBytes
+		}
+		memPct = float64(memUsed) / float64(memLimit) * 100
 	}
-	// CPU 是各容器百分比之和,按核心数上限归一化到 0~100
-	cpuMax := 100.0
-	if infoErr == nil && info.NCPU > 0 { cpuMax = float64(info.NCPU) * 100 }
-	if cpuPct > cpuMax { cpuPct = cpuMax }
-	cpuPctDisplay := 0.0
-	if cpuMax > 0 { cpuPctDisplay = cpuPct / cpuMax * 100 }
 
-	memPct := 0.0
-	if memLimit > 0 { memPct = float64(memUsed) / float64(memLimit) * 100 }
-
-	// 磁盘:用 Docker 占用(镜像+容器可写层+卷+构建缓存)作为"已用",LayersSize 作参考总量
-	var diskUsed, diskTotal int64
-	if dfErr == nil {
-		diskUsed = df.ImagesSize + df.ContainersSize + df.VolumesSize + df.BuildCacheSize
-		diskTotal = df.LayersSize + diskUsed
-		if diskTotal < diskUsed { diskTotal = diskUsed }
+	// 磁盘:优先读项目根目录所在挂载点(容器内 bind mount 即宿主磁盘)的真实容量
+	diskTotal, diskUsed, diskOK := hostDiskUsage(s.Projects.Root)
+	var diskPct float64
+	note := "CPU/内存来自宿主机 /proc;磁盘为挂载点真实容量"
+	if !diskOK {
+		// 非 Linux 开发机或 Statfs 失败:退回 Docker 存储占用估算,并如实标注
+		if df, err := s.engine().SystemDF(r.Context()); err == nil {
+			var u, l uint64
+			for _, v := range []int64{df.ImagesSize, df.ContainersSize, df.VolumesSize, df.BuildCacheSize} {
+				if v > 0 { u += uint64(v) }
+			}
+			if df.LayersSize > 0 { l = uint64(df.LayersSize) }
+			diskUsed, diskTotal = u, l+u
+			if diskTotal < diskUsed {
+				diskTotal = diskUsed
+			}
+			note = "CPU/内存来自宿主机 /proc;磁盘为 Docker 存储占用估算(Statfs 不可用)"
+		}
 	}
-	diskPct := 0.0
-	if diskTotal > 0 { diskPct = float64(diskUsed) / float64(diskTotal) * 100 }
-	if diskTotal == 0 && infoErr == nil {
-		// 引擎未提供时给个可解释的兜底:以实际占用为已用与总量,显示 100%
-		diskTotal, diskUsed = df.ImagesSize+df.ContainersSize, df.ImagesSize+df.ContainersSize
-		diskPct = 0
+	if diskTotal > 0 {
+		diskPct = float64(diskUsed) / float64(diskTotal) * 100
+	}
+	if diskPct > 100 {
+		diskPct = 100
 	}
 
 	writeJSON(w, http.StatusOK, map[string]any{
-		"cpuPct": cpuPctDisplay, "cpuRaw": cpuPct,
+		"cpuPct": cpuPct, "cpuRaw": cpuPct,
 		"memUsed": memUsed, "memLimit": memLimit, "memPct": memPct,
 		"diskUsed": diskUsed, "diskTotal": diskTotal, "diskPct": diskPct,
 		"cpus": func() int { if infoErr == nil { return info.NCPU }; return 0 }(),
-		"sampled": memLimit > 0,
-		"note": "CPU/内存来自面板定时采样;磁盘为 Docker 存储占用估算(非宿主机整盘)",
+		"sampled": cpuOK && memOK,
+		"note": note,
 	})
 }
 

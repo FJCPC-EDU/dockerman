@@ -16,9 +16,8 @@ services:
       - ./project:/app/project
       # 应用自身数据(导航条目等)
       - ./data:/app/data
-      # 可选:挂载宿主机 daemon.json 后,面板才能就地修改镜像加速与拉取代理。
-      # 取消注释前请确认你知道自己在改宿主机的 Docker 配置。
-      # - /etc/docker:/etc/docker
+      # 镜像加速与拉取代理由面板探测宿主机 Docker 配置(对齐 NAS 设备方式),探测不到时自动只读
+      - /etc/docker:/etc/docker
     healthcheck:
       test: ["CMD-SHELL", "wget -qO- http://127.0.0.1:8080/api/health || exit 1"]
       interval: 30s
