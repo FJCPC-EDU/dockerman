@@ -27,9 +27,10 @@ COPY --from=frontend /src/web/dist /app/web/dist
 # 运行时需要 docker CLI(编排页会调用 docker compose)与 docker.sock 访问。
 RUN apk add --no-cache docker-cli docker-cli-compose git openssh-client
 EXPOSE 8080
-# /app/project: 编排项目根目录(每个子文件夹一份 compose)
-# /app/data:    应用自身数据(导航条目等)
-VOLUME ["/app/project", "/app/data"]
+# /app/data: 应用自身数据(导航条目、通知、历史等)。
+# 项目根目录不在这里声明 VOLUME —— 它由 compose 以宿主机同路径读写挂载提供,
+# 声明 VOLUME 会让 compose 复用旧容器的匿名卷,导致残留 /app/project 掛载。
+VOLUME ["/app/data"]
 HEALTHCHECK --interval=30s --timeout=3s --start-period=5s --retries=3 \
   CMD wget -qO- http://127.0.0.1:8080/api/health || exit 1
 ENTRYPOINT ["/app/dockerman"]
