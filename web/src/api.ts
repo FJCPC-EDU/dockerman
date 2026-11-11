@@ -47,6 +47,11 @@ export const api = {
     请求<{ message: string; token?: string; username?: string }>('/auth/config', { method: 'POST', body: JSON.stringify(data) }),
   健康: () => 请求<健康>('/health'),
   总览: () => 请求<总览>('/overview'),
+  系统信息: () => 请求<{
+    serverVersion: string; apiVersion: string; engineVersion: string; os: string; arch: string
+    driver: string; operatingSystem: string; ncpu: number; memTotal: number
+    containers: number; running: number; paused: number; stopped: number; images: number; projectRoot: string
+  }>('/system/info'),
   系统磁盘占用: () => 请求<{
     layersSize: number; imagesSize: number; containersSize: number; volumesSize: number; buildCacheSize: number
     imagesCount: number; containersCount: number; volumesCount: number; buildCacheCount: number
