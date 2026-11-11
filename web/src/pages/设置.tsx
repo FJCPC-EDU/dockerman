@@ -6,7 +6,7 @@ import { 镜像仓库设置 } from '../镜像仓库设置'
 import { 部署默认值设置 } from '../部署默认值设置'
 import { 认证设置 } from '../认证设置'
 
-const 主题名 = ['forest', 'violet', 'amber', 'periwinkle', 'magenta', 'mocha', 'orchid', 'tangerine']
+const 主题名 = ['forest', 'dark', 'violet', 'amber', 'periwinkle', 'magenta', 'mocha', 'orchid', 'tangerine']
 const 渠道类型中文: Record<string, string> = {
   webhook: '自定义 Webhook', wecom: '企业微信', ntfy: 'ntfy',
   gotify: 'Gotify', bark: 'Bark', pushplus: 'PushPlus',
@@ -21,7 +21,7 @@ const 渠道必填: Record<string, { 键: string; 标签: string }[]> = {
 }
 
 const 主题中文: Record<string, string> = {
-  forest: '森林绿', violet: '紫罗兰', amber: '琥珀', periwinkle: '长春花',
+  forest: '森林绿', dark: '夜间', violet: '紫罗兰', amber: '琥珀', periwinkle: '长春花',
   magenta: '品红', mocha: '摩卡', orchid: '兰花', tangerine: '橘橙',
 }
 
@@ -150,6 +150,21 @@ export function 设置页() {
     } catch (e) { 设错误((e as Error).message) }
   }
 
+  // 分类与搜索筛选:之前 分类/搜索 只改 state 不生效,这里真正过滤设置卡。
+  const 分类关键词: Record<string, string[]> = {
+    general: ['常规', '引擎连接', '关于与系统信息', '系统诊断', '外观', '主题', '内网地址'],
+    deployment: ['部署', '编排项目', '项目根目录', '部署默认值', '私有镜像仓库', '版本更新', '镜像'],
+    services: ['服务', '侧边栏显隐', '登录认证', 'AI 助手', '认证'],
+    notifications: ['通知', '渠道', '事件偏好', 'webhook', '企业微信', 'ntfy'],
+  }
+  function 显(分类键: string, 关键词: string): boolean {
+    if (分类 !== 分类键) return false
+    const q = 搜索.trim().toLowerCase()
+    if (!q) return true
+    const 词 = (关键词 + ' ' + (分类关键词[分类键] || []).join(' ')).toLowerCase()
+    return 词.includes(q)
+  }
+
   function 切主题() {
     const 下一个 = 主题名[(主题名.indexOf(主题) + 1) % 主题名.length]
     设主题(下一个)
@@ -182,7 +197,7 @@ export function 设置页() {
     {消息 && <div className="notice ok">✓ {消息}</div>}
     <div className="settings-grid">
       <div style={{ display: 'flex', flexDirection: 'column', gap: 12 }}>
-        <section className="card setting-card">
+        {显('general', '引擎连接 Docker Engine 地址 API 版本 内网地址') && <section className="card setting-card">
           <h2 className="section-title" style={{ marginBottom: 10 }}>引擎连接</h2>
           <div style={{ marginBottom: 10 }}>
             <div className="setting-label">Docker Engine 地址</div>
@@ -202,9 +217,9 @@ export function 设置页() {
                   title="点击复制" onClick={() => void 复制内网(a)}>{a}</button>)}
               </div>}
           </div>
-        </section>
+        </section>}
 
-        <section className="card setting-card">
+        {显('deployment', '编排项目 项目根目录 compose 文件名') && <section className="card setting-card">
           <h2 className="section-title" style={{ marginBottom: 10 }}>编排项目</h2>
           <div className="setting-row">
             <div><div className="setting-label">项目根目录</div><div className="setting-hint">每个子文件夹里放一份 compose 即视为一个项目</div></div>
@@ -213,9 +228,9 @@ export function 设置页() {
           <div className="setting-row">
             <div><div className="setting-label">识别的文件名</div><div className="setting-hint">compose.yaml / compose.yml / docker-compose.yml / docker-compose.yaml</div></div>
           </div>
-        </section>
+        </section>}
 
-        <section className="card setting-card">
+        {显('general', '关于 系统信息 引擎 API 操作系统 存储驱动 CPU 内存 容器 镜像') && <section className="card setting-card">
           <h2 className="section-title" style={{ marginBottom: 10 }}>关于与系统信息</h2>
           <div className="setting-row"><div className="setting-label">名称</div><div className="setting-hint">Dockerman</div></div>
           <div className="setting-row"><div className="setting-label">后端 / 前端</div><div className="setting-hint">Go · TypeScript + React</div></div>
@@ -228,11 +243,11 @@ export function 设置页() {
             <div className="setting-row"><div className="setting-label">CPU / 内存</div><div className="setting-hint">{系统信息.ncpu} 核 · {(系统信息.memTotal / 1024 ** 3).toFixed(1)} GB</div></div>
             <div className="setting-row"><div className="setting-label">容器 / 镜像</div><div className="setting-hint">{系统信息.containers} 个(运行 {系统信息.running}) · {系统信息.images} 个镜像</div></div>
           </> : <div className="setting-hint">正在读取引擎信息…</div>}
-        </section>
+        </section>}
       </div>
 
       <div style={{ display: 'flex', flexDirection: 'column', gap: 12 }}>
-        <section className="card setting-card">
+        {显('services', '服务配置 侧边栏显隐 导航页 端口') && <section className="card setting-card">
           <h2 className="section-title" style={{ marginBottom: 10 }}>服务配置</h2>
           <div className="setting-row" style={{ marginTop: 10 }}>
             <div><div className="setting-label">侧边栏显隐</div><div className="setting-hint">勾选后从侧边栏隐藏对应入口</div></div>
@@ -243,9 +258,9 @@ export function 设置页() {
               <input type="checkbox" checked={!隐藏侧栏[x.k]}
                 onChange={() => void 切侧栏(x.k)} />
             </label>)}
-        </section>
+        </section>}
 
-        <section className="card setting-card">
+        {显('general', '系统诊断 引擎连通性 Docker 版本 导出诊断包') && <section className="card setting-card">
           <h2 className="section-title" style={{ marginBottom: 10 }}>系统诊断</h2>
           {!诊断 ? <div className="setting-hint">读取中…</div> : <>
             <div className="setting-row"><div className="setting-label">引擎连通性</div>
@@ -260,17 +275,17 @@ export function 设置页() {
               <图标 名="下载" 尺寸={14} />导出诊断包
             </button>
           </>}
-        </section>
+        </section>}
 
-        <section className="card setting-card">
+        {显('general', '外观 主题配色 切换') && <section className="card setting-card">
           <h2 className="section-title" style={{ marginBottom: 10 }}>外观</h2>
           <div className="setting-row">
             <div><div className="setting-label">主题配色</div><div className="setting-hint">当前:{主题中文[主题] || 主题}</div></div>
             <button className="btn" onClick={切主题}><图标 名="月亮" 尺寸={14} />切换</button>
           </div>
-        </section>
+        </section>}
 
-        <section className="card setting-card">
+        {显('notifications', '通知渠道 事件偏好 定时任务失败 镜像可更新 部署完成 webhook') && <section className="card setting-card">
           <h2 className="section-title" style={{ marginBottom: 10 }}>通知渠道管理</h2>
           <div className="setting-hint" style={{ marginBottom: 8 }}>
             定时任务执行失败时会向所有启用的渠道推送消息
@@ -314,29 +329,29 @@ export function 设置页() {
             : <button className="btn" style={{ marginTop: 8 }} onClick={() => 设渠道草稿({ name: '', type: 'webhook', config: {} })}>
               <图标 名="加号" 尺寸={14} />添加渠道
             </button>}
-        </section>
+        </section>}
 
-        <section className="card setting-card">
+        {显('services', '登录认证 用户名 密码 退出登录') && <section className="card setting-card">
           <h2 className="section-title" style={{ marginBottom: 10 }}>登录认证</h2>
           <认证设置 on提示={设消息} />
-        </section>
+        </section>}
 
-        <section className="card setting-card">
+        {显('deployment', '部署默认值 PUID PGID 时区 媒体目录 端口范围') && <section className="card setting-card">
           <h2 className="section-title" style={{ marginBottom: 10 }}>部署默认值</h2>
           <部署默认值设置 on提示={设消息} />
-        </section>
+        </section>}
 
-        <section className="card setting-card">
+        {显('deployment', '私有镜像仓库 地址 用户名 密码') && <section className="card setting-card">
           <h2 className="section-title" style={{ marginBottom: 10 }}>私有镜像仓库</h2>
           <镜像仓库设置 on提示={设消息} />
-        </section>
+        </section>}
 
-        <section className="card setting-card">
+        {显('services', 'AI 助手 模型 连接 API Key 生成 compose') && <section className="card setting-card">
           <h2 className="section-title" style={{ marginBottom: 10 }}>AI 助手</h2>
           <AI设置 on提示={设消息} />
-        </section>
+        </section>}
 
-        <section className="card setting-card">
+        {显('deployment', '版本更新 当前镜像 当前版本 自更新 检查并更新') && <section className="card setting-card">
           <h2 className="section-title" style={{ marginBottom: 10 }}>版本更新</h2>
           {!更新信息
             ? <div className="setting-hint">读取部署信息…</div>
@@ -354,7 +369,7 @@ export function 设置页() {
                   <div><div className="setting-label">无法自更新</div><div className="setting-hint">{更新信息.reason}</div></div>
                 </div>}
             </>}
-        </section>
+        </section>}
       </div>
     </div>
   </div>

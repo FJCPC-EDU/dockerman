@@ -1,5 +1,9 @@
 # 直接使用 GHCR 上已构建好的镜像(由 .github/workflows/ghcr.yml 发布)。
 # 用法: docker compose pull && docker compose up -d --force-recreate
+#
+# PROJECT_ROOT: 宿主机上「已有 compose 项目」的根目录。面板会扫描该目录下每个子文件夹
+#   的 compose 文件作为编排项目,并允许在面板里直接编辑保存(因此是读写挂载,不是只读)。
+#   默认值即本机 NAS 的 Docker 项目根目录;换机器时在 .env 里改这一项即可。
 services:
   dockerman:
     image: ghcr.io/wjma-git/dockerman:latest
@@ -9,20 +13,22 @@ services:
       - "8080:8080"
     environment:
       TZ: Asia/Shanghai
+      PROJECT_ROOT: ${PROJECT_ROOT:-/vol1/1000/Docker}
     volumes:
       # 让面板管理宿主机的 Docker;编排页调用 docker compose 也依赖它
       - /var/run/docker.sock:/var/run/docker.sock
-      # 编排项目根目录:每个子文件夹放一份 compose 即视为一个项目
-      - ./project:/app/project
-      # 应用自身数据(导航条目等)
+      # 应用自身数据(导航条目、通知、历史等)
       - ./data:/app/data
       # 镜像加速与拉取代理由面板探测宿主机 Docker 配置(对齐 NAS 设备方式),探测不到时自动只读
       - /etc/docker:/etc/docker
-      # 宿主机已有 compose 项目根:同路径只读挂载(对齐原项目 ${PROJECT_ROOT}:${PROJECT_ROOT})。
-      # 容器标签 com.docker.compose.project.config_files 指向这里的宿主路径,
-      # 同路径挂载后面板才能读取已有编排内容。可用 .env 的 PROJECT_ROOT 覆盖;
-      # 默认值即本机 NAS 的 Docker 项目根目录。
-      - ${PROJECT_ROOT:-/vol1/1000/Docker}:${PROJECT_ROOT:-/vol1/1000/Docker}:ro
+      # 宿主机已有 compose 项目根:同路径「读写」挂载(对齐原项目 ${PROJECT_ROOT}:${PROJECT_ROOT})。
+      # 同路径是关键:容器标签 com.docker.compose.project.config_files 记的是宿主绝对路径,
+      # 只有同路径挂载面板才能读到并改写你的 compose 文件。
+      - ${PROJECT_ROOT:-/vol1/1000/Docker}:${PROJECT_ROOT:-/vol1/1000/Docker}
+    # 项目根指向同路径挂载点,扫描到的就是你自己子文件夹里的 compose。
+    command: ["-addr", "0.0.0.0:8080", "-engine", "unix:///var/run/docker.sock",
+              "-web", "/app/web/dist", "-project-root", "${PROJECT_ROOT:-/vol1/1000/Docker}",
+              "-data", "/app/data"]
     healthcheck:
       test: ["CMD-SHELL", "wget -qO- http://127.0.0.1:8080/api/health || exit 1"]
       interval: 30s

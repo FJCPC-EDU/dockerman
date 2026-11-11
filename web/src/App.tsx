@@ -16,7 +16,7 @@ import { 数据卷页, 网络页 } from './pages/卷与网络'
 import { 端口页 } from './pages/端口'
 import { 设置页 } from './pages/设置'
 
-const 主题列表 = ['forest', 'violet', 'amber', 'periwinkle', 'magenta', 'mocha', 'orchid', 'tangerine']
+const 主题列表 = ['forest', 'dark', 'violet', 'amber', 'periwinkle', 'magenta', 'mocha', 'orchid', 'tangerine']
 
 export default function App() {
   // 认证门禁:默认关闭时 null 状态直接放行;开启后校验令牌,失败显示登录页。
