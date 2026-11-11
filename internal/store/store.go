@@ -190,6 +190,21 @@ func (s *Store) DeleteNavOverride(key string) error {
 	return s.save()
 }
 
+// DeleteNavOverrides 批量删除覆盖项(返回实际删除数)。
+func (s *Store) DeleteNavOverrides(keys []string) (int, error) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	n := 0
+	for _, k := range keys {
+		if _, ok := s.data.NavOverrides[k]; ok {
+			delete(s.data.NavOverrides, k)
+			n++
+		}
+	}
+	if n == 0 { return 0, nil }
+	return n, s.save()
+}
+
 // ---------- 端口备注 ----------
 
 func (s *Store) PortNotes() map[string]string {

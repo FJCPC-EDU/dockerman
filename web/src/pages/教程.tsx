@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import { api } from '../api'
 import { 搜索框, 用操作, 提示条, 表单弹窗 } from '../ui'
 import { 图标 } from '../icons'
@@ -30,28 +30,33 @@ export function 教程页() {
   const [配置中, 设配置中] = useState(false)
   const [提交中, 设提交中] = useState(false)
   const [已读集合, 设已读集合] = useState<Record<string, boolean>>({})
+  const 已读引用 = useRef<Record<string, boolean>>({})
+  const 设已读 = (v: Record<string, boolean>) => { 已读引用.current = v; 设已读集合(v) }
   const { 错误: 操作错误, 消息, 执行 } = 用操作()
 
-  // 已读状态存 KV(跨设备/重建容器不丢),打开文章时标记。
+  // 已读状态存 KV(跨设备/重建容器不丢)。加载时合并而非覆盖,
+  // 避免异步 KV 响应晚于「打开文章自动标记」而把刚写入的已读冲掉。
   useEffect(() => {
     api.读取KV().then(kv => {
-      try { 设已读集合(JSON.parse(kv['tutorials.read'] || '{}')) } catch { /* 忽略损坏配置 */ }
+      let 远端: Record<string, boolean> = {}
+      try { 远端 = JSON.parse(kv['tutorials.read'] || '{}') } catch { /* 忽略损坏配置 */ }
+      设已读({ ...远端, ...已读引用.current })
     }).catch(() => {})
   }, [])
   async function 标记已读(slug: string) {
-    if (已读集合[slug]) return
-    const 新 = { ...已读集合, [slug]: true }
-    设已读集合(新)
-    await api.写KV('tutorials.read', JSON.stringify(新)).catch(() => {})
+    if (已读引用.current[slug]) return
+    const 新 = { ...已读引用.current, [slug]: true }
+    设已读(新)
+    await api.写KV('tutorials.read', JSON.stringify(已读引用.current)).catch(() => {})
   }
   async function 全部已读() {
-    const 新: Record<string, boolean> = { ...已读集合 }
+    const 新: Record<string, boolean> = { ...已读引用.current }
     for (const a of 列表) 新[a.slug] = true
-    设已读集合(新)
-    await api.写KV('tutorials.read', JSON.stringify(新)).catch(() => {})
+    设已读(新)
+    await api.写KV('tutorials.read', JSON.stringify(已读引用.current)).catch(() => {})
   }
   async function 清除已读() {
-    设已读集合({})
+    设已读({})
     await api.写KV('tutorials.read', '{}').catch(() => {})
   }
 

@@ -15,7 +15,7 @@ export function 导航页() {
   const [编辑中, 设编辑中] = useState<导航项 | null>(null)
   const [提交中, 设提交中] = useState(false)
   const [载入中, 设载入中] = useState(true)
-  const { 错误, 消息, 执行 } = 用操作()
+  const { 错误, 消息, 执行, 设消息 } = 用操作()
 
   const 刷新 = () => {
     设载入中(true)
@@ -52,6 +52,14 @@ export function 导航页() {
       })
       await 刷新()
     }, it.hidden ? '「' + it.title + '」已恢复显示' : '「' + it.title + '」已隐藏')
+  }
+
+  async function 重建() {
+    await 执行('rebuild', async () => {
+      const r = await api.重建导航()
+      await 刷新()
+      设消息(r.message + (r.removed ? ` · 清理 ${r.removed} 个失效配置` : ' · 无失效配置'))
+    })
   }
 
   async function 加分类() {
@@ -131,6 +139,8 @@ export function 导航页() {
         </button>
         <div className="spacer" />
         <span className="chip chip-gray">来自运行中容器的端口</span>
+        <button className="btn" title="清理已不存在容器的导航配置" onClick={() => void 重建()}>
+          <图标 名="重放" 尺寸={14} />重建导航</button>
         <button className="btn" onClick={() => 设分类弹窗(true)}><图标 名="设置" 尺寸={14} />分类管理</button>
         <button className="icon-btn" title="刷新" onClick={() => { 设搜索(''); 刷新() }}>
           <图标 名="刷新" 尺寸={15} />

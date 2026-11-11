@@ -170,6 +170,27 @@ func (s *Server) listNavigationCategories(w http.ResponseWriter, _ *http.Request
 	writeJSON(w, http.StatusOK, out)
 }
 
+// rebuildNavigation 重建自动导航:清理「容器已不存在但覆盖项还在」的孤儿配置。
+// 对齐原项目 POST /system/navigation/rebuild。
+func (s *Server) rebuildNavigation(w http.ResponseWriter, r *http.Request) {
+	containers, err := s.engine().ListContainers(r.Context(), true)
+	if err != nil { engineError(w, err); return }
+	存在 := map[string]bool{}
+	for _, c := range containers { 存在[c.Name()] = true }
+	孤儿 := []string{}
+	for k := range s.Store.NavOverrides() {
+		if !存在[k] { 孤儿 = append(孤儿, k) }
+	}
+	删除数, err := s.Store.DeleteNavOverrides(孤儿)
+	if err != nil { writeError(w, http.StatusInternalServerError, err.Error()); return }
+	writeJSON(w, http.StatusOK, map[string]any{
+		"message": "导航重建完成",
+		"removed": 删除数,
+		"orphans": 孤儿,
+		"kept":    len(存在),
+	})
+}
+
 // setNavigationCategories 保存自定义分类列表(逗号分隔)。
 func (s *Server) setNavigationCategories(w http.ResponseWriter, r *http.Request) {
 	var req struct {

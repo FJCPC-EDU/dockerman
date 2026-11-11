@@ -276,6 +276,7 @@ export const api = {
   执行任务: (id: number) => 请求<{ message: string }>('/tasks/' + id + '/run', { method: 'POST' }),
   启用任务: (id: number, enabled: boolean) => 请求<{ message: string; enabled: boolean }>('/tasks/' + id + '/enabled', { method: 'POST', body: JSON.stringify({ enabled }) }),
   导航列表: (includeHidden = false) => 请求<导航项[]>('/navigation' + (includeHidden ? '?includeHidden=1' : '')),
+  重建导航: () => 请求<{ message: string; removed: number; orphans: string[]; kept: number }>('/navigation/rebuild', { method: 'POST' }),
   导航分类: () => 请求<string[]>('/navigation/categories'),
   保存导航分类: (categories: string[]) => 请求<{ message: string; categories: string[] }>('/navigation/categories', { method: 'PUT', body: JSON.stringify({ categories }) }),
   保存导航覆盖: (container: string, data: { title?: string; lanUrl?: string; wanUrl?: string; category?: string; hidden?: boolean }) => 请求<{ message: string }>('/navigation/' + encodeURIComponent(container), { method: 'PUT', body: JSON.stringify(data) }),
