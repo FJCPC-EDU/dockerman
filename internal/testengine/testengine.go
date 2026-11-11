@@ -258,7 +258,14 @@ func (s *State) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		})
 	case strings.HasPrefix(p, "/images/") && strings.HasSuffix(p, "/json"):
 		id := segment(p, "/images/", "/json")
-		if i, ok := s.images[id]; ok { write(w, i) } else { fail(w, 404, "没有这个镜像: "+id) }
+		if i, ok := s.images[id]; ok { write(w, i); return }
+		// 真实 Docker 允许按引用名(含 tag)inspect;按 RepoTags 匹配
+		for _, i := range s.images {
+			for _, t := range i.RepoTags {
+				if t == id { write(w, i); return }
+			}
+		}
+		fail(w, 404, "没有这个镜像: "+id)
 	case p == "/images/create" && r.Method == http.MethodPost:
 		ref := q.Get("fromImage")
 		if ref == "" { fail(w, 400, "缺少 fromImage"); return }

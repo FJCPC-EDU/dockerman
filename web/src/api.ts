@@ -128,6 +128,11 @@ export const api = {
   镜像源测速: (url: string) => 请求<{
     url: string; status: string; latencyMs: number; httpStatus?: number; error?: string; checkedAt: string
   }>('/images/mirrors/check', { method: 'POST', body: JSON.stringify({ url }) }),
+  读GHCR加速: () => 请求<{
+    enabled: boolean; mirror: string; resolvePreview: { before: string; after: string }
+  }>('/images/ghcr-acceleration'),
+  保存GHCR加速: (data: { enabled: boolean; mirror: string }) =>
+    请求<{ message: string; enabled: boolean; mirror: string }>('/images/ghcr-acceleration', { method: 'PUT', body: JSON.stringify(data) }),
   镜像仓库列表: () => 请求<{ registries: {
     name: string; url: string; username: string; password: string; passwordSet: boolean; isDefault: boolean; updatedAt: string
   }[] }>('/image-registry'),

@@ -137,7 +137,14 @@ func (s *Server) pullImage(w http.ResponseWriter, r *http.Request) {
 	w.Header().Set("Cache-Control", "no-store")
 	w.WriteHeader(http.StatusOK)
 	flusher, _ := w.(http.Flusher)
-	err := s.engine().PullImage(r.Context(), req.Image, func(p engine.PullProgress) {
+	原镜像 := req.Image
+	拉取镜像 := ghcrResolve(读GHCR(s), 原镜像)
+	加速 := 拉取镜像 != 原镜像
+	if 加速 {
+		_ = json.NewEncoder(w).Encode(map[string]string{"status": "GHCR 加速: " + 原镜像 + " → " + 拉取镜像})
+		if flusher != nil { flusher.Flush() }
+	}
+	err := s.engine().PullImage(r.Context(), 拉取镜像, func(p engine.PullProgress) {
 		_ = json.NewEncoder(w).Encode(p)
 		if flusher != nil { flusher.Flush() }
 	})
@@ -145,6 +152,20 @@ func (s *Server) pullImage(w http.ResponseWriter, r *http.Request) {
 		_ = json.NewEncoder(w).Encode(map[string]string{"error": err.Error()})
 		if flusher != nil { flusher.Flush() }
 		return
+	}
+	// 加速拉取的是镜像源标签,拉成功后打回用户请求的 ghcr.io 原始标签。
+	// 对齐原项目:改写不该让用户看到镜像源仓库名。
+	if 加速 && !strings.Contains(原镜像, "@") {
+		repo, tag := 拆分镜像引用(原镜像)
+		if raw, e := s.engine().InspectImage(r.Context(), 拉取镜像); e == nil {
+			var info struct{ ID string `json:"Id"` }
+			if json.Unmarshal(raw, &info) == nil && info.ID != "" {
+				if e := s.engine().TagImage(r.Context(), info.ID, repo, tag); e != nil {
+					_ = json.NewEncoder(w).Encode(map[string]string{"status": "保留原始标签失败: " + e.Error()})
+					if flusher != nil { flusher.Flush() }
+				}
+			}
+		}
 	}
 	_ = json.NewEncoder(w).Encode(map[string]string{"status": "拉取完成"})
 	if flusher != nil { flusher.Flush() }

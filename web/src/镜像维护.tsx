@@ -24,6 +24,10 @@ export function 镜像维护弹窗({ 打开, 关闭, on提示 }: { 打开: boole
   const [no代理, 设No代理] = useState('')
   const [测速结果, 设测速结果] = useState<Record<string, { status: string; latencyMs: number; httpStatus?: number; error?: string }>>({})
   const [测速中, 设测速中] = useState('')
+  const [GHCR启用, 设GHCR启用] = useState(false)
+  const [GHCR源, 设GHCR源] = useState('')
+  const [GHCR预览, 设GHCR预览] = useState<{ before: string; after: string } | null>(null)
+  const [GHCR保存中, 设GHCR保存中] = useState(false)
 
   useEffect(() => {
     if (!打开) return
@@ -35,6 +39,9 @@ export function 镜像维护弹窗({ 打开, 关闭, on提示 }: { 打开: boole
       设HTTPS代理(c.proxies?.['https-proxy'] ?? '')
       设No代理(c.proxies?.['no-proxy'] ?? '')
     }).catch(e => 设错误(e.message))
+    api.读GHCR加速().then(c => {
+      设GHCR启用(c.enabled); 设GHCR源(c.mirror); 设GHCR预览(c.resolvePreview)
+    }).catch(() => {})
   }, [打开])
 
   if (!打开) return null
@@ -48,6 +55,16 @@ export function 镜像维护弹窗({ 打开, 关闭, on提示 }: { 打开: boole
     } catch (e) {
       设测速结果(prev => ({ ...prev, [u]: { status: '失败', latencyMs: 0, error: (e as Error).message } }))
     } finally { 设测速中('') }
+  }
+
+  async function 保存GHCR() {
+    设GHCR保存中(true); 设错误('')
+    try {
+      const r = await api.保存GHCR加速({ enabled: GHCR启用, mirror: GHCR源 })
+      on提示(r.message)
+      const c = await api.读GHCR加速()
+      设GHCR预览(c.resolvePreview)
+    } catch (e) { 设错误((e as Error).message) } finally { 设GHCR保存中(false) }
   }
 
   async function 保存() {
@@ -114,7 +131,28 @@ export function 镜像维护弹窗({ 打开, 关闭, on提示 }: { 打开: boole
           </div>}
         </label>
 
-        <div className="form-label" style={{ marginTop: 4 }}>拉取代理</div>
+        <div className="info-card" style={{ marginBottom: 0, marginTop: 12 }}>
+          <div className="info-card-title">GHCR 加速(仅作用于 ghcr.io 镜像,无需重启 Docker)</div>
+          <label className="setting-row" style={{ cursor: 'pointer' }}>
+            <div className="setting-label">启用 GHCR 加速</div>
+            <input type="checkbox" checked={GHCR启用} onChange={e => 设GHCR启用(e.target.checked)} />
+          </label>
+          <div style={{ display: 'flex', gap: 8, marginTop: 6 }}>
+            <input className="input" style={{ flex: 1 }} value={GHCR源} onChange={e => 设GHCR源(e.target.value)}
+              placeholder="https://ghcr 加速源域名" aria-label="GHCR 加速源" />
+            <button className="btn btn-primary" disabled={GHCR保存中} onClick={() => void 保存GHCR()}>
+              {GHCR保存中 ? '保存中…' : '保存 GHCR 设置'}</button>
+          </div>
+          <div className="setting-hint" style={{ marginTop: 6 }}>
+            拉取 ghcr.io 镜像时自动改用加速源,成功后保留原始 ghcr.io 标签。仅支持公开镜像,私有镜像请关闭。
+          </div>
+          {GHCR预览 && <div className="info-row" style={{ marginTop: 6 }}>
+            <span className="info-k">改写预览</span>
+            <span className="info-v mono" style={{ flex: 1, fontSize: '.7rem' }}>{GHCR预览.before} → {GHCR预览.after}</span>
+          </div>}
+        </div>
+
+        <div className="form-label" style={{ marginTop: 12 }}>拉取代理</div>
         <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 10 }}>
           <label className="form-field"><span className="form-label">HTTP 代理</span>
             <input className="input" value={http代理} onChange={e => 设HTTP代理(e.target.value)} placeholder="http://127.0.0.1:7890" disabled={!配置?.writable} /></label>
