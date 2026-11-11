@@ -343,6 +343,15 @@ func (s *Server) listProjects(w http.ResponseWriter, r *http.Request) {
 	if err != nil { writeError(w, http.StatusInternalServerError, "扫描项目目录失败: "+err.Error()); return }
 
 	found := s.composeProjectsFromContainers(r.Context())
+	// 标签里的 config_files 才是「正在运行的那份 compose」的真相。
+	// 同名项目若目录扫描也命中(可能是残留/重复目录),一律以标签为准,
+	// 否则面板会去编辑另一份文件,用户改了却不生效。
+	for i := range items {
+		if info, ok := found[items[i].Name]; ok && info.ConfigFile != "" {
+			items[i].ComposeFile = info.ConfigFile
+			if info.WorkingDir != "" { items[i].Root = info.WorkingDir }
+		}
+	}
 	seen := map[string]bool{}
 	for i := range items { seen[items[i].Name] = true }
 	for name, info := range found {
@@ -432,35 +441,66 @@ func (s *Server) getProject(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, http.StatusOK, p)
 }
 
-func (s *Server) getProjectCompose(w http.ResponseWriter, r *http.Request) {
-	name := r.PathValue("name")
-	content, err := s.Projects.ReadCompose(name)
-	if err != nil {
-		// 目录扫描不到时(NAS 项目根挂载到别处),回退到容器 compose 标签里的宿主路径。
-		// 该路径已由 /etc/docker 相同的 bind mount 可见,只按标签读取,不接受用户传入路径。
-		if info, ok := s.composeProjectsFromContainers(r.Context())[name]; ok && info.ConfigFile != "" {
-			for _, f := range strings.Split(info.ConfigFile, ",") {
-				if b, e := os.ReadFile(strings.TrimSpace(f)); e == nil {
-					content, err = string(b), nil
-					break
-				}
-			}
+// composeFilesOf 把标签里的 config_files(可能是逗号分隔的覆盖链)规整为路径列表。
+func composeFilesOf(raw string) []string {
+	out := []string{}
+	for _, f := range strings.Split(raw, ",") {
+		if f = strings.TrimSpace(f); f != "" {
+			out = append(out, f)
 		}
 	}
-	if errors.Is(err, project.ErrInvalidName) { writeError(w, http.StatusBadRequest, err.Error()); return }
-	if err != nil { writeError(w, http.StatusNotFound, "项目不存在或无法读取 compose"); return }
-	writeJSON(w, http.StatusOK, map[string]string{"compose": content})
+	return out
+}
+
+// resolvedComposePath 解析某项目「正在运行的那份 compose」文件路径:
+// 优先用容器标签里的宿主路径(NAS 同路径读写挂载后可直接读写),
+// 其次退回项目根目录扫描结果。只接受标签/本地扫描给出的路径,不接受请求方传入。
+func (s *Server) resolvedComposePath(ctx context.Context, name string) (string, error) {
+	if info, ok := s.composeProjectsFromContainers(ctx)[name]; ok {
+		for _, f := range composeFilesOf(info.ConfigFile) {
+			if _, err := os.Stat(f); err == nil {
+				return f, nil
+			}
+		}
+		if info.ConfigFile != "" { return "", errors.New("compose 文件在容器内不可读: " + info.ConfigFile) }
+	}
+	p, err := s.Projects.Get(name)
+	if err != nil { return "", err }
+	return p.ComposeFile, nil
+}
+
+func (s *Server) getProjectCompose(w http.ResponseWriter, r *http.Request) {
+	name := r.PathValue("name")
+	构建错误 := error(nil)
+	路径, err := s.resolvedComposePath(r.Context(), name)
+	if err == nil {
+		if b, e := os.ReadFile(路径); e == nil {
+			writeJSON(w, http.StatusOK, map[string]string{"compose": string(b), "file": 路径})
+			return
+		} else { 构建错误 = e }
+	} else { 构建错误 = err }
+	if errors.Is(构建错误, project.ErrInvalidName) {
+		writeError(w, http.StatusBadRequest, 构建错误.Error()); return
+	}
+	writeError(w, http.StatusNotFound, "项目不存在或无法读取 compose")
 }
 
 func (s *Server) saveProjectCompose(w http.ResponseWriter, r *http.Request) {
 	var req struct { Compose string `json:"compose"` }
 	if err := decodeJSON(r, &req); err != nil { writeError(w, http.StatusBadRequest, err.Error()); return }
-	if err := s.Projects.SaveCompose(r.PathValue("name"), req.Compose); err != nil {
-		writeError(w, http.StatusBadRequest, err.Error()); return
+	name := r.PathValue("name")
+	// 写到「正在运行的那份 compose」,而不是同名残留目录里的另一份。
+	路径, err := s.resolvedComposePath(r.Context(), name)
+	if err != nil {
+		if errors.Is(err, project.ErrInvalidName) { writeError(w, http.StatusBadRequest, err.Error()); return }
+		writeError(w, http.StatusNotFound, "项目不存在: "+err.Error()); return
+	}
+	if err := os.WriteFile(路径, []byte(req.Compose), 0o644); err != nil {
+		writeError(w, http.StatusBadRequest, "写入 compose 失败: "+err.Error()); return
 	}
 	// 保存成功后留一份配置历史,便于回滚
-	s.applySnapshot(r.PathValue("name"), req.Compose)
-	writeJSON(w, http.StatusOK, map[string]string{"message": "编排内容已保存"})
+	s.applySnapshot(name, req.Compose)
+	writeJSON(w, http.StatusOK, map[string]string{"message": "编排内容已保存", "file": 路径})
 }
 
 // projectAction 调用 docker compose CLI。CLI 不可用时明确报错,不假装成功。
@@ -471,12 +511,14 @@ func (s *Server) projectAction(w http.ResponseWriter, r *http.Request) {
 	}
 	p, err := s.Projects.Get(name)
 	if err != nil { writeError(w, http.StatusNotFound, "项目不存在"); return }
+	配置, err := s.resolvedComposePath(r.Context(), name)
+	if err != nil { 配置 = p.ComposeFile }
 	if _, err := exec.LookPath("docker"); err != nil {
 		writeError(w, http.StatusBadRequest, "未找到 docker 命令,无法执行编排操作"); return
 	}
-	args := append([]string{"compose", "-p", p.Name, "-f", p.ComposeFile}, actionToComposeArgs(action)...)
+	args := append([]string{"compose", "-p", p.Name, "-f", 配置}, actionToComposeArgs(action)...)
 	cmd := exec.CommandContext(r.Context(), "docker", args...)
-	cmd.Dir = filepath.Dir(p.ComposeFile)
+	cmd.Dir = filepath.Dir(配置)
 	out, err := cmd.CombinedOutput()
 	if err != nil {
 		writeError(w, http.StatusBadGateway, "编排命令执行失败: "+string(out)); return
