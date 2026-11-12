@@ -1,0 +1,26 @@
+# dockerman：单服务，管理当前宿主机的 Docker Engine（不是 Docker-in-Docker）
+# 首次部署前在宿主机准备两个目录：mkdir -p /opt/stacks ./data
+# 如需更换 Compose 根目录：必须同时修改 DOCKERMAN_COMPOSE_ROOT 与下面 /opt/stacks 挂载的两侧路径，
+# 且宿主机路径与容器内路径保持完全一致（绝对路径），否则 docker compose -f 解析出的相对
+# bind mount 会落到错误位置。改完执行 docker compose up -d --build 重建。
+services:
+  dockerman:
+    image: dockerman:local # 本地源码构建产生的标签，不代表存在公开镜像
+    build: .
+    container_name: dockerman
+    restart: unless-stopped
+    ports:
+      - "10001:10001"
+    volumes:
+      # 挂载 socket = 把宿主机 Docker 守护进程控制权交给容器，见 README 风险说明
+      - /var/run/docker.sock:/var/run/docker.sock
+      - /opt/stacks:/opt/stacks
+      # ./data 是宿主机源码目录下的 bind 挂载（不是命名卷），便于直接备份 /data
+      - ./data:/data
+    healthcheck:
+      # 只判断应用存活；/api/health/ready 才检查 Docker 后端可用状态
+      test: ["CMD-SHELL", "wget -qO- http://127.0.0.1:10001/api/health || exit 1"]
+      interval: 30s
+      timeout: 5s
+      start_period: 20s
+      retries: 3

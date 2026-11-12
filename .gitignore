@@ -1,33 +1,9 @@
-# 本地工具链与缓存(全部装在项目内,不入库)
-.tools/go/
-.tools/*.exe
-.tools/*.log
-.tools/*.err
-.tools/*.zip
-# 浏览器抓取产物:含第三方页面内容,不入库
-.tools/shots/
-.tools/preview/
-.tools/browser/node_modules/
-.tools/browser/*.json
-.gopath/
-.gocache/
-.gotmp/
-.npm-cache/
+/data/
+/toolchain/
+*.db
+*.db-shm
+*.db-wal
 web/node_modules/
 web/dist/
-.e2e-data/
-data/
-*.exe
-
-web/tsconfig.tsbuildinfo
-
-# 编排项目目录(用户数据,宿主机映射)。仅忽略仓库根目录下的 project/,
-# 不能写成 project/ —— 那样会把 internal/project 源码也一起忽略。
-/project/
-# ԭ��ĿԴ��:�����ع��ܶ�����,�������
-.tools/reference/
-.tools/fetch-reference.mjs
-.tools/inspect-image.mjs
-.npmcache/
-.vitetmp/
-dockerman.exe~
+internal/frontend/dist/*
+!internal/frontend/dist/index.html

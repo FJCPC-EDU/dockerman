@@ -1,0 +1,89 @@
+import { useEffect, useState } from 'react'
+import { api, ApiError, type Run } from '../api'
+import { fmtDuration, fmtTime } from '../lib'
+import StateBlock, { classifyError } from './StateBlock'
+import StatusTag from './StatusTag'
+
+export default function LogPanel({ runId, title = '执行日志', onDone, onCancel }: {
+  runId: number | null
+  title?: string
+  onDone?: (run: Run) => void
+  onCancel?: () => void
+}) {
+  const [run, setRun] = useState<Run | null>(null)
+  const [error, setError] = useState<ApiError | null>(null)
+  const [loading, setLoading] = useState(false)
+  const [follow, setFollow] = useState(true)
+
+  useEffect(() => {
+    setRun(null)
+    setError(null)
+    if (runId === null) return
+    let alive = true
+    let doneCalled = false
+    let timer = 0
+    const poll = async () => {
+      setLoading(true)
+      try {
+        const r = await api.get<Run>(`/api/runs/${encodeURIComponent(runId)}`)
+        if (!alive) return
+        setRun(r)
+        setError(null)
+        setLoading(false)
+        if (r.status !== 'running') {
+          if (!doneCalled) { doneCalled = true; onDone?.(r) }
+          return
+        }
+      } catch (e: unknown) {
+        if (!alive) return
+        setError(e instanceof ApiError ? e : new ApiError(0, String(e)))
+        setLoading(false)
+      }
+      timer = window.setTimeout(poll, 1000)
+    }
+    void poll()
+    return () => { alive = false; window.clearTimeout(timer) }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [runId])
+
+  async function cancel() {
+    if (runId === null || !run || run.status !== 'running') return
+    try {
+      await api.post(`/api/runs/${encodeURIComponent(runId)}/cancel`)
+      onCancel?.()
+    } catch { /* 错误已由统一封装提示 */ }
+  }
+
+  if (runId === null) return null
+  const kind = run === null && loading ? 'loading' : classifyError(error)
+  return (
+    <section className="log-panel" aria-label={title}>
+      <div className="log-head">
+        <h4>{title}</h4>
+        <span className="mono text-muted">任务 ID：{runId}</span>
+        {run && <StatusTag value={run.status} />}
+        {run?.status === 'running' && (
+          <button type="button" className="btn btn-secondary btn-sm" onClick={() => void cancel()}>取消执行</button>
+        )}
+        <button type="button" className="btn btn-secondary btn-sm" onClick={() => setFollow((v) => !v)}>
+          {follow ? '暂停滚动' : '恢复滚动'}
+        </button>
+      </div>
+      {run && (
+        <dl className="log-meta">
+          <div><dt>来源</dt><dd>{run.source || '—'}</dd></div>
+          <div><dt>类型 / 目标</dt><dd>{run.kind || '—'} / {run.target || '—'}</dd></div>
+          <div><dt>开始</dt><dd>{fmtTime(run.started)}</dd></div>
+          <div><dt>结束</dt><dd>{fmtTime(run.finished)}</dd></div>
+          <div><dt>耗时</dt><dd>{fmtDuration(run.started, run.finished)}</dd></div>
+          <div><dt>结果</dt><dd>{run.error || (run.status === 'running' ? '执行中…' : '—')}</dd></div>
+        </dl>
+      )}
+      {kind && <StateBlock kind={kind} message={error?.message} />}
+      <pre className="log-body" ref={(el) => { if (el && follow) el.scrollTop = el.scrollHeight }}>
+        {run?.log || (run?.status === 'running' ? '等待日志输出…' : '（无日志内容）')}
+      </pre>
+      <div className="log-note">日志来自后端真实记录；敏感值由后端脱敏后展示。</div>
+    </section>
+  )
+}

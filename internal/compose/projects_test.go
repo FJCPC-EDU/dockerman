@@ -1,0 +1,127 @@
+package compose
+
+import (
+	"context"
+	"os"
+	"path/filepath"
+	"strings"
+	"testing"
+
+	"dockerman/internal/store"
+)
+
+func newProjectStore(t *testing.T) (*ManagerStore, string) {
+	t.Helper()
+	base := t.TempDir()
+	root := filepath.Join(base, "compose")
+	db, err := store.Open(filepath.Join(base, "db"))
+	if err != nil {
+		t.Fatalf("store.Open: %v", err)
+	}
+	t.Cleanup(func() { _ = db.Close() })
+	ms, err := NewWithStore(root, db)
+	if err != nil {
+		t.Fatalf("NewWithStore: %v", err)
+	}
+	return ms, root
+}
+
+func writeProjectFile(t *testing.T, root, dir, name, content string) {
+	t.Helper()
+	d := filepath.Join(root, dir)
+	if err := os.MkdirAll(d, 0755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(d, name), []byte(content), 0644); err != nil {
+		t.Fatal(err)
+	}
+}
+
+func TestConfigureSelection(t *testing.T) {
+	ms, root := newProjectStore(t)
+	ctx := context.Background()
+	const good = "services:\n  web:\n    image: nginx"
+	writeProjectFile(t, root, "proj", "compose.yaml", good)
+	writeProjectFile(t, root, "proj", "docker-compose.yml", good)
+	writeProjectFile(t, root, "proj", "compose.override.yaml", good)
+
+	if _, _, err := ms.Selection(ctx, "proj"); err == nil || !strings.Contains(err.Error(), "多个候选主文件") {
+		t.Fatalf("多个主文件且未确认应报「多个候选主文件」: %v", err)
+	}
+	got, err := ms.Configure(ctx, "proj", Files{Selected: []string{"compose.yaml", "compose.override.yaml"}, Profile: []string{"prod"}, Project: "my_proj-1"})
+	if err != nil {
+		t.Fatalf("Configure: %v", err)
+	}
+	if len(got.Selected) != 2 || got.Selected[0] != "compose.yaml" || got.Selected[1] != "compose.override.yaml" || got.Project != "my_proj-1" || len(got.Profile) != 1 {
+		t.Fatalf("Configure 返回 = %+v", got)
+	}
+	f, abs, err := ms.Selection(ctx, "proj")
+	if err != nil {
+		t.Fatalf("Configure 后 Selection: %v", err)
+	}
+	if !filepath.IsAbs(abs) || !strings.HasSuffix(abs, "proj") {
+		t.Errorf("Selection 返回路径不是项目绝对路径: %q", abs)
+	}
+	if len(f.Selected) != 2 || f.Selected[0] != "compose.yaml" || f.Project != "my_proj-1" {
+		t.Errorf("Selection 未返回确认组合: %+v", f)
+	}
+
+	if _, err := ms.Configure(ctx, "proj", Files{}); err == nil || !strings.Contains(err.Error(), "必须至少选择一个主文件") {
+		t.Errorf("空 Selected 应报错: %v", err)
+	}
+	if _, err := ms.Configure(ctx, "proj", Files{Selected: []string{"missing.yaml"}}); err == nil || !strings.Contains(err.Error(), "文件不存在") {
+		t.Errorf("不存在文件应报错: %v", err)
+	}
+	if _, err := ms.Configure(ctx, "proj", Files{Selected: []string{"compose.yaml"}, Project: "bad.name"}); err == nil || !strings.Contains(err.Error(), "项目名不合法") {
+		t.Errorf("非法项目名应报错: %v", err)
+	}
+}
+
+func TestSelectionSingleMain(t *testing.T) {
+	ms, root := newProjectStore(t)
+	ctx := context.Background()
+	const good = "services:\n  web:\n    image: nginx"
+	writeProjectFile(t, root, "single", "compose.yaml", good)
+	writeProjectFile(t, root, "single", "compose.override.yml", good)
+	f, _, err := ms.Selection(ctx, "single")
+	if err != nil {
+		t.Fatalf("单主文件 Selection: %v", err)
+	}
+	if len(f.Selected) != 2 || f.Selected[0] != "compose.yaml" || f.Selected[1] != "compose.override.yml" {
+		t.Fatalf("单主文件应自动带上 override: %+v", f)
+	}
+	if _, _, err := ms.Selection(ctx, "empty"); err == nil || !strings.Contains(err.Error(), "没有受支持的 Compose 文件") {
+		t.Errorf("空目录应报错: %v", err)
+	}
+}
+
+func TestValidProjectName(t *testing.T) {
+	valid := []string{"a", "A", "0", "my_proj-1", strings.Repeat("a", 64)}
+	for _, s := range valid {
+		if !validProjectName(s) {
+			t.Errorf("validProjectName(%q) 应为 true", s)
+		}
+	}
+	invalid := []string{"", strings.Repeat("a", 65), "a.b", "a/b", `a\b`, "a b", "中文", "a:b", "a@b"}
+	for _, s := range invalid {
+		if validProjectName(s) {
+			t.Errorf("validProjectName(%q) 应为 false", s)
+		}
+	}
+}
+
+func TestCandidatesAndFilterExisting(t *testing.T) {
+	mains, overrides := candidates([]string{"compose.yaml", "compose.override.yaml", "docker-compose.yml", "notes.txt"})
+	if len(mains) != 2 || mains[0] != "compose.yaml" || mains[1] != "docker-compose.yml" {
+		t.Errorf("candidates mains = %v", mains)
+	}
+	if len(overrides) != 1 || overrides[0] != "compose.override.yaml" {
+		t.Errorf("candidates overrides = %v", overrides)
+	}
+	if got := filterExisting([]string{"compose.yaml", "gone.yaml", "notes.txt"}, []string{"compose.yaml", "notes.txt"}); len(got) != 2 || got[0] != "compose.yaml" || got[1] != "notes.txt" {
+		t.Errorf("filterExisting = %v", got)
+	}
+	if !contains([]string{"a", "b"}, "b") || contains([]string{"a"}, "z") {
+		t.Error("contains 行为异常")
+	}
+}

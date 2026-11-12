@@ -1,0 +1,108 @@
+import { useEffect, useRef, useState, type DependencyList } from 'react'
+import { ApiError } from './api'
+
+export type Tone = 'error' | 'warning' | 'info' | 'success'
+type NoticeListener = (message: string, tone: Tone) => void
+const noticeListeners = new Set<NoticeListener>()
+export function subscribeNotice(l: NoticeListener): () => void {
+  noticeListeners.add(l)
+  return () => { noticeListeners.delete(l) }
+}
+export function notify(message: string, tone: Tone = 'info'): void {
+  noticeListeners.forEach((l) => l(message, tone))
+}
+
+export interface LoadState<T> {
+  data: T | null
+  error: ApiError | null
+  loading: boolean
+  reload: () => void
+  setData: (d: T | null) => void
+}
+
+export function useLoad<T>(loader: () => Promise<T>, deps: DependencyList = []): LoadState<T> {
+  const ref = useRef(loader)
+  ref.current = loader
+  const [tick, setTick] = useState(0)
+  const [data, setData] = useState<T | null>(null)
+  const [error, setError] = useState<ApiError | null>(null)
+  const [loading, setLoading] = useState(true)
+  useEffect(() => {
+    let alive = true
+    setLoading(true)
+    ref.current()
+      .then((d) => { if (alive) { setData(d); setError(null); setLoading(false) } })
+      .catch((e: unknown) => {
+        if (alive) {
+          setError(e instanceof ApiError ? e : new ApiError(0, e instanceof Error ? e.message : String(e)))
+          setLoading(false)
+        }
+      })
+    return () => { alive = false }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [...deps, tick])
+  return { data, error, loading, reload: () => setTick((t) => t + 1), setData }
+}
+
+export function useInterval(cb: () => void, ms: number | null): void {
+  const ref = useRef(cb)
+  ref.current = cb
+  useEffect(() => {
+    if (ms === null) return
+    const id = window.setInterval(() => ref.current(), ms)
+    return () => window.clearInterval(id)
+  }, [ms])
+}
+
+export function fmtBytes(n: number | null | undefined): string {
+  if (n === null || n === undefined || !Number.isFinite(n)) return '未知'
+  if (n < 0) return '未知'
+  if (n < 1024) return `${n} B`
+  const units = ['KiB', 'MiB', 'GiB', 'TiB', 'PiB']
+  let v = n / 1024
+  let i = 0
+  while (v >= 1024 && i < units.length - 1) { v /= 1024; i += 1 }
+  return `${v.toFixed(v >= 100 ? 0 : v >= 10 ? 1 : 2)} ${units[i]}`
+}
+
+export function fmtNum(n: number | null | undefined): string {
+  return n === null || n === undefined || !Number.isFinite(n) ? '未知' : String(n)
+}
+
+export function fmtTime(unix: number | null | undefined): string {
+  if (unix === null || unix === undefined || !Number.isFinite(unix) || unix <= 0) return '—'
+  const d = new Date(unix * 1000)
+  const p = (x: number) => String(x).padStart(2, '0')
+  return `${d.getFullYear()}-${p(d.getMonth() + 1)}-${p(d.getDate())} ${p(d.getHours())}:${p(d.getMinutes())}:${p(d.getSeconds())}`
+}
+
+export function fmtClock(unix: number | null | undefined): string {
+  if (unix === null || unix === undefined || !Number.isFinite(unix) || unix <= 0) return '—'
+  const d = new Date(unix * 1000)
+  const p = (x: number) => String(x).padStart(2, '0')
+  return `${p(d.getHours())}:${p(d.getMinutes())}:${p(d.getSeconds())}`
+}
+
+export function fmtDuration(started: number | null, finished: number | null): string {
+  if (!started || !finished || finished < started) return '—'
+  const s = finished - started
+  if (s < 60) return `${s} 秒`
+  if (s < 3600) return `${Math.floor(s / 60)} 分 ${s % 60} 秒`
+  return `${Math.floor(s / 3600)} 时 ${Math.floor((s % 3600) / 60)} 分`
+}
+
+export function shortId(id: string, n = 12): string {
+  return id.length > n ? `${id.slice(0, n)}…` : id
+}
+
+export function jsonText(v: unknown): string {
+  if (v === null || v === undefined) return '—'
+  if (typeof v === 'string') return v || '—'
+  try { return JSON.stringify(v, null, 2) } catch { return String(v) }
+}
+
+export function asRecord(v: unknown): Record<string, unknown> {
+  return v !== null && typeof v === 'object' && !Array.isArray(v)
+    ? v as Record<string, unknown>
+    : {}
+}

@@ -3,9 +3,11 @@ import react from '@vitejs/plugin-react'
 
 export default defineConfig({
   plugins: [react()],
-  server: {
-    port: 5273,
-    proxy: { '/api': { target: 'http://127.0.0.1:8080', changeOrigin: true } },
+  build: {
+    outDir: '../internal/frontend/dist',
+    emptyOutDir: true,
   },
-  build: { outDir: 'dist', chunkSizeWarningLimit: 800 },
+  server: {
+    proxy: { '/api': 'http://127.0.0.1:10001' },
+  },
 })

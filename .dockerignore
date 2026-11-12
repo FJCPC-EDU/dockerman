@@ -1,15 +1,35 @@
-# 本地工具链与缓存不进构建上下文
-.tools/
-.gopath/
-.gocache/
-.gotmp/
-.npm-cache/
-.e2e-data/
+.git
+.gitignore
+.toolchain
+
+# 前端依赖与本地产物（构建上下文里只带 web/ 源码 + 锁文件）
+web/node_modules
+web/dist
+
+# 密钥、本地数据与日志
+.env
+.env.*
+*.db
+*.db-shm
+*.db-wal
 data/
-.git/
-web/node_modules/
-web/dist/
-web/tsconfig.tsbuildinfo
-*.exe
+scripts/
+.dockerman-backups/
 *.log
-*.err
+logs/
+
+# IDE / 编辑器
+.idea/
+.vscode/
+*.swp
+*.swo
+.DS_Store
+Thumbs.db
+
+# 需求原文与文档不进镜像
+dockerman-完整开发提示词.txt
+README.md
+API.md
+
+# 注意：不要排除 internal/frontend —— internal/frontend/embed.go 的
+# //go:embed all:dist 需要 dist，阶段 2 会用 web-builder 产物覆盖它。

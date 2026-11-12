@@ -1,126 +1,221 @@
-import { useEffect, useState } from 'react'
-import { 导航 } from './data'
-import { 登录页 } from './登录页'
-import { api, 设认证令牌, 取认证令牌 } from './api'
-import { 侧边栏, 顶栏, 移动端底栏 } from './Shell'
-import { 全局搜索, 通知面板 } from './搜索'
-import { 仪表盘页 } from './pages/仪表盘'
-import { 导航页 } from './pages/导航页'
-import { 应用商店页 } from './pages/应用商店'
-import { 定时任务页 } from './pages/定时任务'
-import { 空间清理页 } from './pages/空间清理'
-import { 容器页 } from './pages/容器'
-import { 镜像页 } from './pages/镜像'
-import { 编排页 } from './pages/编排'
-import { 数据卷页, 网络页 } from './pages/卷与网络'
-import { 端口页 } from './pages/端口'
-import { 设置页 } from './pages/设置'
+import { useCallback, useEffect, useState } from 'react'
+import { NavLink, Route, Routes, useLocation } from 'react-router-dom'
+import { api, configureApi, setCsrf, type AuthStatus, type OkResp } from './api'
+import { notify, subscribeNotice, type Tone } from './lib'
+import { Field, Modal } from './components/Modal'
+import Login from './pages/Login'
+import NotFound, { Forbidden } from './pages/NotFound'
+import Dashboard from './pages/Dashboard'
+import Tasks from './pages/Tasks'
+import Compose from './pages/Compose'
+import Containers from './pages/Containers'
+import Images from './pages/Images'
+import Volumes from './pages/Volumes'
+import Ports from './pages/Ports'
+import Cleanup from './pages/Cleanup'
+import Notify from './pages/Notify'
 
-const 主题列表 = ['forest', 'dark', 'violet', 'amber', 'periwinkle', 'magenta', 'mocha', 'orchid', 'tangerine']
+const NAV = [
+  { to: '/', label: '仪表盘', icon: '▦', end: true },
+  { to: '/tasks', label: '定时任务', icon: '◷' },
+  { to: '/compose', label: 'Compose', icon: '▤' },
+  { to: '/containers', label: '容器', icon: '▣' },
+  { to: '/images', label: '镜像', icon: '◈' },
+  { to: '/volumes', label: '数据卷', icon: '▥' },
+  { to: '/ports', label: '端口', icon: '⇄' },
+  { to: '/cleanup', label: '空间清理', icon: '⌫' },
+  { to: '/notify', label: '通知设置', icon: '✉' },
+]
+
+interface Toast { id: number; message: string; tone: Tone }
 
 export default function App() {
-  // 认证门禁:默认关闭时 null 状态直接放行;开启后校验令牌,失败显示登录页。
-  const [认证, 设认证] = useState<{ enabled: boolean; username: string } | null>(null)
-  const [已登录, 设已登录] = useState(false)
-  const [路径, 设路径] = useState(() => {
-    const p = location.pathname
-    return (导航.some(n => n.路径 === p) || p === '/settings') ? p : '/'
-  })
+  const [status, setStatus] = useState<AuthStatus | null>(null)
+  const [authLoading, setAuthLoading] = useState(true)
+  const [authError, setAuthError] = useState(false)
+  const [toasts, setToasts] = useState<Toast[]>([])
+  const [navOpen, setNavOpen] = useState(false)
+  const [pwdOpen, setPwdOpen] = useState(false)
+  const [pwdOld, setPwdOld] = useState('')
+  const [pwdNew, setPwdNew] = useState('')
+  const [pwdBusy, setPwdBusy] = useState(false)
+  const location = useLocation()
 
-  useEffect(() => {
-    api.认证状态().then(st => {
-      if (!st.enabled) { 设认证(st); 设已登录(true); return }
-      设认证(st)
-      if (!取认证令牌()) { 设已登录(false); return }
-      api.当前用户().then(() => 设已登录(true)).catch(() => { 设认证令牌(''); 设已登录(false) })
-    }).catch(() => { 设认证({ enabled: false, username: 'admin' }); 设已登录(true) })
-    const on401 = () => { 设认证令牌(''); 设已登录(false) }
-    window.addEventListener('dockerman:unauthorized', on401)
-    return () => window.removeEventListener('dockerman:unauthorized', on401)
-  }, [])
-  const [折叠, 设折叠] = useState(false)
-  const [移动展开, 设移动展开] = useState(false)
-  const [主题序号, 设主题序号] = useState(0)
-  // 从持久化配置恢复主题;设置页切换后同步
-  useEffect(() => {
-    const 应用 = (名: string) => {
-      const i = 主题列表.indexOf(名)
-      if (i >= 0) 设主题序号(i)
+  const refresh = useCallback(async () => {
+    setAuthLoading(true)
+    try {
+      const s = await api.post<AuthStatus>('/api/auth/status')
+      setCsrf(s.csrf || '')
+      setStatus(s)
+      setAuthError(false)
+    } catch {
+      setAuthError(true)
+      setStatus(null)
+    } finally {
+      setAuthLoading(false)
     }
-    api.读取KV().then(kv => { if (kv['ui.theme']) 应用(kv['ui.theme']) }).catch(() => {})
-    const on变更 = () => api.读取KV().then(kv => { if (kv['ui.theme']) 应用(kv['ui.theme']) }).catch(() => {})
-    window.addEventListener('dockerman:theme', on变更)
-    return () => window.removeEventListener('dockerman:theme', on变更)
   }, [])
-  const [搜索打开, 设搜索打开] = useState(false)
-  const [通知打开, 设通知打开] = useState(false)
-  const [未读数, 设未读数] = useState(0)
-  const 刷未读 = () => api.通知摘要().then(s => 设未读数(s.unread)).catch(() => {})
+
   useEffect(() => {
-    刷未读()
-    const t = setInterval(刷未读, 30000)
-    return () => clearInterval(t)
-  }, [])
+    void refresh()
+  }, [refresh])
 
-  const 主题 = 主题列表[主题序号]
-  document.documentElement.setAttribute('data-theme', 主题)
-
-  // Ctrl/Cmd+K 打开全局搜索
   useEffect(() => {
-    function onKey(e: KeyboardEvent) {
-      if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === 'k') {
-        e.preventDefault()
-        设搜索打开(v => !v)
-      }
-      if (e.key === 'Escape') { 设搜索打开(false); 设通知打开(false) }
-    }
-    window.addEventListener('keydown', onKey)
-    return () => window.removeEventListener('keydown', onKey)
+    let id = 0
+    return subscribeNotice((message, tone) => {
+      const t = { id: ++id, message, tone }
+      setToasts((prev) => [...prev.slice(-3), t])
+      window.setTimeout(() => setToasts((prev) => prev.filter((x) => x.id !== t.id)), 4500)
+    })
   }, [])
 
-  function 切换(p: string) {
-    设路径(p)
-    history.replaceState(null, '', p)
-    window.scrollTo(0, 0)
+  useEffect(() => {
+    configureApi({
+      onUnauthorized: () => setStatus((s) => s ? { ...s, authenticated: false, csrf: '' } : null),
+      onNotice: (m, t) => notify(m, t),
+    })
+  }, [])
+
+  useEffect(() => { setNavOpen(false) }, [location.pathname])
+
+  async function logout() {
+    try {
+      await api.post<OkResp>('/api/auth/logout')
+      setCsrf('')
+      await refresh()
+      notify('已退出登录', 'info')
+    } catch { notify('退出登录失败', 'error') }
   }
 
-  let 内容
-  switch (路径) {
-    case '/': 内容 = <仪表盘页 跳转={切换} />; break
-    case '/navigation': 内容 = <导航页 />; break
-    case '/appstore': 内容 = <应用商店页 跳转={切换} />; break
-    case '/scheduled-tasks': 内容 = <定时任务页 />; break
-    case '/cleanup': 内容 = <空间清理页 />; break
-    case '/containers': 内容 = <容器页 />; break
-    case '/images': 内容 = <镜像页 />; break
-    case '/compose': 内容 = <编排页 />; break
-    case '/volumes': 内容 = <数据卷页 />; break
-    case '/networks': 内容 = <网络页 />; break
-    case '/ports': 内容 = <端口页 />; break
-    case '/settings': 内容 = <设置页 />; break
-    default: 内容 = <仪表盘页 跳转={切换} />
+  async function changePassword() {
+    if (!pwdOld || pwdNew.length < 10) {
+      notify('请填写旧密码，新密码至少 10 位', 'warning')
+      return
+    }
+    setPwdBusy(true)
+    try {
+      await api.post<OkResp>('/api/auth/password', { old: pwdOld, new: pwdNew })
+      notify('密码已修改', 'success')
+      setPwdOpen(false)
+      setPwdOld('')
+      setPwdNew('')
+    } catch {
+      notify('密码修改失败，请检查旧密码', 'error')
+    } finally {
+      setPwdBusy(false)
+    }
   }
 
-  // 认证门禁:未加载完显示占位;认证已启用但未登录时显示登录页。
-  // 默认关闭时 认证.enabled=false,始终直接放行(自动迭代/E2E 链路零改动)。
-  if (认证 === null) return <div style={{ minHeight: '100vh', display: 'grid', placeItems: 'center', color: 'var(--ink-2)' }}>正在加载…</div>
-  if (认证.enabled && !已登录) return <登录页 完成后={() => 设已登录(true)} />
+  if (authLoading && !status) {
+    return <div className="app-boot"><div className="boot-mark">dockerman</div><p>正在连接后端服务…</p></div>
+  }
+  if (authError) {
+    return (
+      <div className="app-boot">
+        <div className="boot-mark">dockerman</div>
+        <h2>连接断开</h2>
+        <p>无法连接后端服务，请确认 dockerman 已启动并且 /api 可访问。</p>
+        <button type="button" className="btn btn-primary" onClick={() => void refresh()}>重试连接</button>
+      </div>
+    )
+  }
+  if (!status || !status.authenticated) {
+    return (
+      <>
+        <Login status={status} onSuccess={refresh} />
+        <ToastStack toasts={toasts} />
+      </>
+    )
+  }
 
-  return <div className="layout">
-    <侧边栏 当前={路径} 切换={切换} 折叠={折叠} 切折叠={() => 设折叠(!折叠)}
-      移动展开={移动展开} 关移动={() => 设移动展开(false)} />
-    <div className="layout-main">
-      <顶栏 当前={路径} 切换={切换} 切主题={() => {
-        const 下一个 = (主题序号 + 1) % 主题列表.length
-        设主题序号(下一个)
-        void api.写KV('ui.theme', 主题列表[下一个]).catch(() => {})
-      }}
-        开移动={() => 设移动展开(true)}
-        开搜索={() => 设搜索打开(true)} 开通知={() => 设通知打开(true)} 通知数={未读数} />
-      <main className="layout-content" id="main-content">{内容}</main>
+  return (
+    <div className={`app-shell ${navOpen ? 'nav-open' : ''}`}>
+      <aside className="sidebar" aria-label="主导航">
+        <div className="brand">
+          <span className="brand-mark" aria-hidden="true">◧</span>
+          <span className="brand-name">dockerman</span>
+        </div>
+        <nav className="nav-list">
+          {NAV.map((n) => (
+            <NavLink
+              key={n.to}
+              to={n.to}
+              end={n.end}
+              className={({ isActive }) => `nav-item ${isActive ? 'active' : ''}`}
+            >
+              <span className="nav-icon" aria-hidden="true">{n.icon}</span>
+              <span>{n.label}</span>
+            </NavLink>
+          ))}
+        </nav>
+        <div className="sidebar-foot">
+          <span className="text-muted">Docker 管理面板</span>
+          <span className="text-muted">数据均来自真实后端</span>
+        </div>
+      </aside>
+
+      <div className="main-area">
+        <header className="topbar">
+          <button
+            type="button"
+            className="icon-btn nav-toggle"
+            onClick={() => setNavOpen((v) => !v)}
+            aria-label="切换侧边栏"
+            aria-expanded={navOpen}
+          >☰</button>
+          <div className="topbar-title">{NAV.find((n) => n.to === location.pathname)?.label ?? 'dockerman'}</div>
+          <div className="topbar-actions">
+            <span className="account-chip"><span aria-hidden="true">◉</span> 已登录账号</span>
+            <button type="button" className="btn btn-secondary btn-sm" onClick={() => setPwdOpen(true)}>修改密码</button>
+            <button type="button" className="btn btn-secondary btn-sm" onClick={() => void logout()}>登出</button>
+          </div>
+        </header>
+        <main className="page" id="main">
+          <Routes>
+            <Route path="/" element={<Dashboard />} />
+            <Route path="/tasks" element={<Tasks />} />
+            <Route path="/compose" element={<Compose />} />
+            <Route path="/containers" element={<Containers />} />
+            <Route path="/images" element={<Images />} />
+            <Route path="/volumes" element={<Volumes />} />
+            <Route path="/ports" element={<Ports />} />
+            <Route path="/cleanup" element={<Cleanup />} />
+            <Route path="/notify" element={<Notify />} />
+            <Route path="/forbidden" element={<Forbidden />} />
+            <Route path="*" element={<NotFound />} />
+          </Routes>
+        </main>
+      </div>
+
+      <Modal
+        open={pwdOpen}
+        title="修改密码"
+        onClose={() => setPwdOpen(false)}
+        footer={
+          <>
+            <button type="button" className="btn btn-secondary" onClick={() => setPwdOpen(false)}>取消</button>
+            <button type="button" className="btn btn-primary" onClick={() => void changePassword()} disabled={pwdBusy}>
+              {pwdBusy ? '提交中…' : '确认修改'}
+            </button>
+          </>
+        }
+      >
+        <Field label="当前密码" htmlFor="pwd-old">
+          <input id="pwd-old" type="password" className="input" autoComplete="current-password" value={pwdOld} onChange={(e) => setPwdOld(e.target.value)} />
+        </Field>
+        <Field label="新密码" hint="至少 10 位字符" htmlFor="pwd-new">
+          <input id="pwd-new" type="password" className="input" autoComplete="new-password" value={pwdNew} onChange={(e) => setPwdNew(e.target.value)} />
+        </Field>
+      </Modal>
+      <ToastStack toasts={toasts} />
     </div>
-    <移动端底栏 当前={路径} 切换={切换} 开移动={() => 设移动展开(true)} />
-    <全局搜索 打开={搜索打开} 关闭={() => 设搜索打开(false)} 跳转={切换} />
-    <通知面板 打开={通知打开} 关闭={() => 设通知打开(false)} 跳转={切换} 变更={刷未读} />
-  </div>
+  )
+}
+
+function ToastStack({ toasts }: { toasts: Toast[] }) {
+  return (
+    <div className="toast-stack" aria-live="assertive">
+      {toasts.map((t) => <div key={t.id} className={`toast toast-${t.tone}`}>{t.message}</div>)}
+    </div>
+  )
 }

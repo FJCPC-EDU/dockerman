@@ -1,157 +1,194 @@
-# Dockerman
+# dockerman
 
-一个轻量的 Docker 管理工具。后端用 Go,前端用 TypeScript + React,界面全中文。
+面向 Linux 单机 Docker 的中文 Web 管理器。单个 Go 进程同时提供前端静态资源与 `/api` 接口，管理**当前宿主机**的 Docker Engine；不在容器内运行 Docker daemon，也不是 Docker-in-Docker。
 
-## 界面
+## 1. 项目定位与功能清单
 
-左侧导航分三组,共 12 个页面,顶栏含面包屑、全局搜索、主题切换与快捷操作:
+固定侧边栏九个页面：
 
-- **总览**:仪表盘(统计卡片、快捷入口、CPU/内存/磁盘、系统事件)、导航页
-- **服务**:应用商店、教程、定时任务
-- **Docker 管理**:Compose、容器、镜像、数据卷、网络、端口、空间清理
+| 页面 | 作用 |
+| --- | --- |
+| 仪表盘 | Docker 连接状态、容器/镜像/卷/项目数量、运行容器统计、空间占用、近期操作与执行结果 |
+| 定时任务 | 五段 cron 的创建/编辑/删除/启停/立即执行、执行记录与日志 |
+| Compose 项目 | 发现、查看、编辑 compose/.env、备份恢复、校验、部署、启动/停止/重启、pull、update、down、日志 |
+| 容器 | 列表、详情、启停重启删除、日志、实时统计 |
+| 镜像 | 列表、详情、拉取、删除 |
+| 数据卷 | 列表、详情、创建、删除 |
+| 端口 | Docker 容器端口映射视图与已知映射冲突提示 |
+| 空间清理 | 按类别预览并执行清理 |
+| 通知设置 | 企业微信 Webhook 配置、测试、模拟、发送结果 |
 
-另有设置页(点顶栏齿轮)。支持 8 套主题配色、侧边栏折叠、移动端底部导航。
+另有单管理员的登录、首次初始化、修改密码入口；**没有注册入口**。
 
-## 后端功能
+## 2. 快速开始
 
-- **容器**:列表、详情、启动、停止、重启、暂停、恢复、删除、日志
-- **镜像**:列表、详情、拉取(带流式进度)、删除、打标签
-- **卷 / 网络**:列表、删除
-- **编排项目**:本地保存 compose 文本、调用 `docker compose` 启停
-- **设置**:引擎地址与连接状态
+先在宿主机准备两个目录（`/opt/stacks` 与源码目录下的 `./data`，例：`sudo mkdir -p /opt/stacks && mkdir -p ./data`）。
 
-## 快速部署
+### 方式 A：源码构建（默认）
 
-两种方式二选一,都把面板开在 `http://localhost:8080`。
-
-### 方式一:用已发布的镜像(推荐)
-
-镜像由 `.github/workflows/ghcr.yml` 自动构建并发布到 GitHub Container Registry。
-
-```bash
-docker compose pull
-docker compose up -d
-```
-
-`docker-compose.yml` 使用 `ghcr.io/wjma-git/dockerman:latest`,并挂载宿主机的
-`/var/run/docker.sock`,让面板管理宿主机上的 Docker。
-
-### 方式二:本地从源码构建
+在源码目录执行：
 
 ```bash
-docker compose -f docker-compose.build.yml up -d --build
+docker compose up -d --build
 ```
 
-`Dockerfile` 是多阶段构建:Go 编译后端、Node 编译前端,最终产物是一个带
-docker CLI 的 Alpine 运行镜像。构建上下文由 `.dockerignore` 排除本地工具链与缓存。
+浏览器访问 `http://<宿主机IP>:10001`。`dockerman:local` 只是本地构建产生的镜像标签。
 
-> 仓库保持私有,但 GHCR 镜像设为公开后,任何人都可以匿名拉取,无需登录。
-> 若镜像仍是私有状态,则需要先登录:
-> `docker login ghcr.io -u WJMA-GIT -p <有 read:packages 权限的 PAT>`
+### 方式 B：使用 GHCR 预构建镜像
 
-## 编排项目怎么来的
-
-Dockerman **不维护自己的项目清单**,而是扫描宿主机上映射进来的项目根目录:
-根目录下每个子文件夹里放一份 compose 文件,就视为一个项目。
-
-```
-PROJECT_ROOT/
-  heart-rate-share/compose.yaml
-  vaultwarden/docker-compose.yml
-  litepan/compose.yml
-```
-
-- 识别的文件名(按优先级):`compose.yaml`、`compose.yml`、`docker-compose.yml`、`docker-compose.yaml`
-- 项目名 = 文件夹名(仅允许字母数字与 `. _ -`,防目录穿越)
-- 服务数从 compose 的 `services:` 段解析
-- 运行状态来自容器的 `com.docker.compose.project` 标签,不需要 docker CLI 也能显示
-- 启动/停止/重启调用 `docker compose`;CLI 不存在时接口明确报错,不会假装成功
-- 删除项目只移除 compose 文件,目录里的其他文件保留
-
-本地运行用 `-project-root` 指定目录:
-
-```powershell
-.\dockerman.exe -project-root .\project -engine tcp://127.0.0.1:2375 -web .\web\dist
-```
-
-容器里由 compose 把宿主机目录挂到 `/app/project` 并传 `-project-root /app/project`。
-
-## 关于在本机跑真实 Docker
-
-当前这台 Windows 是裁剪版镜像:WSL、Hyper-V、Containers 功能与二进制都不存在
-(DISM 报"未知功能名",`wsl.exe`/`vmcompute` 缺失,可选功能里也没有相关条目),
-所以本机无法启动真实的 Linux Docker 引擎。开发期的接口与界面验证走的是
-`internal/testengine` 内存兼容引擎 + 真实浏览器点击测试。
-
-换到任意有 Docker 的机器上,同一份二进制直接可用:
+每次 push 到 `main` 会由 GitHub Actions 构建并发布多架构镜像（`linux/amd64`、`linux/arm64`）到私有仓库的 GHCR。私有镜像拉取前先登录（用具备 `read:packages` 权限的 GitHub PAT）：
 
 ```bash
-DOCKER_HOST=tcp://127.0.0.1:2375 go test ./internal/engine -run TestReal -v
+echo <PAT> | docker login ghcr.io -u WJMA-GIT --password-stdin
+docker pull ghcr.io/wjma-git/dockerman:latest
 ```
 
-该测试只读(版本/信息/容器/镜像/卷/网络列表),不会创建或删除资源。
+把 `compose.yaml` 的 `image:` 改为 `ghcr.io/wjma-git/dockerman:latest`、删除 `build: .` 一行，再执行 `docker compose up -d`（不带 `--build`）。其余挂载（socket、`/opt/stacks`、`./data`）保持完全一致。
 
-## 目录
+可用标签：`latest`（main 最新）、`main`（分支）、`v*`（版本 tag）、`sha-<commit>`（固定 commit）。镜像来自私有仓库，未登录或权限不足时拉取会返回未授权。
+
+## 3. 首次初始化
+
+- 一次性令牌在容器内 `/data/bootstrap-token`：`docker exec dockerman cat /data/bootstrap-token`。
+- 也可用 `docker logs dockerman` 看启动输出。
+- 密码长度 ≥ 10 位；令牌用完即删、初始化入口随即关闭。
+- 系统是单管理员模型，无注册入口，请保管好密码；忘记时需自行从 `/data` 的 SQLite 中处理。
+
+## 4. Docker Socket 风险说明（设计取舍，不是疏忽）
+
+挂载 `/var/run/docker.sock` 等价于把宿主机 Docker 守护进程的控制权交给容器，**等同于宿主机 root 级能力**：容器可创建特权容器、挂载宿主机任意目录、读取其他容器数据。给 socket 加 `:ro` 也**不构成** Docker API 的权限控制，管理员可编辑的 Compose 文件本身同样拥有强大的宿主机控制能力。
+
+使用要求：
+
+- 只在本机可信网络使用，**不要把 10001 端口暴露到公网**；
+- 建议用宿主机防火墙限制 10001 端口的来源 IP；
+- 需要公网访问时自行配置 HTTPS 反向代理与访问控制，并把 `DOCKERMAN_SECURE_COOKIES=true`；
+- 部署**不加** `privileged`、不挂宿主机根目录、不开 Docker TCP 端口、不启用 host 网络/PID 命名空间。
+
+这是为了「一个容器管好本机 Docker」这一明确目标所做的取舍，README 不把它宣传为只读接口或安全沙箱。
+
+## 5. /opt/stacks 同路径挂载
+
+Compose 文件是配置事实来源，容器内看到的路径必须和宿主机**完全一致**：
 
 ```
-cmd/dockerman/        程序入口
-cmd/testengine/       本地端到端测试用的兼容引擎服务
-internal/engine/      Docker Engine HTTP 客户端(可注入地址)
-internal/api/         HTTP 接口与路由
-internal/store/      本地 JSON 存储(编排项目等应用数据)
-internal/testengine/  内存版 Docker Engine 兼容服务(仅用于自动化测试)
-web/                  React + TypeScript 前端
-web/src/pages/        12 个界面页面
-.github/workflows/    GHCR 镜像构建工作流
-.tools/               便携 Go 工具链(本地构建用,不入库)
+/opt/stacks:/opt/stacks
 ```
 
-## 本地构建与运行
+原因：执行 `docker compose -f` 时，Compose 里的相对 bind mount、`env_file`、build context 都按项目目录解析。若挂成 `/opt/stacks:/app/stacks`，CLI 会把 `./data` 解析到宿主机 `/app/stacks/...`（或容器内不存在的路径），指向错误位置甚至被拒绝。绝对 bind mount 的源路径由宿主机 daemon 解释，不能因为容器内看不到就改写。
+
+更换根目录时，必须同时同步三处并保持绝对路径：`DOCKERMAN_COMPOSE_ROOT` 环境变量、`compose.yaml` 挂载的宿主机侧路径、容器内路径；三者一致后 `docker compose up -d --build` 重建。运行前确认该目录存在且有适当读写权限。
+
+## 6. /data 持久化内容
+
+源码目录下的 `./data:/data`（bind 挂载，不是命名卷）保存：
+
+- SQLite：管理员账号、会话、定时任务、执行记录、审计、采样、通知配置；
+- Compose 文件备份目录 `.dockerman-backups/`；
+- 一次性初始化令牌 `bootstrap-token`（用后即删）。
+
+备份恢复只恢复**配置文件**；`.dockerman-backups/` 里的备份不会、也不能恢复数据库或应用运行状态。做可靠备份应先停容器再复制源码目录里的 `./data`（避免直接拷贝正在写入的 SQLite/WAL 文件冒充可靠备份），项目源文件请单独备份 `/opt/stacks`。
+
+## 7. 保存 ≠ 部署
+
+- 在线编辑 compose/.env 的「保存」只做校验、原子写文件并生成备份，**不会自动重启或部署服务**；要生效必须显式点「部署（up -d）」。
+- `down` 只停止并移除项目容器/网络；默认保留数据卷、不删项目目录、不删 Compose 文件，不自动附加 `--volumes` / `--remove-orphans`。
+- `update` = 先 `pull`，pull 成功后才 `up -d`；pull 失败不宣称更新成功，也不采用「先 down 再 up」制造停机。
+- 命令执行成功、服务启动成功、健康检查成功是三件不同的事，界面分开表达。
+- 多个候选主文件并存时需在界面明确选择，不静默猜测；接管已有项目保留原项目名与文件组合。
+
+## 8. 定时任务
+
+- 标准**五段** cron 表达式（分 时 日 月 周），可设置时区，默认 `Asia/Shanghai`，界面展示当前调度时区与下次执行时间。
+- 任务类型：启动/停止/重启容器、拉取镜像、更新 Compose 项目（pull→up -d）、按明确规则清理。
+- 重启后自动恢复有效调度，**默认不补跑**停机期间错过的任务，避免积压的破坏性操作突然执行。
+- 上次未完成的 `running` 记录，重启后标为 `interrupted`（结果待人工核对），绝不判为成功。
+- 同一任务不允许重入；同一项目/容器的冲突操作（如同时部署与停止）互斥；手动执行与自动调度走同一套校验与限制。
+- 定时清理默认排除数据卷。
+- 所有长任务立即返回 `run_id`，前端轮询 `/api/runs/{id}` 读取状态与日志，不会一直无反馈。
+- 不提供任意宿主机 Shell 命令执行。
+
+## 9. 数据真实性边界
+
+- 所有数字来自 Docker Engine / SQLite，没有真实数据就返回空数组、`available:false` 或 `null`，不虚构、不填 0。
+- 仪表盘统计是「**运行容器合计**」，不是宿主机整体 CPU/内存使用率；也不会把 dockerman 自身指标当成宿主机指标。
+- 端口视图只覆盖 **Docker 容器端口映射**，不覆盖宿主机所有进程的监听端口；停止容器的配置映射不算正在监听；冲突提示只基于已知映射，不保证整机端口绝对可用。
+- 磁盘占用是 **Docker 存储占用**，不是整盘已用/可用；「可回收」为估算，共享镜像层不可简单相加后当作准确占用或准确释放。
+- 没有远程摘要校验时不显示「有更新」；无法获得的数据展示「不可用/未知」。
+
+## 10. 企业微信通知
+
+- 只接受官方 HTTPS 地址 `https://qyapi.weixin.qq.com/cgi-bin/webhook/send?key=...`，校验 scheme/host/path/port/key，禁止非预期重定向与任意 URL 请求。
+- 由 Go 后端发送，前端不直接调用企业微信接口；网络超时、发送限流、事件去重齐备。
+- **同时检查 HTTP 状态与响应体 `errcode`**：HTTP 200 也可能业务失败，只有业务成功才记成功。
+- 有限退避重试仅对 `429` / `5xx` / `errcode 45009`（限流）；鉴权错误、无效地址等不可重试错误不无限重试。
+- 界面只显示**掩码地址**；留空或含掩码时保留旧密钥，不会把掩码存成真实地址；密钥/完整 URL/密码不进普通日志、错误详情或通知。
+- 通知失败单独记录，不改变 Docker 操作本身的成功/失败结果。
+- 提供四种模拟测试：`success` / `business_error` / `timeout` / `rate_limit`；没有真实凭据时用模拟 HTTP 响应验证四条路径，不虚构真实群内发送成功。
+
+## 11. 健康检查
+
+| 端点 | 含义 | 是否需要登录 |
+| --- | --- | --- |
+| `GET /api/health` | 应用存活，返回 `{"status":"alive"}` | 否 |
+| `GET /api/health/ready` | 后端可用状态，返回 `{"status":"ready"\|"degraded","docker":bool}` | 否 |
+
+Dockerfile 与 compose.yaml 的 healthcheck 都指向 `/api/health`（只判断进程存活）。`/api/health/ready` 才检查 Docker 后端；Docker 不可用时界面显示「连接断开」并给出原因，而不是展示假数据或把断开当成全 0。
+
+## 12. 空间清理
+
+按界面**已确认的类别**精确执行，不偷偷扩大成全局 `prune -af --volumes`：停止容器、悬空镜像、未使用镜像、构建缓存、未使用网络、未使用数据卷。
+
+- 执行前展示候选对象与规则/范围；底层不支持精确候选时明确说明估算限制，不编造「绝对安全」预览。
+- 执行前重新检查引用关系与运行状态（含**已停止容器**对卷的引用），保留被引用资源，保护 dockerman 自身。
+- **未使用数据卷默认不勾选、单独强确认**，定时清理默认排除；删卷提示数据不可恢复。
+- 停止容器的可写层可能含数据，确认界面说明影响；区分「预计释放」与「实际释放」，逐项展示部分成功与失败原因并保存执行记录。
+- 不直接删除 Docker 存储目录、不清空宿主机文件、不截断容器日志。
+
+## 13. 环境变量
+
+| 变量 | 默认值 | 说明 |
+| --- | --- | --- |
+| `DOCKER_HOST` | `unix:///var/run/docker.sock` | Docker Engine 地址，走本地 socket，不开 TCP |
+| `DOCKERMAN_DATA_DIR` | `/data` | SQLite、备份、令牌的持久化目录 |
+| `DOCKERMAN_COMPOSE_ROOT` | `/opt/stacks` | Compose 项目根目录，**必须绝对路径**，且与挂载两侧一致 |
+| `DOCKERMAN_ADDR` | `:10001` | HTTP 监听地址 |
+| `DOCKERMAN_SECURE_COOKIES` | `false` | 会话 Cookie 的 `Secure` 标记；HTTPS 反向代理时设 `true` |
+| `TZ` | `Asia/Shanghai` | 容器时区，同时是定时任务默认时区来源 |
+
+`compose.yaml` 不设置任何 `environment`，以上取值全部走程序默认值；需要覆盖时再在 `compose.yaml` 里显式添加 `environment`（时区可从宿主机 `TZ` 或镜像默认值获得）。
+
+## 14. 本地开发
+
+需要 **Go 1.23 + Node 20**。
+
+```bash
+cd web && npm ci && npm run build   # tsc --noEmit && vite build，产物到 ../internal/frontend/dist
+cd ..
+go build ./...                     # 前端靠 internal/frontend/embed.go 的 go:embed all:dist 嵌入
+go test ./...
+```
+
+`npm run build` 必须先跑一次，否则 `go:embed all:dist` 没有可嵌入内容。前端 dev 模式：
+
+```bash
+cd web && npm run dev
+```
+
+`web/vite.config.ts` 已把 `/api` 代理到 `127.0.0.1:10001`，先启动 Go 后端再开 dev server 即可联调。
+
+## 15. 验证脚本
 
 ```powershell
-# 后端(使用项目内便携 Go)
-.\.tools\go\bin\go.exe build -o dockerman.exe .\cmd\dockerman
-
-# 前端
-cd web
-npm install --cache ..\.npm-cache
-npm run build        # 产物 web/dist
-
-# 启动(前端产物由后端同端口托管)
-.\dockerman.exe -addr 127.0.0.1:8080 -engine tcp://127.0.0.1:2375 -web .\web\dist
+powershell -ExecutionPolicy Bypass -File scripts/verify.ps1
 ```
 
-`-engine` 支持 `unix:///var/run/docker.sock` 和 `tcp://host:port`。
-默认按平台自动选择本机 Docker 守护进程。前端开发模式用 `npm run dev`,Vite 会把 `/api` 代理到后端。
+脚本按「能跑就跑、不能跑就明确跳过」执行：`go build ./...`、`go test ./... -count=1`、`npx tsc --noEmit`、`npx vite build`（构建到 `internal/frontend/dist`）、`docker compose config -q`、`internal/frontend/dist/index.html` 非空检查，并汇总每项的 PASS/FAIL/SKIP，任一 FAIL 退出码 1。`go mod tidy` 会改 `go.mod`/`go.sum`，默认跳过并提示，只有显式加 `-AllowTidy` 才执行。
 
-容器内默认以 `-engine unix:///var/run/docker.sock` 运行;若你的 Docker 守护进程
-只暴露 TCP,可在 compose 里覆盖 `command`,例如:
+## 16. 已知边界 / 免责
 
-```yaml
-command: ["-addr", "0.0.0.0:8080", "-engine", "tcp://127.0.0.1:2375", "-web", "/app/web/dist", "-data", "/app/data"]
-```
-
-## GHCR 工作流
-
-`.github/workflows/ghcr.yml` 在以下时机触发:推送到 `main`、推送 `v*` 标签、手动运行。
-
-- 使用 `GITHUB_TOKEN` 登录 GHCR,权限 `packages: write`。
-- 用 Buildx 构建 `linux/amd64` 与 `linux/arm64` 两个架构。
-- 标签:`latest`(默认分支)、分支名、版本标签、提交 SHA。
-- 镜像名为 `ghcr.io/<仓库所有者>/<仓库名>`,即 `ghcr.io/wjma-git/dockerman`。
-
-## 测试
-
-```powershell
-.\.tools\go\bin\go.exe test ./...
-```
-
-`internal/testengine` 提供无需 Docker 的兼容引擎,集成测试覆盖所有接口。
-用真实镜像做端到端验证时,测试镜像为 `mawjgit/heart-rate-share:latest`(来自 heart-rate-share 仓库)。
-
-## 约定
-
-- 所有对外文案为中文;代码标识符、API 路径为英文。
-- 后端不引入第三方 Go 依赖;引擎调用全部走 Docker Engine HTTP API。
-- 前端只允许通过 `web/src/api.ts` 访问后端。
-- 应用自身的数据(编排项目)存在 `data/`,Docker 资源一律以引擎为准,不做镜像缓存。
+- 容器实时日志前端采用轮询 `GET /api/containers/{id}/logs`；后端同时提供 SSE `GET /api/containers/{id}/stream`，当前界面未切到 SSE。
+- 不执行任意宿主机 Shell 命令；Compose CLI 用 `exec.CommandContext` 加独立参数数组，不拼 `sh -c`。
+- 不提供多租户、注册、复杂 RBAC、多主机管理、K8s/Swarm、插件市场、浏览器内终端。
+- 路径检查只保护 dockerman 自身的文件读写，不构成 Docker 管理权限隔离；能编辑 Compose 就能影响宿主机，请只给可信管理员使用。
+- 未连接 Docker、缺少企业微信真实凭据或缺少网络时的外部集成行为，以界面显示的连接断开/模拟结果为准，不宣称已实测通过。
