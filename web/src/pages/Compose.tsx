@@ -1,10 +1,11 @@
-import { useEffect, useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
+import { useSearchParams } from 'react-router-dom'
 import {
   api, qs, seg, ApiError, type BackupsResp, type ComposeFileMeta, type ComposeFiles,
-  type ComposeLogsResp, type ComposeProject, type FileView, type FilesResp, type OkResp,
-  type ProjectDetailResp, type ProjectsResp, type Run, type RunIdResp, type SaveFileResp,
+  type ComposeLogsResp, type ComposeProject, type ComposePsResp, type FileView, type FilesResp,
+  type OkResp, type ProjectDetailResp, type ProjectsResp, type RunIdResp, type SaveFileResp,
 } from '../api'
-import { fmtBytes, fmtTime, notify, useLoad } from '../lib'
+import { fmtBytes, fmtNum, fmtTime, notify, useLoad } from '../lib'
 import DataTable, { type Column } from '../components/DataTable'
 import StatusTag from '../components/StatusTag'
 import Copyable from '../components/Copyable'
@@ -14,31 +15,24 @@ import ConfirmDialog, { type ConfirmSpec } from '../components/ConfirmDialog'
 import LogPanel from '../components/LogPanel'
 import StateBlock, { classifyError } from '../components/StateBlock'
 
-const OPS: Array<{ op: string; label: string; danger?: boolean; hint?: string }> = [
-  { op: 'config', label: '校验' },
-  { op: 'up', label: '部署 up -d' },
-  { op: 'start', label: '启动' },
-  { op: 'stop', label: '停止' },
-  { op: 'restart', label: '重启' },
-  { op: 'pull', label: '拉取镜像' },
-  { op: 'update', label: '更新（先 pull 再 up -d）' },
-  { op: 'down', label: '移除 down', danger: true, hint: '仅停止并移除容器/网络，默认保留卷，不删项目目录' },
-  { op: 'ps', label: '查看服务' },
-  { op: 'logs', label: '查看日志' },
+const OPS = [
+  { op: 'config', label: '校验配置' }, { op: 'up', label: '部署 up -d' },
+  { op: 'start', label: '启动' }, { op: 'stop', label: '停止' },
+  { op: 'restart', label: '重启' }, { op: 'pull', label: '拉取镜像' },
+  { op: 'update', label: '更新（pull + up -d）' }, { op: 'down', label: '移除 down' },
 ]
 
 export default function Compose() {
   const list = useLoad<ProjectsResp>(() => api.get<ProjectsResp>('/api/compose/projects'))
+  const [params, setParams] = useSearchParams()
+  const requestedProject = params.get('project')
+  const [activeDir, setActiveDir] = useState<string | null>(null)
   const [scanBusy, setScanBusy] = useState(false)
   const [detailDir, setDetailDir] = useState<string | null>(null)
-  const [detail, setDetail] = useState<ProjectDetailResp | null>(null)
-  const [detailError, setDetailError] = useState<ApiError | null>(null)
-  const [detailLoading, setDetailLoading] = useState(false)
-
+  const detail = useLoad<ProjectDetailResp | null>(() => detailDir ? api.get<ProjectDetailResp>(`/api/compose/projects/${seg(detailDir)}`) : Promise.resolve(null), [detailDir])
   const [filesDir, setFilesDir] = useState<string | null>(null)
-  const [files, setFiles] = useState<ComposeFileMeta[]>([])
-  const [filesError, setFilesError] = useState<ApiError | null>(null)
-  const [filesLoading, setFilesLoading] = useState(false)
+  const files = useLoad<FilesResp | null>(() => filesDir ? api.get<FilesResp>(`/api/compose/projects/${seg(filesDir)}/files`) : Promise.resolve(null), [filesDir])
+  const backups = useLoad<BackupsResp | null>(() => filesDir ? api.get<BackupsResp>(`/api/compose/projects/${seg(filesDir)}/backups`) : Promise.resolve(null), [filesDir])
   const [editingFile, setEditingFile] = useState<string | null>(null)
   const [fileView, setFileView] = useState<FileView | null>(null)
   const [content, setContent] = useState('')
@@ -47,521 +41,288 @@ export default function Compose() {
   const [fileError, setFileError] = useState('')
   const [fileBusy, setFileBusy] = useState(false)
   const [conflict, setConflict] = useState<string | null>(null)
-
-  const [backupsDir, setBackupsDir] = useState<string | null>(null)
-  const [backups, setBackups] = useState<string[]>([])
-  const [backupsLoading, setBackupsLoading] = useState(false)
-  const [restoreTarget, setRestoreTarget] = useState<string | null>(null)
+  const fileRequest = useRef(0)
+  const [restoreBusy, setRestoreBusy] = useState(false)
   const [confirm, setConfirm] = useState<ConfirmSpec | null>(null)
   const [confirmAction, setConfirmAction] = useState<(() => void) | null>(null)
-
   const [cfgDir, setCfgDir] = useState<string | null>(null)
   const [cfgFiles, setCfgFiles] = useState<ComposeFiles | null>(null)
   const [cfgBusy, setCfgBusy] = useState(false)
-
   const [runId, setRunId] = useState<number | null>(null)
   const [runTitle, setRunTitle] = useState('执行日志')
-  const [psText, setPsText] = useState<string | null>(null)
-  const [logText, setLogText] = useState<string | null>(null)
+  const [opBusy, setOpBusy] = useState(false)
+  const [runActive, setRunActive] = useState(false)
+  const [quick, setQuick] = useState<{ dir: string; op: 'ps' | 'logs'; text: string; services: ComposePsResp['services'] } | null>(null)
+  const [quickBusy, setQuickBusy] = useState(false)
+  const [quickError, setQuickError] = useState('')
+  const quickRequest = useRef(0)
+  const projects = list.data?.projects ?? []
+  const activeProject = projects.find((p) => p.dir === activeDir)
+  const dirty = fileView !== null && content !== fileView.content
+  const canSave = !!fileView && (!fileView.sensitive || reveal) && !!baseHash && dirty && !fileBusy && !conflict
+
+  useEffect(() => {
+    if (!requestedProject) return
+    const p = projects.find((p) => p.dir === requestedProject || p.files?.project === requestedProject)
+    if (p && p.dir !== activeDir) {
+      quickRequest.current += 1; setQuick(null); setQuickError(''); setQuickBusy(false)
+      setActiveDir(p.dir)
+    }
+  }, [requestedProject, list.data, activeDir])
+  useEffect(() => () => { fileRequest.current += 1 }, [filesDir])
+  useEffect(() => () => { quickRequest.current += 1 }, [])
+
+  function selectProject(dir: string) {
+    if (activeDir !== dir) {
+      quickRequest.current += 1; setQuick(null); setQuickError(''); setQuickBusy(false)
+    }
+    setActiveDir(dir)
+    const next = new URLSearchParams(params); next.set('project', dir); setParams(next, { replace: true })
+  }
+  function openFiles(dir: string) { selectProject(dir); setDetailDir(null); setFilesDir(dir) }
+  function openConfigure(p: ComposeProject) {
+    selectProject(p.dir); setDetailDir(null); setCfgDir(p.dir)
+    setCfgFiles({ ...p.files, mains: p.files?.mains ?? [], overrides: p.files?.overrides ?? [], selected: p.files?.selected ?? [], profile: p.files?.profile ?? [], project: p.files?.project ?? '' })
+  }
+  function clearEditor() {
+    fileRequest.current += 1; setEditingFile(null); setFileView(null); setContent(''); setBaseHash(''); setReveal(false); setConflict(null); setFileError('')
+  }
+  function discardDraft(action: () => void) {
+    if (!dirty) { action(); return }
+    setConfirm({ title: '放弃未保存的编辑？', objects: [editingFile || '当前配置文件'], impact: '当前输入尚未保存；继续会丢弃编辑内容，磁盘上的配置保持原样。', deletesData: false, confirmLabel: '放弃编辑并继续' })
+    setConfirmAction(() => action)
+  }
+  function closeEditor() { if (!fileBusy) discardDraft(clearEditor) }
 
   async function scan() {
+    if (scanBusy) return
     setScanBusy(true)
-    try {
-      const r = await api.post<ProjectsResp>('/api/compose/scan')
-      list.setData(r)
-      notify('已重新扫描项目目录', 'success')
-    } catch (e) { notify(e instanceof Error ? e.message : '扫描失败', 'error') }
+    try { list.setData(await api.post<ProjectsResp>('/api/compose/scan')); notify('已重新扫描项目目录', 'success') }
+    catch (e) { notify(e instanceof Error ? e.message : '扫描失败', 'error') }
     finally { setScanBusy(false) }
   }
 
-  useEffect(() => {
-    if (detailDir === null) { setDetail(null); setDetailError(null); return }
-    let alive = true
-    setDetailLoading(true)
-    api.get<ProjectDetailResp>(`/api/compose/projects/${seg(detailDir)}`)
-      .then((d) => { if (alive) { setDetail(d); setDetailError(null); setDetailLoading(false) } })
-      .catch((e: unknown) => {
-        if (alive) {
-          setDetailError(e instanceof ApiError ? e : new ApiError(0, String(e)))
-          setDetailLoading(false)
-        }
-      })
-    return () => { alive = false }
-  }, [detailDir])
-
-  useEffect(() => {
-    if (filesDir === null) return
-    let alive = true
-    setFilesLoading(true)
-    api.get<FilesResp>(`/api/compose/projects/${seg(filesDir)}/files`)
-      .then((r) => { if (alive) { setFiles(r.files); setFilesError(null); setFilesLoading(false) } })
-      .catch((e: unknown) => {
-        if (alive) { setFilesError(e instanceof ApiError ? e : new ApiError(0, String(e))); setFilesLoading(false) }
-      })
-    return () => { alive = false }
-  }, [filesDir])
-
-  async function openFile(dir: string, name: string, sensitive: boolean, show = false) {
-    setFilesDir(dir)
-    setEditingFile(name)
-    setFileView(null)
-    setContent('')
-    setBaseHash('')
-    setReveal(show)
-    setFileError('')
-    setConflict(null)
-    setFileBusy(true)
+  async function openFile(dir: string, name: string, show = false) {
+    if (fileBusy) return
+    const id = ++fileRequest.current
+    setEditingFile(name); setFileView(null); setContent(''); setBaseHash(''); setReveal(false)
+    setFileError(''); setConflict(null); setFileBusy(true)
     try {
       const v = await api.get<FileView>(`/api/compose/projects/${seg(dir)}/file${qs({ name, reveal: show ? 1 : '' })}`)
-      setFileView(v)
-      setContent(v.content)
-      setBaseHash(v.hash)
-    } catch (e) {
-      setFileError(e instanceof Error ? e.message : '读取文件失败')
-    } finally { setFileBusy(false) }
-    void sensitive
+      if (id !== fileRequest.current) return
+      setFileView(v); setContent(v.content); setBaseHash(v.hash); setReveal(show)
+    } catch (e) { if (id === fileRequest.current) setFileError(e instanceof Error ? e.message : '读取文件失败') }
+    finally { if (id === fileRequest.current) setFileBusy(false) }
   }
 
   async function toggleReveal() {
-    if (!filesDir || !editingFile) return
+    if (!filesDir || !editingFile || fileBusy || dirty) return
+    const id = ++fileRequest.current
     const next = !reveal
-    setReveal(next)
-    setFileBusy(true)
-    setFileError('')
+    setFileBusy(true); setFileError('')
     try {
       const v = await api.get<FileView>(`/api/compose/projects/${seg(filesDir)}/file${qs({ name: editingFile, reveal: next ? 1 : '' })}`)
-      setFileView(v)
-      setContent(v.content)
-      setBaseHash(v.hash)
-      setConflict(null)
-    } catch (e) { setFileError(e instanceof Error ? e.message : '读取失败') }
-    finally { setFileBusy(false) }
+      if (id !== fileRequest.current) return
+      setFileView(v); setContent(v.content); setBaseHash(v.hash); setReveal(next); setConflict(null)
+    } catch (e) { if (id === fileRequest.current) setFileError(e instanceof Error ? e.message : '读取失败') }
+    finally { if (id === fileRequest.current) setFileBusy(false) }
   }
 
   async function saveFile() {
-    if (!filesDir || !editingFile) return
-    setFileBusy(true)
-    setFileError('')
-    setConflict(null)
+    if (!canSave || !filesDir || !editingFile) return
+    const id = ++fileRequest.current
+    const savedContent = content
+    setFileBusy(true); setFileError(''); setConflict(null)
     try {
-      const r = await api.put<SaveFileResp>(`/api/compose/projects/${seg(filesDir)}/file`, {
-        name: editingFile, content, baseHash,
-      })
-      setBaseHash(r.hash)
-      notify(`仅保存配置，未部署（备份：${r.backup || '无'}）`, 'success')
-      if (filesDir === backupsDir) void loadBackups(filesDir)
+      const r = await api.put<SaveFileResp>(`/api/compose/projects/${seg(filesDir)}/file`, { name: editingFile, content: savedContent, baseHash })
+      if (id !== fileRequest.current) return
+      setBaseHash(r.hash); setFileView((v) => v ? { ...v, hash: r.hash, content: savedContent } : v)
+      files.reload(); backups.reload(); list.reload(); detail.reload()
+      notify(`仅保存配置，未部署${r.backup ? `（备份：${r.backup}）` : ''}；如需生效请另行部署`, 'success')
     } catch (e) {
+      if (id !== fileRequest.current) return
       const msg = e instanceof Error ? e.message : '保存失败'
-      if (e instanceof ApiError && (e.status === 409 || /hash|冲突|conflict|版本/i.test(msg))) {
-        setConflict(msg)
-      }
-      setFileError(`${msg}；编辑内容已保留，未被覆盖`)
-    } finally { setFileBusy(false) }
-  }
-
-  async function loadBackups(dir: string) {
-    setBackupsDir(dir)
-    setBackupsLoading(true)
-    try {
-      const r = await api.get<BackupsResp>(`/api/compose/projects/${seg(dir)}/backups`)
-      setBackups(r.backups)
-    } catch (e) { notify(e instanceof Error ? e.message : '备份列表加载失败', 'error') }
-    finally { setBackupsLoading(false) }
+      if (e instanceof ApiError && e.status === 409) setConflict(msg)
+      setFileError(`${msg}；当前编辑内容已保留`)
+    } finally { if (id === fileRequest.current) setFileBusy(false) }
   }
 
   function askRestore(dir: string, backup: string) {
-    setRestoreTarget(backup)
-    setConfirm({
-      title: '恢复配置备份',
-      objects: [`备份 ${backup}`, `项目目录 ${dir}`],
-      impact: '仅恢复配置文件内容（compose / .env 等），不会自动部署、不会重建容器、不会删除目录或数据卷。当前配置将被该备份覆盖。',
-      deletesData: false,
-      confirmLabel: '仅恢复配置文件',
-      extra: '恢复后如需生效，请另行执行「部署 up -d」。',
-    })
-    setConfirmAction(() => () => void doRestore(dir, backup))
+    setConfirm({ title: '恢复配置备份', objects: [`备份 ${backup}`, `项目目录 ${dir}`], impact: '覆盖当前配置文件内容；仅恢复配置，不自动部署、不重建容器、不删除项目目录或数据卷。', deletesData: false, confirmLabel: '仅恢复配置文件', extra: '恢复后如需生效，请另行执行「部署 up -d」。' })
+    setConfirmAction(() => () => void restore(dir, backup))
   }
-
-  async function doRestore(dir: string, backup: string) {
+  async function restore(dir: string, backup: string) {
+    if (restoreBusy || fileBusy) return
+    setRestoreBusy(true)
     try {
       await api.post<OkResp>(`/api/compose/projects/${seg(dir)}/restore`, { backup })
-      notify('已恢复配置文件（仅配置，未部署）', 'success')
-      setConfirm(null)
-      setRestoreTarget(null)
-      void loadBackups(dir)
-      if (filesDir === dir && editingFile) void openFile(dir, editingFile, false, reveal)
+      if (filesDir === dir) { clearEditor(); files.reload(); backups.reload() }
+      list.reload(); detail.reload(); notify('已恢复配置文件（仅配置，未部署）', 'success')
     } catch (e) { notify(e instanceof Error ? e.message : '恢复失败', 'error') }
+    finally { setRestoreBusy(false) }
   }
 
   async function configure() {
-    if (!cfgDir || !cfgFiles) return
+    if (!cfgDir || !cfgFiles || cfgBusy) return
+    if (!(cfgFiles.mains ?? []).some((m) => (cfgFiles.selected ?? []).includes(m))) { notify('请至少选择一个主 Compose 文件', 'warning'); return }
     setCfgBusy(true)
     try {
       await api.post<{ files: ComposeFiles }>(`/api/compose/projects/${seg(cfgDir)}/configure`, cfgFiles)
-      notify('文件组合已确认', 'success')
-      setCfgDir(null); setCfgFiles(null)
-      list.reload()
+      setCfgDir(null); setCfgFiles(null); list.reload(); detail.reload(); notify('文件组合已保存（未部署）', 'success')
     } catch (e) { notify(e instanceof Error ? e.message : '确认失败', 'error') }
     finally { setCfgBusy(false) }
   }
 
   async function op(dir: string, operation: string, label: string) {
-    setPsText(null); setLogText(null)
+    if (opBusy || runActive) return
+    setOpBusy(true)
     try {
       const r = await api.post<RunIdResp>(`/api/compose/projects/${seg(dir)}/op`, { op: operation, tail: 200 })
-      setRunTitle(`${label} · ${dir}`)
-      setRunId(r.run_id)
-      notify(`已提交操作「${label}」，任务 ID ${r.run_id}，持续查看日志直到完成`, 'info')
+      setRunTitle(`${label} · ${dir}`); setRunId(r.run_id); setRunActive(true)
+      notify(`已提交「${label}」，执行 ID ${r.run_id}；下方持续显示真实日志`, 'info')
     } catch (e) { notify(e instanceof Error ? e.message : '操作提交失败', 'error') }
+    finally { setOpBusy(false) }
+  }
+  function askOp(dir: string, operation: string, label: string) {
+    if (operation !== 'down') { void op(dir, operation, label); return }
+    setConfirm({ title: '移除 Compose 项目容器（down）', objects: [`项目 ${dir}`], impact: '停止并移除该项目的容器和网络，容器可写层将丢失；默认保留数据卷、镜像与项目目录。', deletesData: true, confirmLabel: '执行 down（保留卷）' })
+    setConfirmAction(() => () => void op(dir, operation, label))
   }
 
   async function quickView(dir: string, operation: 'ps' | 'logs') {
+    if (quickBusy) return
+    const id = ++quickRequest.current
+    setQuickBusy(true); setQuickError(''); setQuick(null)
     try {
-      if (operation === 'logs') {
-        const r = await api.get<ComposeLogsResp>(`/api/compose/projects/${seg(dir)}/logs${qs({ tail: 200 })}`)
-        setLogText(r.text || '（无日志内容）')
-        setPsText(null)
+      if (operation === 'ps') {
+        const r = await api.get<ComposePsResp>(`/api/compose/projects/${seg(dir)}/ps`)
+        if (id === quickRequest.current) setQuick({ dir, op: 'ps', text: r.text ?? '', services: r.services ?? [] })
       } else {
-        await op(dir, 'ps', '查看服务')
+        const r = await api.get<ComposeLogsResp>(`/api/compose/projects/${seg(dir)}/logs${qs({ tail: 200 })}`)
+        if (id === quickRequest.current) setQuick({ dir, op: 'logs', text: r.text ?? '', services: [] })
       }
-    } catch (e) { notify(e instanceof Error ? e.message : '读取失败', 'error') }
+    } catch (e) { if (id === quickRequest.current) setQuickError(e instanceof Error ? e.message : '读取失败') }
+    finally { if (id === quickRequest.current) setQuickBusy(false) }
   }
 
   const columns: Array<Column<ComposeProject>> = [
-    { key: 'dir', title: '项目', render: (p) => <><strong>{p.files?.project || p.dir}</strong><div className="cell-sub"><Copyable value={p.dir} truncate={24} /></div></>, sortValue: (p) => p.dir },
-    { key: 'files', title: '文件组合', render: (p) => (
-      <div className="cell-stack">
-        <span>主文件：{p.files?.mains?.length ? p.files.mains.join(', ') : '—'}</span>
-        <span className="text-muted small">已选：{p.files?.selected?.length ? p.files.selected.join(', ') : '未确认'}</span>
-        {p.files?.mains?.length > 1 && <span className="tag tag-warning">多主文件 · 需选择组合</span>}
-      </div>
-    ) },
-    { key: 'services', title: '服务数', render: (p) => <span>{p.running}/{p.total} 运行 · 定义 {p.services}</span>, sortValue: (p) => p.services },
+    { key: 'dir', title: '项目', render: (p) => <><strong>{p.files?.project || p.dir}</strong><div className="cell-sub"><Copyable value={p.dir} truncate={24} /></div>{activeDir === p.dir && <span className="tag tag-info">当前项目</span>}</>, sortValue: (p) => p.dir },
+    { key: 'files', title: '文件组合', render: (p) => <div className="cell-stack"><span>主文件：{p.files?.mains?.join(', ') || '—'}</span><span className="text-muted small">已选：{p.files?.selected?.join(', ') || '未确认'}</span>{(p.files?.mains?.length ?? 0) > 1 && <span className="tag tag-warning">多主文件</span>}</div> },
+    { key: 'services', title: '服务', render: (p) => <span>{fmtNum(p.running)}/{fmtNum(p.total)} 运行 · 定义 {fmtNum(p.services)}</span>, sortValue: (p) => p.services },
     { key: 'status', title: '状态', render: (p) => <StatusTag value={p.status} /> },
     { key: 'last_op', title: '最近操作', render: (p) => p.last_op || '—' },
-    { key: 'issue', title: '问题', render: (p) => p.issue ? <span className="text-danger">{p.issue}</span> : <span className="text-muted">无</span> },
-    {
-      key: 'actions', title: '操作',
-      render: (p) => (
-        <div className="row-actions wrap" onClick={(e) => e.stopPropagation()}>
-          <button type="button" className="btn btn-secondary btn-xs" onClick={() => setDetailDir(p.dir)}>详情</button>
-          <button type="button" className="btn btn-secondary btn-xs" onClick={() => { setFilesDir(p.dir); void loadBackups(p.dir) }}>文件 / 备份</button>
-          {p.files?.mains?.length > 1 || p.status === 'needs_selection'
-            ? <button type="button" className="btn btn-primary btn-xs" onClick={() => { setCfgDir(p.dir); setCfgFiles({ ...p.files }) }}>选择文件组合</button>
-            : null}
-        </div>
-      ),
-    },
+    { key: 'issue', title: '问题', render: (p) => <span className={p.issue ? 'text-danger' : 'text-muted'}>{p.issue || '无'}</span> },
+    { key: 'actions', title: '操作', render: (p) => <div className="row-actions wrap" onClick={(e) => e.stopPropagation()}>
+      <button type="button" className="btn btn-primary btn-xs" onClick={() => selectProject(p.dir)}>操作</button>
+      <button type="button" className="btn btn-secondary btn-xs" onClick={() => { selectProject(p.dir); setDetailDir(p.dir) }}>详情</button>
+      <button type="button" className="btn btn-secondary btn-xs" onClick={() => openFiles(p.dir)}>文件 / 备份</button>
+      <button type="button" className="btn btn-secondary btn-xs" onClick={() => openConfigure(p)}>文件组合</button>
+    </div> },
   ]
-
   const fileColumns: Array<Column<ComposeFileMeta>> = [
     { key: 'name', title: '文件名', render: (f) => <Copyable value={f.name} />, sortValue: (f) => f.name },
     { key: 'size', title: '大小', render: (f) => fmtBytes(f.size), sortValue: (f) => f.size },
     { key: 'modified', title: '修改时间', render: (f) => fmtTime(f.modified), sortValue: (f) => f.modified },
-    { key: 'sensitive', title: '敏感', render: (f) => f.sensitive ? <span className="tag tag-warning">敏感内容</span> : <span className="text-muted">否</span> },
-    { key: 'act', title: '', render: (f) => (
-      <button type="button" className="btn btn-secondary btn-xs" onClick={() => filesDir && void openFile(filesDir, f.name, f.sensitive)}>查看 / 编辑</button>
-    ) },
+    { key: 'sensitive', title: '敏感', render: (f) => f.sensitive ? <span className="tag tag-warning">敏感内容</span> : '否' },
+    { key: 'act', title: '操作', render: (f) => <button type="button" className="btn btn-secondary btn-xs" disabled={fileBusy || restoreBusy} onClick={() => filesDir && discardDraft(() => void openFile(filesDir, f.name))}>查看 / 编辑</button> },
   ]
-
-  const currentProject = list.data?.projects.find((p) => p.dir === detailDir)
-    ?? list.data?.projects.find((p) => p.dir === filesDir)
-    ?? list.data?.projects.find((p) => p.dir === cfgDir)
+  const editedMeta = (files.data?.files ?? []).find((f) => f.name === editingFile)
+  const serviceRows = detail.data?.services ?? []
 
   return (
-    <div className="page-body">
+    <div className="page-body compose-page">
       <div className="page-head">
-        <div>
-          <h1>Compose 项目</h1>
-          <p className="text-muted">
-            项目根目录：<Copyable value={list.data?.root ?? '—'} />。保存配置 ≠ 部署；down 默认保留卷、不删除项目目录。
-          </p>
-        </div>
+        <div><h1>Compose 项目</h1><p className="text-muted">项目根目录：<Copyable value={list.data?.root ?? '—'} />。保存配置 ≠ 部署；down 默认保留卷与项目目录。</p></div>
         <div className="head-actions">
-          <button type="button" className="btn btn-secondary btn-sm" onClick={list.reload}>刷新列表</button>
-          <button type="button" className="btn btn-primary btn-sm" onClick={() => void scan()} disabled={scanBusy}>{scanBusy ? '扫描中…' : '重新扫描'}</button>
+          <button type="button" className="btn btn-secondary btn-sm" disabled={list.loading || scanBusy} onClick={list.reload}>刷新列表</button>
+          <button type="button" className="btn btn-primary btn-sm" disabled={scanBusy || list.loading} onClick={() => void scan()}>{scanBusy ? '扫描中…' : '重新扫描'}</button>
         </div>
       </div>
-
+      {requestedProject && !list.loading && !list.error && !projects.some((p) => p.dir === requestedProject || p.files?.project === requestedProject) && <div className="callout callout-warn">未找到归属项目「{requestedProject}」，可重新扫描或选择下方实际项目。</div>}
       <section className="card-section">
         <h2>项目列表</h2>
-        <DataTable
-          columns={columns}
-          rows={list.data?.projects ?? null}
-          rowKey={(p) => p.dir}
-          loading={list.loading}
-          error={list.error}
-          onRetry={list.reload}
+        <DataTable columns={columns} rows={list.data?.projects ?? null} rowKey={(p) => p.dir} loading={list.loading} error={list.error} onRetry={list.reload}
           searchText={(p) => `${p.dir} ${p.path} ${p.files?.project ?? ''} ${p.status} ${p.issue} ${p.last_op} ${(p.files?.selected ?? []).join(' ')}`}
-          searchPlaceholder="搜索项目 / 文件 / 状态 / 问题"
-          onRowClick={(p) => setDetailDir(p.dir)}
-          emptyText="未发现 Compose 项目，可点击「重新扫描」"
-        />
+          searchPlaceholder="搜索项目 / 文件 / 状态 / 问题" onRowClick={(p) => selectProject(p.dir)} emptyText="未发现 Compose 项目，可重新扫描" />
       </section>
+      {activeProject && <section className="card-section compose-workspace">
+        <div className="page-head">
+          <div><h2>项目工作区 · {activeProject.files?.project || activeProject.dir}</h2><p className="text-muted">{activeProject.path} · 已选组合：{activeProject.files?.selected?.join(' + ') || '未确认'}</p></div>
+          <div className="head-actions"><button type="button" className="btn btn-secondary btn-sm" onClick={() => openFiles(activeProject.dir)}>编辑配置 / 备份</button><button type="button" className="btn btn-secondary btn-sm" onClick={() => openConfigure(activeProject)}>文件组合</button></div>
+        </div>
+        <div className="callout callout-info">保存与恢复只改配置；点击「部署」才重建容器。执行按钮返回 run_id，日志在关闭详情或切换项目后仍持续跟踪。</div>
+        {activeProject.issue && <div className="callout callout-warn">{activeProject.issue}</div>}
+        <div className="op-grid">
+          {OPS.map((o) => <button key={o.op} type="button" className={`btn ${o.op === 'down' ? 'btn-danger' : o.op === 'up' ? 'btn-primary' : 'btn-secondary'} btn-sm`} disabled={opBusy || runActive || scanBusy} onClick={() => askOp(activeProject.dir, o.op, o.label)}>{o.label}</button>)}
+        </div>
+        {runActive && <p className="text-muted small">当前执行尚未结束，完成后可再次提交；下方展示真实状态与错误。</p>}
+        <div className="head-actions">
+          <button type="button" className="btn btn-secondary btn-sm" disabled={quickBusy} onClick={() => void quickView(activeProject.dir, 'ps')}>查看服务（ps）</button>
+          <button type="button" className="btn btn-secondary btn-sm" disabled={quickBusy} onClick={() => void quickView(activeProject.dir, 'logs')}>查看日志（logs）</button>
+        </div>
+        {quickBusy && <StateBlock kind="loading" message="正在执行真实 Compose 查询…" />}
+        {quickError && <div className="callout callout-danger">{quickError}</div>}
+        {quick?.dir === activeDir && <DetailSection title={quick.op === 'ps' ? '服务状态（ps）' : '项目日志（logs）'}>
+          {quick.services.length > 0 && <ul className="timeline-list">{quick.services.map((s, i) => <li key={`${s.name}-${i}`}><strong>{s.name}</strong><span className="mono text-muted">{s.image || '—'}</span><span>{s.status || s.state || '—'}</span></li>)}</ul>}
+          <pre className="log-body static-log">{quick.text || (quick.op === 'ps' ? '（无服务记录）' : '（无日志内容）')}</pre>
+        </DetailSection>}
+      </section>}
+      <LogPanel runId={runId} title={runTitle} onDone={(r) => {
+        setRunActive(false); list.reload(); detail.reload(); setQuick(null)
+        notify(`操作结束：${r.status === 'success' ? '成功' : r.status}${r.error ? ` · ${r.error}` : ''}`, r.status === 'success' ? 'success' : 'error')
+      }} />
 
-      {(detailDir !== null || filesDir !== null) && (
-        <section className="card-section">
-          <h2>项目操作 · {detailDir ?? filesDir}</h2>
-          <p className="callout callout-warn">
-            所有操作都会提交到后端生成执行记录（run_id），下方日志面板持续轮询直到完成；「移除 down」仅停止并移除容器与网络，<strong>不删除项目目录或数据卷</strong>。
-          </p>
-          <div className="op-grid">
-            {OPS.map((o) => (
-              <button
-                key={o.op}
-                type="button"
-                className={`btn ${o.danger ? 'btn-danger' : 'btn-secondary'} btn-sm`}
-                title={o.hint}
-                onClick={() => {
-                  const dir = detailDir ?? filesDir
-                  if (!dir) return
-                  if (o.op === 'ps' || o.op === 'logs') void quickView(dir, o.op as 'ps' | 'logs')
-                  else void op(dir, o.op, o.label)
-                }}
-              >{o.label}</button>
-            ))}
-          </div>
-          {detail?.services && detail.services.length > 0 && (
-            <div className="service-mini">
-              <h4>服务状态（来自项目详情）</h4>
-              <ul className="timeline-list">
-                {detail.services.map((s) => (
-                  <li key={s.name}><span>{s.name}</span><span className="mono text-muted">{s.image || '—'}</span><span>{s.status || s.state || '—'}</span></li>
-                ))}
-              </ul>
-            </div>
-          )}
-          {psText && <pre className="log-body static-log">{psText}</pre>}
-          {logText && <pre className="log-body static-log">{logText}</pre>}
-          <LogPanel
-            runId={runId}
-            title={runTitle}
-            onDone={(r: Run) => {
-              notify(`操作完成：${r.status === 'success' ? '成功' : r.status}${r.error ? ` · ${r.error}` : ''}`, r.status === 'success' ? 'success' : 'error')
-              list.reload()
-            }}
-          />
-        </section>
-      )}
-
-      <Drawer
-        open={detailDir !== null}
-        title={currentProject ? `项目详情 · ${currentProject.files?.project || currentProject.dir}` : '项目详情'}
-        onClose={() => setDetailDir(null)}
-        footer={
-          currentProject && <>
-            <button type="button" className="btn btn-secondary btn-sm" onClick={() => { setFilesDir(currentProject.dir); void loadBackups(currentProject.dir); setDetailDir(null) }}>查看 / 编辑文件</button>
-            {currentProject.files?.mains?.length > 1 && (
-              <button type="button" className="btn btn-primary btn-sm" onClick={() => { setCfgDir(currentProject.dir); setCfgFiles({ ...currentProject.files }) }}>选择文件组合</button>
-            )}
-          </>
-        }
-      >
-        {detailLoading && !detail ? <StateBlock kind="loading" /> : detailError && !detail ? (
-          <StateBlock kind={classifyError(detailError) ?? 'error'} message={detailError.message} />
-        ) : detail ? (
-          <>
-            <DetailSection title="项目信息">
-              <dl>
-                <DetailRow label="目录"><Copyable value={detail.project.dir} /></DetailRow>
-                <DetailRow label="路径"><Copyable value={detail.project.path} truncate={30} /></DetailRow>
-                <DetailRow label="项目名">{detail.project.files?.project || '—'}</DetailRow>
-                <DetailRow label="状态"><StatusTag value={detail.project.status} /></DetailRow>
-                <DetailRow label="服务数">{detail.project.services}（运行 {detail.project.running}/{detail.project.total}）</DetailRow>
-                <DetailRow label="最近操作">{detail.project.last_op || '—'}</DetailRow>
-                <DetailRow label="问题">{detail.project.issue || '无'}</DetailRow>
-              </dl>
-            </DetailSection>
-            <DetailSection title="文件组合">
-              <dl>
-                <DetailRow label="主文件">{detail.project.files?.mains?.join(', ') || '—'}</DetailRow>
-                <DetailRow label="override">{detail.project.files?.overrides?.join(', ') || '无'}</DetailRow>
-                <DetailRow label="已选组合">{detail.project.files?.selected?.join(', ') || '未确认'}</DetailRow>
-                <DetailRow label="profiles">{detail.project.files?.profile?.length ? detail.project.files.profile.join(', ') : '（未指定）'}</DetailRow>
-              </dl>
-            </DetailSection>
-            <DetailSection title="服务列表">
-              {detail.services.length === 0 ? <StateBlock kind="empty" message="暂无服务信息" /> : (
-                <ul className="timeline-list">
-                  {detail.services.map((s) => (
-                    <li key={s.name}>
-                      <strong>{s.name}</strong>
-                      <span className="mono text-muted">{s.image || '—'}</span>
-                      <span>{s.status || s.state || '—'}</span>
-                    </li>
-                  ))}
-                </ul>
-              )}
-            </DetailSection>
-          </>
-        ) : <StateBlock kind="empty" />}
+      <Drawer open={detailDir !== null} title="项目详情" onClose={() => setDetailDir(null)} footer={<button type="button" className="btn btn-primary btn-sm" onClick={() => setDetailDir(null)}>返回项目操作</button>}>
+        {detail.loading ? <StateBlock kind="loading" /> : detail.error ? <StateBlock kind={classifyError(detail.error) ?? 'error'} message={detail.error.message} onRetry={detail.reload} /> : detail.data ? <>
+          <DetailSection title="项目信息"><dl>
+            <DetailRow label="目录"><Copyable value={detail.data.project.dir} /></DetailRow><DetailRow label="路径"><Copyable value={detail.data.project.path} truncate={30} /></DetailRow>
+            <DetailRow label="项目名">{detail.data.project.files?.project || '—'}</DetailRow><DetailRow label="状态"><StatusTag value={detail.data.project.status} /></DetailRow>
+            <DetailRow label="服务数">{fmtNum(detail.data.project.services)}（运行 {fmtNum(detail.data.project.running)}/{fmtNum(detail.data.project.total)}）</DetailRow>
+            <DetailRow label="最近操作">{detail.data.project.last_op || '—'}</DetailRow><DetailRow label="问题">{detail.data.project.issue || '无'}</DetailRow>
+          </dl></DetailSection>
+          <DetailSection title="文件组合"><dl>
+            <DetailRow label="主文件">{detail.data.project.files?.mains?.join(', ') || '—'}</DetailRow><DetailRow label="override">{detail.data.project.files?.overrides?.join(', ') || '无'}</DetailRow>
+            <DetailRow label="已选组合">{detail.data.project.files?.selected?.join(', ') || '未确认'}</DetailRow><DetailRow label="profiles">{detail.data.project.files?.profile?.join(', ') || '（未指定）'}</DetailRow>
+          </dl></DetailSection>
+          <DetailSection title="服务列表">{serviceRows.length ? <ul className="timeline-list">{serviceRows.map((s, i) => <li key={`${s.name}-${i}`}><strong>{s.name}</strong><span>{s.image || '—'}</span><span>{s.status || s.state || '—'}</span></li>)}</ul> : <StateBlock kind="empty" message="暂无服务信息，可在项目工作区执行 ps 查询" />}</DetailSection>
+        </> : <StateBlock kind="empty" />}
       </Drawer>
-
-      <Drawer
-        open={filesDir !== null}
-        title="配置与 .env 文件"
-        onClose={() => { setFilesDir(null); setEditingFile(null); setBackupsDir(null); setRestoreTarget(null) }}
-        wide
-      >
-        <div className="callout callout-info">在线保存<strong>仅保存配置，未部署</strong>；如需生效请执行「部署 up -d」。敏感文件默认隐藏内容，需显式点击「显示敏感内容」才会以 reveal=1 读取。</div>
-        {filesLoading ? <StateBlock kind="loading" /> : filesError && files.length === 0 ? (
-          <StateBlock kind={classifyError(filesError) ?? 'error'} message={filesError.message} />
-        ) : (
-          <DataTable
-            columns={fileColumns}
-            rows={files}
-            rowKey={(f) => f.name}
-            searchText={(f) => f.name}
-            searchPlaceholder="搜索文件名"
-          />
-        )}
-
+      <Drawer open={filesDir !== null} title={`配置与 .env · ${filesDir ?? ''}`} onClose={() => { if (!fileBusy && !restoreBusy) discardDraft(() => { clearEditor(); setFilesDir(null) }) }} wide>
+        <div className="callout callout-info">保存 / 恢复<strong>仅配置，未部署</strong>。敏感文件默认隐藏；显式 reveal=1 读取成功后才开放编辑和保存。</div>
+        <DetailSection title="项目文件"><DataTable columns={fileColumns} rows={files.data?.files ?? null} rowKey={(f) => f.name} loading={files.loading} error={files.error} onRetry={files.reload} searchText={(f) => f.name} searchPlaceholder="搜索文件名" /></DetailSection>
         <DetailSection title="备份与恢复">
-          <p className="text-muted small">备份仅包含配置文件；恢复<strong>只恢复配置文件</strong>，不部署、不重建容器、不删除目录或卷。</p>
-          <div className="head-actions">
-            <button type="button" className="btn btn-secondary btn-sm" onClick={() => filesDir && void loadBackups(filesDir)} disabled={backupsLoading || !filesDir}>刷新备份</button>
-          </div>
-          {backupsLoading ? <StateBlock kind="loading" /> : backups.length === 0 ? (
-            <StateBlock kind="empty" message="暂无备份（保存配置后会自动生成）" />
-          ) : (
-            <ul className="timeline-list">
-              {backups.map((b) => (
-                <li key={b}>
-                  <Copyable value={b} truncate={36} />
-                  <button type="button" className="btn btn-secondary btn-xs" onClick={() => filesDir && askRestore(filesDir, b)}>恢复配置</button>
-                  {restoreTarget === b && <span className="text-muted small">待确认</span>}
-                </li>
-              ))}
-            </ul>
-          )}
+          <div className="head-actions"><button type="button" className="btn btn-secondary btn-sm" disabled={backups.loading || restoreBusy} onClick={backups.reload}>刷新备份</button></div>
+          {restoreBusy && <div className="callout callout-info">正在恢复配置…</div>}
+          {backups.loading ? <StateBlock kind="loading" /> : backups.error ? <StateBlock kind={classifyError(backups.error) ?? 'error'} message={backups.error.message} onRetry={backups.reload} /> : (backups.data?.backups ?? []).length ? <ul className="timeline-list">{(backups.data?.backups ?? []).map((b) => <li key={b}><Copyable value={b} truncate={36} /><button type="button" className="btn btn-secondary btn-xs" disabled={restoreBusy || fileBusy} onClick={() => filesDir && askRestore(filesDir, b)}>恢复配置</button></li>)}</ul> : <StateBlock kind="empty" message="暂无备份（保存配置后自动生成）" />}
         </DetailSection>
       </Drawer>
-
-      <Modal
-        open={editingFile !== null}
-        title={`编辑文件 · ${editingFile ?? ''}`}
-        onClose={() => { setEditingFile(null); setConflict(null); setFileError('') }}
-        wide
-        footer={
-          <>
-            <button type="button" className="btn btn-secondary" onClick={() => { setEditingFile(null); setConflict(null) }}>关闭</button>
-            {fileView?.sensitive && (
-              <button type="button" className="btn btn-secondary" onClick={() => void toggleReveal()} disabled={fileBusy}>
-                {reveal ? '隐藏敏感内容' : '显示敏感内容（reveal=1）'}
-              </button>
-            )}
-            <button type="button" className="btn btn-primary" onClick={() => void saveFile()} disabled={fileBusy || !fileView || !!conflict}>
-              {fileBusy ? '处理中…' : '保存（仅配置）'}
-            </button>
-          </>
-        }
-      >
-        {fileBusy && !fileView ? <StateBlock kind="loading" /> : (
-          <>
-            <div className="callout callout-warn">
-              {fileView?.sensitive && !reveal
-                ? '该文件含敏感内容，默认隐藏；点击「显示敏感内容」后以 reveal=1 读取明文。保存隐藏文本会覆盖原内容，请先 reveal。'
-                : '保存使用 baseHash 做并发冲突校验；校验或冲突失败时编辑内容会被保留，不会覆盖。'}
-            </div>
-            {fileView && (
-              <dl className="kv-inline">
-                <div><dt>大小</dt><dd>{fmtBytes(fileView.size)}</dd></div>
-                <div><dt>修改时间</dt><dd>{fmtTime(fileView.modified)}</dd></div>
-                <div><dt>baseHash</dt><dd><Copyable value={fileView.hash} truncate={20} /></dd></div>
-              </dl>
-            )}
-            {conflict && (
-              <div className="callout callout-danger">
-                <strong>baseHash 冲突：</strong>{conflict}。请重新读取最新文件后再编辑；当前输入已保留。
-                <button type="button" className="btn btn-secondary btn-sm" onClick={() => filesDir && editingFile && void openFile(filesDir, editingFile, !!fileView?.sensitive, reveal)}>重新读取最新版本</button>
-              </div>
-            )}
-            {fileError && <div className="callout callout-danger">{fileError}</div>}
-            <Field label="文件内容" hint="纯文本编辑；不会以 HTML 渲染" htmlFor="file-content">
-              <textarea
-                id="file-content"
-                className="input mono code-editor"
-                value={content}
-                onChange={(e) => setContent(e.target.value)}
-                disabled={!!fileView?.sensitive && !reveal}
-                rows={18}
-                spellCheck={false}
-              />
-            </Field>
-          </>
-        )}
+      <Modal open={editingFile !== null} title={`编辑文件 · ${editingFile ?? ''}`} onClose={closeEditor} wide footer={<>
+        <button type="button" className="btn btn-secondary" disabled={fileBusy} onClick={closeEditor}>关闭</button>
+        {fileView?.sensitive && <button type="button" className="btn btn-secondary" disabled={fileBusy || dirty} title={dirty ? '先保存当前编辑，再切换敏感内容可见性' : undefined} onClick={() => void toggleReveal()}>{reveal ? '隐藏敏感内容' : '显示敏感内容（reveal=1）'}</button>}
+        <button type="button" className="btn btn-primary" disabled={!canSave} onClick={() => void saveFile()}>{fileBusy ? '处理中…' : '保存（仅配置，未部署）'}</button>
+      </>}>
+        {fileBusy && !fileView ? <StateBlock kind="loading" /> : <>
+          <div className="callout callout-warn">{fileView?.sensitive && !reveal ? '敏感内容已隐藏；占位文本只用于展示，保存已禁用。显式显示成功后才能编辑。' : '保存使用 baseHash 做并发校验；未保存编辑会保留，关闭或重新读取前需确认丢弃。'}</div>
+          {fileView && <dl className="kv-inline"><div><dt>大小</dt><dd>{fmtBytes(editedMeta?.size ?? fileView.size)}</dd></div><div><dt>修改时间</dt><dd>{fmtTime(editedMeta?.modified ?? fileView.modified)}</dd></div><div><dt>baseHash</dt><dd><Copyable value={baseHash} truncate={20} /></dd></div><div><dt>编辑状态</dt><dd>{dirty ? '有未保存修改' : '与读取 / 保存版本一致'}</dd></div></dl>}
+          {conflict && <div className="callout callout-danger"><strong>并发冲突：</strong>{conflict}。输入已保留，请读取最新版本后重新编辑。</div>}
+          {fileError && <div className="callout callout-danger">{fileError}</div>}
+          <div className="head-actions"><button type="button" className="btn btn-secondary btn-sm" disabled={fileBusy} onClick={() => filesDir && editingFile && discardDraft(() => void openFile(filesDir, editingFile, reveal))}>重新读取最新版本</button></div>
+          <Field label="文件内容" hint="纯文本；保存不会触发部署" htmlFor="file-content"><textarea id="file-content" className="input mono code-editor" value={content} onChange={(e) => setContent(e.target.value)} disabled={fileBusy || !fileView || (fileView.sensitive && !reveal)} rows={18} spellCheck={false} /></Field>
+        </>}
       </Modal>
-
-      <Modal
-        open={cfgDir !== null && cfgFiles !== null}
-        title={`选择文件组合 · ${cfgDir ?? ''}`}
-        onClose={() => { setCfgDir(null); setCfgFiles(null) }}
-        wide
-        footer={
-          <>
-            <button type="button" className="btn btn-secondary" onClick={() => { setCfgDir(null); setCfgFiles(null) }}>取消</button>
-            <button type="button" className="btn btn-primary" onClick={() => void configure()} disabled={cfgBusy}>{cfgBusy ? '提交中…' : '确认文件组合'}</button>
-          </>
-        }
-      >
-        <div className="callout callout-warn">检测到多个主 compose 文件（或状态为 needs_selection）：必须明确选择本次使用的文件组合，避免后端猜测。</div>
-        {cfgFiles && (
-          <div className="form-grid">
-            <Field label="项目名" htmlFor="cfg-project">
-              <input id="cfg-project" className="input" value={cfgFiles.project} onChange={(e) => setCfgFiles({ ...cfgFiles, project: e.target.value })} />
-            </Field>
-            <Field label="profiles（逗号分隔）" hint="留空表示不启用额外 profile" htmlFor="cfg-profile">
-              <input id="cfg-profile" className="input" value={cfgFiles.profile.join(', ')} onChange={(e) => setCfgFiles({ ...cfgFiles, profile: e.target.value.split(',').map((s) => s.trim()).filter(Boolean) })} />
-            </Field>
-            <div className="form-block full-span">
-              <h4>主文件（选择作为基础文件）</h4>
-              {cfgFiles.mains.length === 0 ? <StateBlock kind="empty" message="无主文件" /> : cfgFiles.mains.map((m) => (
-                <label key={m} className="check-row">
-                  <input
-                    type="checkbox"
-                    checked={cfgFiles.selected.includes(m)}
-                    onChange={(e) => setCfgFiles({
-                      ...cfgFiles,
-                      selected: e.target.checked ? [...cfgFiles.selected, m] : cfgFiles.selected.filter((x) => x !== m),
-                    })}
-                  />
-                  <span className="mono">{m}</span>
-                </label>
-              ))}
-            </div>
-            <div className="form-block full-span">
-              <h4>override 文件</h4>
-              {cfgFiles.overrides.length === 0 ? <StateBlock kind="empty" message="无 override 文件" /> : cfgFiles.overrides.map((m) => (
-                <label key={m} className="check-row">
-                  <input
-                    type="checkbox"
-                    checked={cfgFiles.selected.includes(m)}
-                    onChange={(e) => setCfgFiles({
-                      ...cfgFiles,
-                      selected: e.target.checked ? [...cfgFiles.selected, m] : cfgFiles.selected.filter((x) => x !== m),
-                    })}
-                  />
-                  <span className="mono">{m}</span>
-                </label>
-              ))}
-            </div>
-            <div className="form-block full-span">
-              <h4>当前已选组合</h4>
-              <p className="mono">{cfgFiles.selected.length ? cfgFiles.selected.join(' + ') : '（未选择，请至少选一个主文件）'}</p>
-            </div>
-          </div>
-        )}
+      <Modal open={cfgDir !== null && cfgFiles !== null} title={`选择文件组合 · ${cfgDir ?? ''}`} onClose={() => { if (!cfgBusy) { setCfgDir(null); setCfgFiles(null) } }} wide footer={<>
+        <button type="button" className="btn btn-secondary" disabled={cfgBusy} onClick={() => { setCfgDir(null); setCfgFiles(null) }}>取消</button>
+        <button type="button" className="btn btn-primary" disabled={cfgBusy || !(cfgFiles?.mains ?? []).some((m) => (cfgFiles?.selected ?? []).includes(m))} onClick={() => void configure()}>{cfgBusy ? '提交中…' : '保存文件组合（未部署）'}</button>
+      </>}>
+        <div className="callout callout-warn">至少选择一个主文件；已选顺序就是 Compose -f 顺序（后面的文件覆盖前面的配置）。本步骤只保存组合，不部署。</div>
+        {cfgFiles && <div className="form-grid">
+          <Field label="项目名" htmlFor="cfg-project"><input id="cfg-project" className="input" disabled={cfgBusy} value={cfgFiles.project} onChange={(e) => setCfgFiles({ ...cfgFiles, project: e.target.value })} /></Field>
+          <Field label="profiles（逗号分隔）" hint="留空表示不启用额外 profile" htmlFor="cfg-profile"><input id="cfg-profile" className="input" disabled={cfgBusy} value={(cfgFiles.profile ?? []).join(', ')} onChange={(e) => setCfgFiles({ ...cfgFiles, profile: e.target.value.split(',').map((s) => s.trim()).filter(Boolean) })} /></Field>
+          {[{ title: '主文件', values: cfgFiles.mains ?? [] }, { title: 'override 文件', values: cfgFiles.overrides ?? [] }].map((group) => <div key={group.title} className="form-block full-span"><h4>{group.title}</h4>{group.values.length ? group.values.map((m) => <label key={m} className="check-row"><input type="checkbox" disabled={cfgBusy} checked={(cfgFiles.selected ?? []).includes(m)} onChange={(e) => setCfgFiles({ ...cfgFiles, selected: e.target.checked ? [...(cfgFiles.selected ?? []), m] : (cfgFiles.selected ?? []).filter((x) => x !== m) })} /><span className="mono">{m}</span></label>) : <StateBlock kind="empty" message={`无${group.title}`} />}</div>)}
+          <div className="form-block full-span"><h4>已选顺序</h4><p className="mono">{(cfgFiles.selected ?? []).join(' + ') || '（未选择）'}</p></div>
+        </div>}
       </Modal>
-
-      <ConfirmDialog
-        spec={confirm}
-        onCancel={() => { setConfirm(null); setRestoreTarget(null); setConfirmAction(null) }}
-        onConfirm={() => {
-          const a = confirmAction
-          setConfirm(null); setConfirmAction(null)
-          a?.()
-        }}
-      />
+      <ConfirmDialog spec={confirm} busy={restoreBusy || opBusy} onCancel={() => { setConfirm(null); setConfirmAction(null) }} onConfirm={() => { const a = confirmAction; setConfirm(null); setConfirmAction(null); a?.() }} />
     </div>
   )
 }

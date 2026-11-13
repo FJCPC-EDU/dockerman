@@ -30,8 +30,19 @@ type BoundedLog struct {
 func (b *BoundedLog) Write(p []byte) (int, error) {
 	b.total += len(p)
 	if b.buf.Len()+len(p) > maxLogBytes {
+		marker := "…[较早日志已截断]\n"
+		keep := maxLogBytes - len(marker)
+		var tail string
+		if len(p) >= keep {
+			tail = string(p[len(p)-keep:])
+		} else {
+			old := b.buf.String()
+			tail = old[len(old)-(keep-len(p)):] + string(p)
+		}
 		b.buf.Reset()
-		b.buf.WriteString("…[较早日志已截断]\n")
+		b.buf.WriteString(marker)
+		b.buf.WriteString(tail)
+		return len(p), nil
 	}
 	b.buf.Write(p)
 	return len(p), nil

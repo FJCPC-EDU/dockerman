@@ -1,0 +1,24 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 128 128" role="img" aria-labelledby="title description">
+  <title id="title">dockerman</title>
+  <desc id="description">深蓝色圆角图标，蓝青色鲸鱼承载集装箱，象征 Docker 容器管理。</desc>
+  <defs>
+    <linearGradient id="tile" x2="1" y2="1"><stop stop-color="#14304e"/><stop offset="1" stop-color="#08192e"/></linearGradient>
+    <linearGradient id="sea" x2="0.8" y2="1"><stop stop-color="#61e2ee"/><stop offset="1" stop-color="#2088f5"/></linearGradient>
+  </defs>
+  <rect width="128" height="128" rx="29" fill="url(#tile)"/>
+  <rect x="1" y="1" width="126" height="126" rx="28" fill="none" stroke="#497493" stroke-opacity=".45"/>
+  <circle cx="104" cy="23" r="3" fill="#65d9f0" opacity=".65"/>
+  <g fill="url(#sea)" stroke="#102742" stroke-width="2">
+    <rect x="27" y="43" width="16" height="15" rx="3"/>
+    <rect x="45" y="43" width="16" height="15" rx="3"/>
+    <rect x="63" y="43" width="16" height="15" rx="3"/>
+    <rect x="81" y="43" width="16" height="15" rx="3"/>
+    <rect x="45" y="26" width="16" height="15" rx="3"/>
+    <rect x="63" y="26" width="16" height="15" rx="3"/>
+  </g>
+  <path d="M18 62h76c4 0 7-3 9-8l3-7 10 5c-2 9-9 15-20 18-7 20-23 29-43 29-21 0-32-15-35-37Z" fill="url(#sea)"/>
+  <path d="M23 65h67" stroke="#c8f7fc" stroke-opacity=".45" stroke-width="3" stroke-linecap="round"/>
+  <circle cx="31" cy="73" r="3" fill="#102742"/>
+  <path d="M39 85c8 5 21 6 32 0" fill="none" stroke="#d6f8ff" stroke-width="3" stroke-linecap="round" opacity=".7"/>
+  <path d="M30 109c8-5 14-5 22 0 8 5 14 5 22 0 8-5 14-5 22 0" fill="none" stroke="#49c8e5" stroke-width="3" stroke-linecap="round" opacity=".65"/>
+</svg>

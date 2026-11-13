@@ -45,26 +45,26 @@ type ContainerRow struct {
 }
 
 type ContainerDetail struct {
-	ID            string            `json:"id"`
-	Name          string            `json:"name"`
-	Image         string            `json:"image"`
-	State         string            `json:"state"`
-	Status        string            `json:"status"`
-	Health        string            `json:"health"`
-	Created       string            `json:"created"`
-	Command       string            `json:"command"`
-	Mounts        []map[string]any  `json:"mounts"`
-	Networks      map[string]any    `json:"networks"`
-	Ports         []PortRow         `json:"ports"`
-	Labels        map[string]string `json:"labels"`
-	RestartPolicy map[string]any    `json:"restart_policy"`
-	Env           []map[string]string `json:"env"` // {key, value_masked}
-	ComposeProject string           `json:"compose_project"`
-	Protected     bool              `json:"protected"`
+	ID             string              `json:"id"`
+	Name           string              `json:"name"`
+	Image          string              `json:"image"`
+	State          string              `json:"state"`
+	Status         string              `json:"status"`
+	Health         string              `json:"health"`
+	Created        string              `json:"created"`
+	Command        string              `json:"command"`
+	Mounts         []map[string]any    `json:"mounts"`
+	Networks       map[string]any      `json:"networks"`
+	Ports          []PortRow           `json:"ports"`
+	Labels         map[string]string   `json:"labels"`
+	RestartPolicy  map[string]any      `json:"restart_policy"`
+	Env            []map[string]string `json:"env"` // {key, value_masked}
+	ComposeProject string              `json:"compose_project"`
+	Protected      bool                `json:"protected"`
 }
 
 type StatsView struct {
-	Available bool     `json:"available"`
+	Available  bool     `json:"available"`
 	CPUPercent *float64 `json:"cpu_percent"`
 	MemBytes   *uint64  `json:"mem_bytes"`
 	MemLimit   *uint64  `json:"mem_limit"`

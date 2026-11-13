@@ -11,6 +11,8 @@ RUN npm run build
 # ---- 阶段 2：Go 编译。modernc.org/sqlite 是纯 Go，CGO 必须关 ----
 FROM golang:1.23-alpine AS go-builder
 ENV GOPROXY=https://proxy.golang.org,direct
+ARG VERSION=0.2.0
+ARG GIT_COMMIT=unknown
 WORKDIR /src
 COPY go.mod go.sum* ./
 RUN go mod download
@@ -18,7 +20,7 @@ COPY . .
 # go:embed all:dist 需要此目录；用阶段 1 的新产物覆盖构建上下文里的旧产物
 COPY --from=web-builder /src/internal/frontend/dist ./internal/frontend/dist
 RUN mkdir -p /out && \
-    CGO_ENABLED=0 GOOS=linux go build -trimpath -ldflags="-s -w" -o /out/dockerman .
+    CGO_ENABLED=0 GOOS=linux go build -trimpath -ldflags="-s -w -X dockerman/internal/api.Version=${VERSION} -X dockerman/internal/api.Commit=${GIT_COMMIT}" -o /out/dockerman .
 
 # ---- 阶段 3：运行时。不含 Node/npm；默认 root 以访问 docker.sock ----
 FROM alpine:3.20 AS runtime

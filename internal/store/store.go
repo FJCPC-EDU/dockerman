@@ -71,7 +71,7 @@ func (d *DB) HasAdmin(ctx context.Context) (bool, error) {
 func (d *DB) CreateAdmin(ctx context.Context, username, hash string) error {
 	d.mu.Lock()
 	defer d.mu.Unlock()
-	res, err := d.sql.ExecContext(ctx, `INSERT INTO users(username,password_hash) VALUES(?,?)`, username, hash)
+	res, err := d.sql.ExecContext(ctx, `INSERT INTO users(username,password_hash) SELECT ?,? WHERE NOT EXISTS(SELECT 1 FROM users)`, username, hash)
 	if err != nil {
 		return err
 	}
@@ -85,6 +85,12 @@ func (d *DB) AdminHash(ctx context.Context) (string, error) {
 	var h string
 	err := d.sql.QueryRowContext(ctx, `SELECT password_hash FROM users LIMIT 1`).Scan(&h)
 	return h, err
+}
+
+func (d *DB) AdminName(ctx context.Context) (string, error) {
+	var name string
+	err := d.sql.QueryRowContext(ctx, `SELECT username FROM users LIMIT 1`).Scan(&name)
+	return name, err
 }
 
 func (d *DB) UpdatePassword(ctx context.Context, hash string) error {
@@ -204,14 +210,14 @@ func (d *DB) AddSample(ctx context.Context, s Sample) {
 }
 
 type Sample struct {
-	At     int64   `json:"at"`
+	At      int64   `json:"at"`
 	Running int     `json:"running"`
-	CPU    float64 `json:"cpu"`
-	Mem    float64 `json:"mem"`
-	NetRX  float64 `json:"net_rx"`
-	NetTX  float64 `json:"net_tx"`
-	IOR    float64 `json:"io_r"`
-	IOW    float64 `json:"io_w"`
+	CPU     float64 `json:"cpu"`
+	Mem     float64 `json:"mem"`
+	NetRX   float64 `json:"net_rx"`
+	NetTX   float64 `json:"net_tx"`
+	IOR     float64 `json:"io_r"`
+	IOW     float64 `json:"io_w"`
 }
 
 func (d *DB) Samples(ctx context.Context) ([]Sample, error) {

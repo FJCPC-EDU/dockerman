@@ -2,6 +2,11 @@ package api
 
 import (
 	"context"
+	"encoding/json"
+	"io"
+	"time"
+
+	"dockerman/internal/common"
 	"net/http"
 	"os"
 	"strconv"
@@ -194,14 +199,67 @@ func (s *Server) handleComposeLogs(w http.ResponseWriter, r *http.Request) {
 		fail(w, http.StatusBadRequest, err.Error())
 		return
 	}
-	tail := intParam(r, "tail", 200)
-	text, err := composeCapture(r.Context(), abs, files.Selected, files.Project, files.Profile,
+	tail := common.Clamp(intParam(r, "tail", 200), 1, 2000)
+	ctx, cancel := context.WithTimeout(r.Context(), 20*time.Second)
+	defer cancel()
+	text, err := composeCapture(ctx, abs, files.Selected, files.Project, files.Profile,
 		"logs", "--no-color", "--tail", strconv.Itoa(tail))
-	if err != nil && text == "" {
+	if err != nil {
 		fail(w, http.StatusBadRequest, "读取日志失败："+err.Error())
 		return
 	}
 	writeJSON(w, http.StatusOK, map[string]any{"text": text})
+}
+
+func (s *Server) handleComposePS(w http.ResponseWriter, r *http.Request) {
+	files, abs, err := s.compose.Selection(r.Context(), r.PathValue("dir"))
+	if err != nil {
+		fail(w, http.StatusBadRequest, err.Error())
+		return
+	}
+	ctx, cancel := context.WithTimeout(r.Context(), 20*time.Second)
+	defer cancel()
+	text, err := composeCapture(ctx, abs, files.Selected, files.Project, files.Profile, "ps", "--all", "--format", "json")
+	if err != nil {
+		fail(w, http.StatusBadGateway, "读取服务状态失败："+err.Error())
+		return
+	}
+	type service struct {
+		Service string
+		Name    string
+		Image   string
+		State   string
+		Status  string
+	}
+	entries := []service{}
+	if strings.HasPrefix(strings.TrimSpace(text), "[") {
+		err = json.Unmarshal([]byte(text), &entries)
+	} else {
+		decoder := json.NewDecoder(strings.NewReader(text))
+		for {
+			var row service
+			if err = decoder.Decode(&row); err != nil {
+				if err == io.EOF {
+					err = nil
+				}
+				break
+			}
+			entries = append(entries, row)
+		}
+	}
+	if err != nil {
+		fail(w, http.StatusBadGateway, "Compose 服务状态输出不是有效 JSON："+err.Error())
+		return
+	}
+	services := []map[string]any{}
+	for _, row := range entries {
+		name := row.Service
+		if name == "" {
+			name = row.Name
+		}
+		services = append(services, map[string]any{"name": name, "image": row.Image, "state": row.State, "status": row.Status})
+	}
+	writeJSON(w, http.StatusOK, map[string]any{"services": services, "text": text})
 }
 
 func (s *Server) handleComposeOp(w http.ResponseWriter, r *http.Request) {
@@ -222,6 +280,7 @@ func (s *Server) handleComposeOp(w http.ResponseWriter, r *http.Request) {
 	if tail <= 0 {
 		tail = 200
 	}
+	tail = common.Clamp(tail, 1, 2000)
 
 	runID, err := s.startOp(r.Context(), "compose_"+in.Op, dir, func(ctx context.Context, emit func(string)) error {
 		files, abs, err := s.compose.Selection(ctx, dir)

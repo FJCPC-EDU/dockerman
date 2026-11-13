@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState, type DependencyList } from 'react'
+import { useCallback, useEffect, useRef, useState, type DependencyList } from 'react'
 import { ApiError } from './api'
 
 export type Tone = 'error' | 'warning' | 'info' | 'success'
@@ -24,24 +24,30 @@ export function useLoad<T>(loader: () => Promise<T>, deps: DependencyList = []):
   const ref = useRef(loader)
   ref.current = loader
   const [tick, setTick] = useState(0)
-  const [data, setData] = useState<T | null>(null)
+  const [data, setLoadedData] = useState<T | null>(null)
   const [error, setError] = useState<ApiError | null>(null)
   const [loading, setLoading] = useState(true)
+  const requestId = useRef(0)
+  const reload = useCallback(() => { requestId.current += 1; setLoading(true); setTick((t) => t + 1) }, [])
+  const setData = useCallback((d: T | null) => {
+    requestId.current += 1
+    setLoadedData(d); setError(null); setLoading(false)
+  }, [])
   useEffect(() => {
-    let alive = true
+    const id = ++requestId.current
     setLoading(true)
-    ref.current()
-      .then((d) => { if (alive) { setData(d); setError(null); setLoading(false) } })
+    Promise.resolve().then(() => ref.current())
+      .then((d) => { if (id === requestId.current) { setLoadedData(d); setError(null); setLoading(false) } })
       .catch((e: unknown) => {
-        if (alive) {
+        if (id === requestId.current) {
           setError(e instanceof ApiError ? e : new ApiError(0, e instanceof Error ? e.message : String(e)))
           setLoading(false)
         }
       })
-    return () => { alive = false }
+    return () => { requestId.current += 1 }
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [...deps, tick])
-  return { data, error, loading, reload: () => setTick((t) => t + 1), setData }
+  return { data, error, loading, reload, setData }
 }
 
 export function useInterval(cb: () => void, ms: number | null): void {
@@ -69,11 +75,24 @@ export function fmtNum(n: number | null | undefined): string {
   return n === null || n === undefined || !Number.isFinite(n) ? '未知' : String(n)
 }
 
-export function fmtTime(unix: number | null | undefined): string {
+export function fmtTime(unix: number | null | undefined, timeZone?: string): string {
   if (unix === null || unix === undefined || !Number.isFinite(unix) || unix <= 0) return '—'
   const d = new Date(unix * 1000)
+  if (!Number.isFinite(d.getTime())) return '—'
+  if (timeZone) {
+    try {
+      return new Intl.DateTimeFormat('sv-SE', {
+        timeZone, year: 'numeric', month: '2-digit', day: '2-digit',
+        hour: '2-digit', minute: '2-digit', second: '2-digit', hourCycle: 'h23',
+      }).format(d)
+    } catch { return `时区无效（${timeZone}）` }
+  }
   const p = (x: number) => String(x).padStart(2, '0')
   return `${d.getFullYear()}-${p(d.getMonth() + 1)}-${p(d.getDate())} ${p(d.getHours())}:${p(d.getMinutes())}:${p(d.getSeconds())}`
+}
+
+export function fmtPercent(n: number | null | undefined, digits = 1): string {
+  return n === null || n === undefined || !Number.isFinite(n) || n < 0 ? '未知' : `${n.toFixed(digits)}%`
 }
 
 export function fmtClock(unix: number | null | undefined): string {

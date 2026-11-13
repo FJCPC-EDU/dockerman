@@ -1,6 +1,6 @@
-import { useEffect, useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import { api, ApiError, type Run } from '../api'
-import { fmtDuration, fmtTime } from '../lib'
+import { fmtDuration, fmtTime, notify } from '../lib'
 import StateBlock, { classifyError } from './StateBlock'
 import StatusTag from './StatusTag'
 
@@ -14,10 +14,15 @@ export default function LogPanel({ runId, title = '执行日志', onDone, onCanc
   const [error, setError] = useState<ApiError | null>(null)
   const [loading, setLoading] = useState(false)
   const [follow, setFollow] = useState(true)
+  const [cancelBusy, setCancelBusy] = useState(false)
+  const doneRef = useRef(onDone)
+  doneRef.current = onDone
 
   useEffect(() => {
     setRun(null)
     setError(null)
+    setLoading(runId !== null)
+    setCancelBusy(false)
     if (runId === null) return
     let alive = true
     let doneCalled = false
@@ -31,7 +36,7 @@ export default function LogPanel({ runId, title = '执行日志', onDone, onCanc
         setError(null)
         setLoading(false)
         if (r.status !== 'running') {
-          if (!doneCalled) { doneCalled = true; onDone?.(r) }
+          if (!doneCalled) { doneCalled = true; doneRef.current?.(r) }
           return
         }
       } catch (e: unknown) {
@@ -47,11 +52,14 @@ export default function LogPanel({ runId, title = '执行日志', onDone, onCanc
   }, [runId])
 
   async function cancel() {
-    if (runId === null || !run || run.status !== 'running') return
+    if (cancelBusy || runId === null || !run || run.status !== 'running') return
+    setCancelBusy(true)
     try {
       await api.post(`/api/runs/${encodeURIComponent(runId)}/cancel`)
       onCancel?.()
-    } catch { /* 错误已由统一封装提示 */ }
+      notify('取消请求已发送，等待执行记录确认', 'info')
+    } catch (e) { notify(e instanceof Error ? e.message : '取消请求未成功', 'error') }
+    finally { setCancelBusy(false) }
   }
 
   if (runId === null) return null
@@ -63,9 +71,9 @@ export default function LogPanel({ runId, title = '执行日志', onDone, onCanc
         <span className="mono text-muted">任务 ID：{runId}</span>
         {run && <StatusTag value={run.status} />}
         {run?.status === 'running' && (
-          <button type="button" className="btn btn-secondary btn-sm" onClick={() => void cancel()}>取消执行</button>
+          <button type="button" className="btn btn-secondary btn-sm" onClick={() => void cancel()} disabled={cancelBusy} aria-busy={cancelBusy}>{cancelBusy ? '请求中…' : '取消执行'}</button>
         )}
-        <button type="button" className="btn btn-secondary btn-sm" onClick={() => setFollow((v) => !v)}>
+        <button type="button" className="btn btn-secondary btn-sm" onClick={() => setFollow((v) => !v)} aria-pressed={!follow}>
           {follow ? '暂停滚动' : '恢复滚动'}
         </button>
       </div>

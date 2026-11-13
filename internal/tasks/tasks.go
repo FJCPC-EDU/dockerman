@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"log"
 	"sort"
+	"strconv"
 	"strings"
 	"sync"
 	"time"
@@ -26,13 +27,16 @@ type Manager struct {
 	mu      sync.Mutex
 	locks   map[string]bool
 	timers  map[int64]*time.Timer
+	wanted  map[int64]string
+	running map[int64]context.CancelFunc
+	workers sync.WaitGroup
 	ctx     context.Context
 	cancel  context.CancelFunc
 }
 
 func New(db *store.DB, exec Exec, n *notify.Manager) *Manager {
 	ctx, cancel := context.WithCancel(context.Background())
-	return &Manager{db: db, exec: exec, notify: n, locks: map[string]bool{}, timers: map[int64]*time.Timer{}, ctx: ctx, cancel: cancel}
+	return &Manager{db: db, exec: exec, notify: n, locks: map[string]bool{}, timers: map[int64]*time.Timer{}, wanted: map[int64]string{}, running: map[int64]context.CancelFunc{}, ctx: ctx, cancel: cancel}
 }
 
 // Start recovers valid schedules after restart; missed runs are NOT backfilled.
@@ -47,7 +51,17 @@ func (m *Manager) Start() {
 	go m.ticker()
 }
 
-func (m *Manager) Stop() { m.cancel() }
+func (m *Manager) Stop() {
+	m.cancel()
+	m.mu.Lock()
+	for id, timer := range m.timers {
+		timer.Stop()
+		delete(m.timers, id)
+		delete(m.wanted, id)
+	}
+	m.mu.Unlock()
+	m.workers.Wait()
+}
 
 func (m *Manager) ticker() {
 	t := time.NewTicker(20 * time.Second)
@@ -62,62 +76,58 @@ func (m *Manager) ticker() {
 	}
 }
 
-// Reload reconciles one-shot timers from DB; safe to call repeatedly.
+// Reload reconciles timers by schedule, without replacing a due timer before it fires.
 func (m *Manager) Reload() {
 	list, err := m.db.Tasks(m.ctx)
 	if err != nil {
 		return
 	}
-	now := time.Now()
 	m.mu.Lock()
 	defer m.mu.Unlock()
+	if m.ctx.Err() != nil {
+		return
+	}
 	valid := map[int64]bool{}
 	for _, t := range list {
 		if !t.Enabled {
 			continue
 		}
-		valid[t.ID] = true
-		next, ok := Next(t.Cron, t.TZ, now)
+		next, ok := Next(t.Cron, t.TZ, time.Now())
 		if !ok {
 			continue
 		}
-		want := next.UnixNano()
-		if old, exists := m.timers[t.ID]; exists {
-			if oldWant, ok := timerWant[old]; ok && oldWant == want {
+		valid[t.ID] = true
+		want := t.Cron + "\x00" + t.TZ
+		if old := m.timers[t.ID]; old != nil {
+			if m.wanted[t.ID] == want {
 				continue
 			}
 			old.Stop()
-			delete(timerWant, old)
-		}
-		d := time.Until(next)
-		if d < time.Second {
-			d = time.Second
 		}
 		id, cron, tz := t.ID, t.Cron, t.TZ
-		timer := time.AfterFunc(d, func() {
-			m.trigger(id, cron, tz)
+		var timer *time.Timer
+		timer = time.AfterFunc(time.Until(next), func() {
 			m.mu.Lock()
-			if tm, ok := m.timers[id]; ok {
-				delete(timerWant, tm)
-				delete(m.timers, id)
+			if m.timers[id] != timer {
+				m.mu.Unlock()
+				return
 			}
+			delete(m.timers, id)
+			delete(m.wanted, id)
 			m.mu.Unlock()
-			// 重新装载下一次，不补跑停机期间错过的任务
+			m.trigger(id, cron, tz)
 			m.Reload()
 		})
-		timerWant[timer] = want
-		m.timers[id] = timer
+		m.wanted[id], m.timers[id] = want, timer
 	}
-	for id, tm := range m.timers {
+	for id, timer := range m.timers {
 		if !valid[id] {
-			tm.Stop()
-			delete(timerWant, tm)
+			timer.Stop()
 			delete(m.timers, id)
+			delete(m.wanted, id)
 		}
 	}
 }
-
-var timerWant = map[*time.Timer]int64{}
 
 func (m *Manager) trigger(id int64, cron, tz string) {
 	t, err := m.db.Task(m.ctx, id)
@@ -137,6 +147,8 @@ func LockKey(kind, target string) string {
 		return "project:" + target
 	case strings.HasPrefix(kind, "container_"):
 		return "container:" + target
+	case kind == "cleanup":
+		return "cleanup"
 	default:
 		return kind + ":" + target
 	}
@@ -161,6 +173,9 @@ func (m *Manager) Unlock(key string) {
 
 // RunTask is used by manual "立即执行" and the scheduler with identical validation.
 func (m *Manager) RunTask(ctx context.Context, t store.Task, source string) (int64, error) {
+	if m.ctx.Err() != nil {
+		return 0, m.ctx.Err()
+	}
 	key := LockKey(t.Kind, t.Target)
 	if !m.TryLock(key) {
 		return 0, fmt.Errorf("任务或同一资源正在执行中，已拒绝重入")
@@ -170,20 +185,49 @@ func (m *Manager) RunTask(ctx context.Context, t store.Task, source string) (int
 		m.Unlock(key)
 		return 0, err
 	}
-	// 锁必须覆盖整个异步执行期，否则并发的部署/停止仍会同时发生。
+	ctxRun, cancel := context.WithTimeout(m.ctx, 20*time.Minute)
+	m.mu.Lock()
+	if m.ctx.Err() != nil {
+		m.mu.Unlock()
+		cancel()
+		m.Unlock(key)
+		m.db.FinishRun(context.Background(), r.ID, "canceled", "调度器正在停止", "")
+		return 0, m.ctx.Err()
+	}
+	m.workers.Add(1)
+	m.running[r.ID] = cancel
+	m.mu.Unlock()
 	go func() {
+		defer m.workers.Done()
 		defer m.Unlock(key)
-		m.execute(r.ID, t, source)
+		defer cancel()
+		defer func() {
+			m.mu.Lock()
+			delete(m.running, r.ID)
+			m.mu.Unlock()
+		}()
+		m.execute(ctxRun, r.ID, t, source)
 	}()
 	return r.ID, nil
 }
 
-func (m *Manager) execute(runID int64, t store.Task, source string) {
-	timeout := 20 * time.Minute
-	ctx, cancel := context.WithTimeout(m.ctx, timeout)
-	defer cancel()
+func (m *Manager) Cancel(runID int64) error {
+	m.mu.Lock()
+	cancel := m.running[runID]
+	m.mu.Unlock()
+	if cancel == nil {
+		return fmt.Errorf("执行记录未处于运行中")
+	}
+	cancel()
+	return nil
+}
+
+func (m *Manager) execute(ctx context.Context, runID int64, t store.Task, source string) {
 	buf := &common.BoundedLog{}
+	var emitMu sync.Mutex
 	emit := func(s string) {
+		emitMu.Lock()
+		defer emitMu.Unlock()
 		_, _ = buf.Write([]byte(common.Redact(s) + "\n"))
 		m.db.AppendRunLog(context.Background(), runID, buf.String())
 	}
@@ -191,14 +235,17 @@ func (m *Manager) execute(runID int64, t store.Task, source string) {
 	start := time.Now()
 	err := m.exec.Execute(ctx, runID, t.Kind, t.Target, t.Options, emit)
 	status, errText := "success", ""
-	if err != nil {
+	if ctx.Err() != nil {
+		status, errText = "canceled", ctx.Err().Error()
+		emit("执行已取消或超时；Docker 实际状态需重新核对")
+	} else if err != nil {
 		status, errText = "failure", common.Redact(err.Error())
 		emit("失败：" + errText)
 	} else {
 		emit(fmt.Sprintf("执行完成，耗时 %s", time.Since(start).Round(time.Millisecond)))
 	}
 	m.db.FinishRun(context.Background(), runID, status, errText, buf.String())
-	m.notify.Event(context.Background(), "task", t.Name, status, fmt.Sprintf("任务 %s 对 %s 执行%s", t.Name, t.Target, statusLabel(status)))
+	m.notify.Event(m.ctx, "task", t.Name, status, fmt.Sprintf("任务 %s 对 %s 执行%s", t.Name, t.Target, statusLabel(status)))
 	m.db.Audit(context.Background(), "scheduler", "task."+t.Kind, t.Target, status)
 }
 
@@ -218,11 +265,15 @@ func Parse(expr string) ([5]field, error) {
 	if len(parts) != 5 {
 		return out, fmt.Errorf("Cron 必须是标准五段表达式（分 时 日 月 周）")
 	}
-	bounds := [5][2]int{{0, 59}, {0, 23}, {1, 31}, {1, 12}, {0, 6}}
+	bounds := [5][2]int{{0, 59}, {0, 23}, {1, 31}, {1, 12}, {0, 7}}
 	for i, p := range parts {
 		f, err := parseField(p, bounds[i][0], bounds[i][1])
 		if err != nil {
 			return out, fmt.Errorf("第 %d 段无效：%w", i+1, err)
+		}
+		if i == 4 && f.values[7] {
+			f.values[0] = true
+			delete(f.values, 7)
 		}
 		out[i] = f
 	}
@@ -245,21 +296,28 @@ func parseField(s string, min, max int) (field, error) {
 		base := chunk
 		if i := strings.Index(chunk, "/"); i >= 0 {
 			base = chunk[:i]
-			if _, err := fmt.Sscanf(chunk[i+1:], "%d", &step); err != nil || step < 1 {
+			var err error
+			step, err = strconv.Atoi(chunk[i+1:])
+			if err != nil || step < 1 {
 				return f, fmt.Errorf("步长无效")
 			}
 		}
 		lo, hi := min, max
 		if base != "*" {
 			if i := strings.Index(base, "-"); i >= 0 {
-				if _, err := fmt.Sscanf(base[:i], "%d", &lo); err != nil {
+				var err error
+				lo, err = strconv.Atoi(base[:i])
+				if err != nil {
 					return f, fmt.Errorf("范围无效")
 				}
-				if _, err := fmt.Sscanf(base[i+1:], "%d", &hi); err != nil {
+				hi, err = strconv.Atoi(base[i+1:])
+				if err != nil {
 					return f, fmt.Errorf("范围无效")
 				}
 			} else {
-				if _, err := fmt.Sscanf(base, "%d", &lo); err != nil {
+				var err error
+				lo, err = strconv.Atoi(base)
+				if err != nil {
 					return f, fmt.Errorf("数值无效")
 				}
 				hi = lo
@@ -271,8 +329,12 @@ func parseField(s string, min, max int) (field, error) {
 		if lo < min || hi > max || lo > hi {
 			return f, fmt.Errorf("超出范围 %d-%d", min, max)
 		}
-		for v := lo; v <= hi; v += step {
+		for v := lo; v <= hi; {
 			f.values[v] = true
+			if step > hi-v {
+				break
+			}
+			v += step
 		}
 	}
 	return f, nil
@@ -302,7 +364,11 @@ func Next(expr, tz string, after time.Time) (time.Time, bool) {
 	limit := cur.Add(4 * 366 * 24 * time.Hour)
 	for cur.Before(limit) {
 		dow := int(cur.Weekday())
-		if fields[2].match(cur.Day(), 0) && fields[3].match(int(cur.Month()), 0) && fields[4].match(dow, 1) &&
+		dayMatch := fields[2].match(cur.Day(), 0) && fields[4].match(dow, 1)
+		if !fields[2].any && !fields[4].any {
+			dayMatch = fields[2].match(cur.Day(), 0) || fields[4].match(dow, 1)
+		}
+		if dayMatch && fields[3].match(int(cur.Month()), 0) &&
 			fields[0].match(cur.Minute(), 0) && fields[1].match(cur.Hour(), 0) {
 			return cur, true
 		}

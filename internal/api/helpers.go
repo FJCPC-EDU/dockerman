@@ -154,8 +154,15 @@ func composeCapture(ctx context.Context, abs string, files []string, project str
 	}
 	cmd := exec.CommandContext(ctx, "docker", args...)
 	cmd.Dir = abs
-	b, err := cmd.CombinedOutput()
-	return common.Redact(string(b)), err
+	stdout, stderr := &common.BoundedLog{}, &common.BoundedLog{}
+	cmd.Stdout, cmd.Stderr = stdout, stderr
+	if err := cmd.Run(); err != nil {
+		return common.Redact(stdout.String()), fmt.Errorf("%w: %s", err, common.Redact(stderr.String()))
+	}
+	if stdout.Total() > stdout.Bytes() {
+		return common.Redact(stdout.String()), errors.New("Compose 输出超过 256 KiB，请使用执行日志查看")
+	}
+	return common.Redact(stdout.String()), nil
 }
 
 type lineWriter struct {

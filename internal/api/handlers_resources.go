@@ -40,8 +40,13 @@ func (s *Server) handleImageDetail(w http.ResponseWriter, r *http.Request) {
 	for _, c := range cs {
 		containers = append(containers, map[string]any{"id": c.ID, "name": c.Name})
 	}
+	labels, err := s.docker.ImageLabels(r.Context(), d.ID)
+	if err != nil {
+		fail(w, http.StatusBadGateway, "读取镜像标签失败："+common.Redact(err.Error()))
+		return
+	}
 	writeJSON(w, http.StatusOK, map[string]any{
-		"detail": d, "containers": containers, "labels": map[string]string{},
+		"detail": d, "containers": containers, "labels": labels,
 	})
 }
 
@@ -69,6 +74,7 @@ func (s *Server) handleImagePull(w http.ResponseWriter, r *http.Request) {
 }
 
 func (s *Server) handleImageDelete(w http.ResponseWriter, r *http.Request) {
+	defer s.invalidateDisk()
 	id := r.PathValue("id")
 	descs, err := s.docker.RemoveImage(r.Context(), id, boolParam(r, "force"))
 	deleted := []map[string]string{}
@@ -125,6 +131,7 @@ func (s *Server) handleVolumeDetail(w http.ResponseWriter, r *http.Request) {
 }
 
 func (s *Server) handleVolumeCreate(w http.ResponseWriter, r *http.Request) {
+	defer s.invalidateDisk()
 	var in struct {
 		Name   string            `json:"name"`
 		Driver string            `json:"driver"`
@@ -144,6 +151,7 @@ func (s *Server) handleVolumeCreate(w http.ResponseWriter, r *http.Request) {
 }
 
 func (s *Server) handleVolumeDelete(w http.ResponseWriter, r *http.Request) {
+	defer s.invalidateDisk()
 	name := r.PathValue("name")
 	err := s.docker.RemoveVolume(r.Context(), name, boolParam(r, "force"))
 	if err != nil {

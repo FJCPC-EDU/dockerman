@@ -89,11 +89,35 @@ type taskBody struct {
 
 func (b taskBody) toTask() (store.Task, error) {
 	name := trim(b.Name)
+	if len(name) > 200 {
+		return store.Task{}, fmt.Errorf("任务名称须在 200 字节以内")
+	}
 	if name == "" {
 		return store.Task{}, fmt.Errorf("任务名称不能为空")
 	}
 	if !validKind(b.Kind) {
 		return store.Task{}, fmt.Errorf("未知任务类型：%s", b.Kind)
+	}
+	if b.Kind != "cleanup" && trim(b.Target) == "" {
+		return store.Task{}, fmt.Errorf("请选择容器、项目或镜像目标")
+	}
+	if b.Kind == "cleanup" {
+		categories, ok := b.Options["categories"].([]any)
+		if !ok || len(categories) == 0 {
+			return store.Task{}, fmt.Errorf("请选择至少一个清理类别")
+		}
+		allowed := map[string]bool{}
+		for _, category := range cleanupCategoryOpts() {
+			allowed[category["value"].(string)] = true
+		}
+		seen := map[string]bool{}
+		for _, category := range categories {
+			value, ok := category.(string)
+			if !ok || !allowed[value] || seen[value] {
+				return store.Task{}, fmt.Errorf("清理类别无效或重复")
+			}
+			seen[value] = true
+		}
 	}
 	cron := trim(b.Cron)
 	if _, err := tasks.Parse(cron); err != nil {
@@ -105,6 +129,9 @@ func (b taskBody) toTask() (store.Task, error) {
 	}
 	if _, err := time.LoadLocation(tz); err != nil {
 		return store.Task{}, fmt.Errorf("时区无效：%s", tz)
+	}
+	if _, ok := tasks.Next(cron, tz, time.Now()); !ok {
+		return store.Task{}, fmt.Errorf("未来四年内没有匹配的执行时间")
 	}
 	opts := "{}"
 	if b.Options != nil {
@@ -152,12 +179,20 @@ func (s *Server) handleCronDescribe(w http.ResponseWriter, r *http.Request) {
 		writeJSON(w, http.StatusOK, map[string]any{"valid": false, "describe": "无效表达式", "next": nil, "error": err.Error()})
 		return
 	}
+	if _, err := time.LoadLocation(tz); err != nil {
+		writeJSON(w, http.StatusOK, map[string]any{"valid": false, "describe": "时区无效", "next": nil, "error": err.Error()})
+		return
+	}
 	var next any
 	if n, ok := tasks.Next(expr, tz, time.Now()); ok {
 		next = n.Unix()
 	}
+	message := ""
+	if next == nil {
+		message = "未来四年内没有匹配的执行时间"
+	}
 	writeJSON(w, http.StatusOK, map[string]any{
-		"valid": true, "describe": tasks.Describe(expr), "next": next, "error": "",
+		"valid": next != nil, "describe": tasks.Describe(expr), "next": next, "error": message,
 	})
 }
 
@@ -305,8 +340,10 @@ func (s *Server) handleRunCancel(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if err := s.ops.Cancel(id); err != nil {
-		fail(w, http.StatusConflict, err.Error())
-		return
+		if err := s.tasks.Cancel(id); err != nil {
+			fail(w, http.StatusConflict, err.Error())
+			return
+		}
 	}
 	writeJSON(w, http.StatusOK, map[string]any{"ok": true})
 }

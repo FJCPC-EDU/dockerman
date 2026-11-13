@@ -26,6 +26,6 @@ func decode(r *http.Request, out any) error {
 	return nil
 }
 
-func osReadFile(p string) ([]byte, error)       { return os.ReadFile(p) }
+func osReadFile(p string) ([]byte, error)            { return os.ReadFile(p) }
 func osWriteFile(p string, b []byte, _ uint32) error { return os.WriteFile(p, b, 0600) }
-func osRemove(p string) error                  { return os.Remove(p) }
+func osRemove(p string) error                        { return os.Remove(p) }

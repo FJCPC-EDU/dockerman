@@ -29,6 +29,12 @@ func env(key, def string) string {
 }
 
 func main() {
+	if len(os.Args) > 1 && os.Args[1] == "--self-update" {
+		if err := docker.RunSelfUpdate(os.Args[2:]); err != nil {
+			log.Fatal(err)
+		}
+		return
+	}
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 	defer stop()
 
@@ -70,6 +76,7 @@ func main() {
 	dm := docker.New()
 	defer dm.Close()
 	om := ops.New(db)
+	defer om.Stop()
 	nm := notify.New(db)
 	au := auth.New(db, dataDir, secure)
 	srv := api.New(db, dm, cm, om, nm, au)
@@ -84,7 +91,7 @@ func main() {
 			sctx, cancel := context.WithTimeout(ctx, 20*time.Second)
 			defer cancel()
 			agg := dm.AggregateStats(sctx)
-			if !agg.Available {
+			if !agg.Available || agg.CPUPercent == nil || agg.MemBytes == nil {
 				return
 			}
 			var cpu, mem float64
@@ -139,6 +146,8 @@ func main() {
 		Addr:              addr,
 		Handler:           mux,
 		ReadHeaderTimeout: 10 * time.Second,
+		ReadTimeout:       30 * time.Second,
+		IdleTimeout:       60 * time.Second,
 	}
 	go func() {
 		log.Printf("dockerman 已启动：http://%s （数据目录 %s，Compose 根目录 %s）", addr, dataDir, cm.Root)

@@ -119,7 +119,7 @@ func redactErr(err error) string {
 }
 
 func (m *Manager) isProtected(c ContainerRow) bool {
-	if c.ProtectedLabel() || c.Name == "dockerman" {
+	if c.ProtectedLabel() || c.Name == "dockerman" || c.Name == selfUpdateHelperName || strings.HasPrefix(c.Name, "dockerman-rollback-") {
 		return true
 	}
 	// 自身容器：hostname 与容器 ID 前缀匹配（docker 默认 hostname=ID 前 12 位）

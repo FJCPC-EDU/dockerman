@@ -15,10 +15,10 @@ import (
 type Status string
 
 const (
-	Running   Status = "running"
-	Success   Status = "success"
-	Failure   Status = "failure"
-	Canceled  Status = "canceled"
+	Running  Status = "running"
+	Success  Status = "success"
+	Failure  Status = "failure"
+	Canceled Status = "canceled"
 )
 
 type Task struct {
@@ -40,6 +40,8 @@ type Manager struct {
 	mu      sync.RWMutex
 	tasks   map[int64]*Task
 	runners int
+	closed  bool
+	workers sync.WaitGroup
 }
 
 func New(db *store.DB) *Manager {
@@ -51,37 +53,51 @@ const maxActive = 8
 // Start returns a task id immediately; the client polls status and logs.
 func (m *Manager) Start(parent context.Context, kind, target string, fn Fn) (int64, error) {
 	m.mu.Lock()
-	if m.runners >= maxActive {
+	if m.closed || m.runners >= maxActive {
 		m.mu.Unlock()
-		return 0, errors.New("并发长任务过多，请稍后重试")
+		return 0, errors.New("服务正在停止或并发长任务过多")
 	}
-	m.runners++
-	m.mu.Unlock()
-
 	r := &store.Run{Source: "manual", Kind: kind, Target: target}
 	if err := m.db.StartRun(parent, r); err != nil {
-		m.mu.Lock()
-		m.runners--
 		m.mu.Unlock()
 		return 0, err
 	}
 	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Minute)
 	t := &Task{ID: r.ID, Kind: kind, Target: target, Status: Running, Started: r.Started, cancel: cancel}
-	m.mu.Lock()
 	m.tasks[r.ID] = t
+	m.runners++
+	m.workers.Add(1)
 	m.mu.Unlock()
 	go m.run(ctx, t, fn)
 	return r.ID, nil
 }
 
+func (m *Manager) Stop() {
+	m.mu.Lock()
+	m.closed = true
+	for _, task := range m.tasks {
+		if task.Status == Running {
+			task.cancel()
+		}
+	}
+	m.mu.Unlock()
+	m.workers.Wait()
+}
+
 func (m *Manager) run(ctx context.Context, t *Task, fn Fn) {
+	defer m.workers.Done()
 	defer func() {
 		m.mu.Lock()
 		m.runners--
 		m.mu.Unlock()
+		m.PruneInMemory()
 	}()
+	defer t.cancel()
 	buf := &common.BoundedLog{}
+	var emitMu sync.Mutex
 	emit := func(s string) {
+		emitMu.Lock()
+		defer emitMu.Unlock()
 		line := common.Redact(s) + "\n"
 		_, _ = buf.Write([]byte(line))
 		m.mu.Lock()
@@ -91,6 +107,9 @@ func (m *Manager) run(ctx context.Context, t *Task, fn Fn) {
 	}
 	status, errText := Success, ""
 	err := fn(ctx, emit)
+	if err == nil && ctx.Err() != nil {
+		err = ctx.Err()
+	}
 	if err != nil {
 		status = Failure
 		errText = common.Redact(err.Error())
@@ -113,12 +132,13 @@ func (m *Manager) run(ctx context.Context, t *Task, fn Fn) {
 func (m *Manager) Get(id int64) (*Task, bool) {
 	m.mu.RLock()
 	t, ok := m.tasks[id]
-	m.mu.RUnlock()
 	if ok {
 		cp := *t
 		cp.cancel = nil
+		m.mu.RUnlock()
 		return &cp, true
 	}
+	m.mu.RUnlock()
 	r, err := m.db.Run(context.Background(), id)
 	if err != nil {
 		return nil, false
@@ -163,11 +183,15 @@ func (m *Manager) List() []*Task {
 func (m *Manager) Cancel(id int64) error {
 	m.mu.RLock()
 	t, ok := m.tasks[id]
+	var cancel context.CancelFunc
+	if ok && t.Status == Running {
+		cancel = t.cancel
+	}
 	m.mu.RUnlock()
-	if !ok || t.cancel == nil {
+	if cancel == nil {
 		return fmt.Errorf("任务不处于运行中")
 	}
-	t.cancel()
+	cancel()
 	return nil
 }
 
@@ -185,7 +209,10 @@ func (m *Manager) PruneInMemory() {
 		}
 	}
 	sort.Slice(ids, func(i, j int) bool { return ids[i] < ids[j] })
-	for _, id := range ids[:len(ids)-50] {
+	for _, id := range ids {
+		if len(m.tasks) <= 100 {
+			break
+		}
 		delete(m.tasks, id)
 	}
 }

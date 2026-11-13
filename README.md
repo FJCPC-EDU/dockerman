@@ -1,4 +1,8 @@
+<img src="web/public/dockerman-icon.svg" width="72" height="72" alt="dockerman 鲸鱼与集装箱图标" />
+
 # dockerman
+
+**v0.2.0**：现代响应式工作区、SVG 导航图标、完善的操作反馈与专用自身更新。保留原有九个功能页面，支持桌面与移动浏览器。
 
 面向 Linux 单机 Docker 的中文 Web 管理器。单个 Go 进程同时提供前端静态资源与 `/api` 接口，管理**当前宿主机**的 Docker Engine；不在容器内运行 Docker daemon，也不是 Docker-in-Docker。
 
@@ -51,7 +55,7 @@ docker pull ghcr.io/wjma-git/dockerman:latest
 
 - 一次性令牌在容器内 `/data/bootstrap-token`：`docker exec dockerman cat /data/bootstrap-token`。
 - 也可用 `docker logs dockerman` 看启动输出。
-- 密码长度 ≥ 10 位；令牌用完即删、初始化入口随即关闭。
+- 密码至少 **6 个字符**；UTF-8 编码最多 72 字节。初始化、修改密码和前端表单使用相同规则；初始化失败会保留令牌，成功后删除令牌并关闭入口。
 - 系统是单管理员模型，无注册入口，请保管好密码；忘记时需自行从 `/data` 的 SQLite 中处理。
 
 ## 4. Docker Socket 风险说明（设计取舍，不是疏忽）
@@ -84,10 +88,9 @@ Compose 文件是配置事实来源，容器内看到的路径必须和宿主机
 源码目录下的 `./data:/data`（bind 挂载，不是命名卷）保存：
 
 - SQLite：管理员账号、会话、定时任务、执行记录、审计、采样、通知配置；
-- Compose 文件备份目录 `.dockerman-backups/`；
 - 一次性初始化令牌 `bootstrap-token`（用后即删）。
 
-备份恢复只恢复**配置文件**；`.dockerman-backups/` 里的备份不会、也不能恢复数据库或应用运行状态。做可靠备份应先停容器再复制源码目录里的 `./data`（避免直接拷贝正在写入的 SQLite/WAL 文件冒充可靠备份），项目源文件请单独备份 `/opt/stacks`。
+Compose 配置备份位于 **Compose 根目录**的 `.dockerman-backups/<项目名>/`（默认 `/opt/stacks/.dockerman-backups/`），不在 `/data`。恢复仅恢复配置文件，与数据库、业务数据和运行状态恢复是不同操作。可靠的数据备份应在停止容器后复制完整 `./data`（包括可能存在的 SQLite/WAL 文件），项目源文件及其配置备份另行备份 `/opt/stacks`。
 
 ## 7. 保存 ≠ 部署
 
@@ -150,7 +153,7 @@ Dockerfile 与 compose.yaml 的 healthcheck 都指向 `/api/health`（只判断�
 | 变量 | 默认值 | 说明 |
 | --- | --- | --- |
 | `DOCKER_HOST` | `unix:///var/run/docker.sock` | Docker Engine 地址，走本地 socket，不开 TCP |
-| `DOCKERMAN_DATA_DIR` | `/data` | SQLite、备份、令牌的持久化目录 |
+| `DOCKERMAN_DATA_DIR` | `/data` | SQLite 与初始化令牌的持久化目录 |
 | `DOCKERMAN_COMPOSE_ROOT` | `/opt/stacks` | Compose 项目根目录，**必须绝对路径**，且与挂载两侧一致 |
 | `DOCKERMAN_ADDR` | `:10001` | HTTP 监听地址 |
 | `DOCKERMAN_SECURE_COOKIES` | `false` | 会话 Cookie 的 `Secure` 标记；HTTPS 反向代理时设 `true` |
@@ -185,7 +188,20 @@ powershell -ExecutionPolicy Bypass -File scripts/verify.ps1
 
 脚本按「能跑就跑、不能跑就明确跳过」执行：`go build ./...`、`go test ./... -count=1`、`npx tsc --noEmit`、`npx vite build`（构建到 `internal/frontend/dist`）、`docker compose config -q`、`internal/frontend/dist/index.html` 非空检查，并汇总每项的 PASS/FAIL/SKIP，任一 FAIL 退出码 1。`go mod tidy` 会改 `go.mod`/`go.sum`，默认跳过并提示，只有显式加 `-AllowTidy` 才执行。
 
-## 16. 已知边界 / 免责
+## 更新 dockerman 自身
+
+登录后打开右上角 **账户与关于 → 更新 dockerman**，填写目标镜像（默认 `ghcr.io/wjma-git/dockerman:latest`）。私有镜像可填写一次性仓库凭据；仅用于这次拉取，不保存到数据库或浏览器存储。
+
+- 先拉取并核验新镜像，再启动独立的 `dockerman-self-update` 助手。
+- 助手在旧进程之外替换自身容器，保留现有真实数据挂载、端口、环境、重启策略和网络；不是重新套用示例部署文件。
+- 原容器保留为临时回滚副本；新容器健康后才删除旧容器，失败则恢复旧容器。数据卷始终保留。
+- 界面会短暂断开；执行记录“助手已接手”不表示更新完成。界面核验应用与 Docker 就绪、助手结束以及实际构建/镜像/容器身份变化。
+- 自动更新支持 Linux、本机 Unix socket、持久数据挂载与已启用的容器 healthcheck；其他运行方式在账户面板显示具体原因。
+- 自身更新与空间清理互斥，助手和回滚副本受保护。Docker daemon 或助手被强制终止时，保留的副本可能需要人工恢复；此回滚不撤销已经写入的数据迁移。
+
+老版本没有该接口时，先部署一次 v0.2.0 镜像；后续使用上述入口。部署与回归验证步骤见 [验证脚本](scripts/verify.ps1)。
+
+## 16. 已知边界
 
 - 容器实时日志前端采用轮询 `GET /api/containers/{id}/logs`；后端同时提供 SSE `GET /api/containers/{id}/stream`，当前界面未切到 SSE。
 - 不执行任意宿主机 Shell 命令；Compose CLI 用 `exec.CommandContext` 加独立参数数组，不拼 `sh -c`。

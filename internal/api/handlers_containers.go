@@ -80,6 +80,7 @@ func (s *Server) handleContainerOp(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	defer unlock()
+	defer s.invalidateDisk()
 	err := s.docker.ContainerOp(r.Context(), id, in.Op, in.Force)
 	if err != nil {
 		writeJSON(w, http.StatusOK, map[string]any{"ok": false, "error": err.Error()})

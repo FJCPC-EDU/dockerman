@@ -1,8 +1,13 @@
-import { useCallback, useEffect, useState } from 'react'
+import { useCallback, useEffect, useRef, useState } from 'react'
+import { createPortal } from 'react-dom'
 import { NavLink, Route, Routes, useLocation } from 'react-router-dom'
 import { api, configureApi, setCsrf, type AuthStatus, type OkResp } from './api'
 import { notify, subscribeNotice, type Tone } from './lib'
 import { Field, Modal } from './components/Modal'
+import Dialog from './components/Dialog'
+import Icon, { type IconName } from './components/Icon'
+import AccountPanel from './components/AccountPanel'
+import { MIN_PASSWORD_LENGTH, isSystemInfo, type SystemInfo } from './components/account'
 import Login from './pages/Login'
 import NotFound, { Forbidden } from './pages/NotFound'
 import Dashboard from './pages/Dashboard'
@@ -15,162 +20,160 @@ import Ports from './pages/Ports'
 import Cleanup from './pages/Cleanup'
 import Notify from './pages/Notify'
 
-const NAV = [
-  { to: '/', label: '仪表盘', icon: '▦', end: true },
-  { to: '/tasks', label: '定时任务', icon: '◷' },
-  { to: '/compose', label: 'Compose', icon: '▤' },
-  { to: '/containers', label: '容器', icon: '▣' },
-  { to: '/images', label: '镜像', icon: '◈' },
-  { to: '/volumes', label: '数据卷', icon: '▥' },
-  { to: '/ports', label: '端口', icon: '⇄' },
-  { to: '/cleanup', label: '空间清理', icon: '⌫' },
-  { to: '/notify', label: '通知设置', icon: '✉' },
+const NAV: Array<{ to: string; label: string; icon: IconName; end?: boolean }> = [
+  { to: '/', label: '仪表盘', icon: 'dashboard', end: true },
+  { to: '/tasks', label: '定时任务', icon: 'clock' },
+  { to: '/compose', label: 'Compose 项目', icon: 'compose' },
+  { to: '/containers', label: '容器', icon: 'container' },
+  { to: '/images', label: '镜像', icon: 'image' },
+  { to: '/volumes', label: '数据卷', icon: 'volume' },
+  { to: '/ports', label: '端口', icon: 'ports' },
+  { to: '/cleanup', label: '空间清理', icon: 'cleanup' },
+  { to: '/notify', label: '通知设置', icon: 'notify' },
 ]
 
 interface Toast { id: number; message: string; tone: Tone }
+type SessionStatus = AuthStatus & { username?: string }
+
+function Navigation({ onNavigate }: { onNavigate?: () => void }) {
+  return <nav className="nav-list" aria-label="九个管理功能">{NAV.map((n) => <NavLink key={n.to} to={n.to} end={n.end} onClick={onNavigate} className={({ isActive }) => `nav-item ${isActive ? 'active' : ''}`}><Icon name={n.icon} /><span>{n.label}</span></NavLink>)}</nav>
+}
 
 export default function App() {
-  const [status, setStatus] = useState<AuthStatus | null>(null)
+  const [status, setStatus] = useState<SessionStatus | null>(null)
   const [authLoading, setAuthLoading] = useState(true)
   const [authError, setAuthError] = useState(false)
   const [toasts, setToasts] = useState<Toast[]>([])
   const [navOpen, setNavOpen] = useState(false)
+  const [accountOpen, setAccountOpen] = useState(false)
+  const [logoutBusy, setLogoutBusy] = useState(false)
   const [pwdOpen, setPwdOpen] = useState(false)
   const [pwdOld, setPwdOld] = useState('')
   const [pwdNew, setPwdNew] = useState('')
   const [pwdBusy, setPwdBusy] = useState(false)
+  const [system, setSystem] = useState<SystemInfo | null>(null)
+  const [systemBusy, setSystemBusy] = useState(false)
+  const [systemError, setSystemError] = useState('')
+  const [updating, setUpdating] = useState(false)
+  const updatingRef = useRef(false)
+  const authRequest = useRef(0)
   const location = useLocation()
+  const username = (typeof status?.username === 'string' ? status.username.trim() : '') || '账号名称未返回'
+  const pageTitle = NAV.find((n) => n.to === location.pathname)?.label ?? '工作区'
 
   const refresh = useCallback(async () => {
+    const request = ++authRequest.current
     setAuthLoading(true)
     try {
-      const s = await api.post<AuthStatus>('/api/auth/status')
+      const s = await api.post<SessionStatus>('/api/auth/status')
+      if (request !== authRequest.current) return
       setCsrf(s.csrf || '')
-      setStatus(s)
-      setAuthError(false)
+      setStatus(s); setAuthError(false)
     } catch {
-      setAuthError(true)
-      setStatus(null)
-    } finally {
-      setAuthLoading(false)
-    }
+      if (request !== authRequest.current) return
+      setAuthError(true); setStatus(null)
+    } finally { if (request === authRequest.current) setAuthLoading(false) }
   }, [])
 
+  const refreshSystem = useCallback(async () => {
+    setSystemBusy(true)
+    try {
+      const info = await api.get<unknown>('/api/system')
+      if (!isSystemInfo(info)) throw new Error('运行信息响应格式异常，请重新读取')
+      setSystem(info); setSystemError('')
+    } catch (e) { setSystemError(e instanceof Error ? e.message : '运行信息尚未读取成功') }
+    finally { setSystemBusy(false) }
+  }, [])
+
+  const onUpdateBusy = useCallback((busy: boolean) => { updatingRef.current = busy; setUpdating(busy) }, [])
+  const onSystem = useCallback((info: SystemInfo) => { setSystem(info); setSystemError('') }, [])
+
   useEffect(() => {
+    configureApi({
+      onUnauthorized: () => {
+        if (updatingRef.current) return
+        setCsrf('')
+        setStatus((s) => s ? { ...s, authenticated: false, csrf: '' } : null)
+      },
+      onNotice: (m, t) => notify(m, t),
+    })
     void refresh()
   }, [refresh])
 
   useEffect(() => {
-    let id = 0
-    return subscribeNotice((message, tone) => {
-      const t = { id: ++id, message, tone }
-      setToasts((prev) => [...prev.slice(-3), t])
-      window.setTimeout(() => setToasts((prev) => prev.filter((x) => x.id !== t.id)), 4500)
-    })
-  }, [])
+    if (status?.authenticated) void refreshSystem()
+    else { setSystem(null); setAccountOpen(false); setPwdOpen(false); setNavOpen(false) }
+  }, [status?.authenticated, refreshSystem])
 
   useEffect(() => {
-    configureApi({
-      onUnauthorized: () => setStatus((s) => s ? { ...s, authenticated: false, csrf: '' } : null),
-      onNotice: (m, t) => notify(m, t),
+    let id = 0
+    const timers = new Set<number>()
+    const unsubscribe = subscribeNotice((message, tone) => {
+      const t = { id: ++id, message, tone }
+      setToasts((prev) => [...prev.slice(-3), t])
+      const timer = window.setTimeout(() => { setToasts((prev) => prev.filter((x) => x.id !== t.id)); timers.delete(timer) }, 6000)
+      timers.add(timer)
     })
+    return () => { unsubscribe(); timers.forEach((timer) => window.clearTimeout(timer)) }
   }, [])
 
   useEffect(() => { setNavOpen(false) }, [location.pathname])
+  useEffect(() => {
+    const media = window.matchMedia('(min-width: 981px)')
+    const closeOnDesktop = () => { if (media.matches) setNavOpen(false) }
+    media.addEventListener('change', closeOnDesktop)
+    return () => media.removeEventListener('change', closeOnDesktop)
+  }, [])
 
   async function logout() {
+    if (logoutBusy || updatingRef.current) return
+    setLogoutBusy(true)
     try {
       await api.post<OkResp>('/api/auth/logout')
-      setCsrf('')
-      await refresh()
+      setCsrf(''); await refresh()
       notify('已退出登录', 'info')
-    } catch { notify('退出登录失败', 'error') }
+    } catch (e) { notify(e instanceof Error ? e.message : '退出登录未成功', 'error') }
+    finally { setLogoutBusy(false) }
   }
 
+  function closePassword() { if (!pwdBusy) { setPwdOpen(false); setPwdOld(''); setPwdNew('') } }
   async function changePassword() {
-    if (!pwdOld || pwdNew.length < 10) {
-      notify('请填写旧密码，新密码至少 10 位', 'warning')
-      return
-    }
+    if (pwdBusy) return
+    if (!pwdOld || pwdNew.length < MIN_PASSWORD_LENGTH) { notify(`请填写当前密码，新密码至少 ${MIN_PASSWORD_LENGTH} 字符`, 'warning'); return }
     setPwdBusy(true)
     try {
       await api.post<OkResp>('/api/auth/password', { old: pwdOld, new: pwdNew })
       notify('密码已修改', 'success')
-      setPwdOpen(false)
-      setPwdOld('')
-      setPwdNew('')
-    } catch {
-      notify('密码修改失败，请检查旧密码', 'error')
-    } finally {
-      setPwdBusy(false)
-    }
+      setPwdOpen(false); setPwdOld(''); setPwdNew('')
+    } catch (e) { notify(e instanceof Error ? e.message : '密码修改未成功，请检查当前密码', 'error') }
+    finally { setPwdBusy(false) }
   }
 
-  if (authLoading && !status) {
-    return <div className="app-boot"><div className="boot-mark">dockerman</div><p>正在连接后端服务…</p></div>
-  }
-  if (authError) {
-    return (
-      <div className="app-boot">
-        <div className="boot-mark">dockerman</div>
-        <h2>连接断开</h2>
-        <p>无法连接后端服务，请确认 dockerman 已启动并且 /api 可访问。</p>
-        <button type="button" className="btn btn-primary" onClick={() => void refresh()}>重试连接</button>
-      </div>
-    )
-  }
-  if (!status || !status.authenticated) {
-    return (
-      <>
-        <Login status={status} onSuccess={refresh} />
-        <ToastStack toasts={toasts} />
-      </>
-    )
-  }
+  const toastStack = <ToastStack toasts={toasts} onDismiss={(id) => setToasts((prev) => prev.filter((t) => t.id !== id))} />
+  if (authLoading && !status) return <div className="app-boot"><img src="/dockerman-icon.png" className="boot-icon" alt="" /><div className="boot-mark">dockerman</div><Icon name="loader" className="is-spinning" /><p className="text-muted" role="status">正在连接后端服务…</p>{toastStack}</div>
+  if (authError) return <div className="app-boot"><img src="/dockerman-icon.png" className="boot-icon" alt="" /><div className="boot-mark">dockerman</div><h1>连接暂时中断</h1><p className="text-muted">后端服务连接未成功，请检查 dockerman 进程与 /api 接口。</p><button type="button" className="btn btn-primary" disabled={authLoading} aria-busy={authLoading} onClick={() => void refresh()}><Icon name="refresh" size={16} />{authLoading ? '连接中…' : '重试连接'}</button>{toastStack}</div>
+  if (!status?.authenticated) return <><Login status={status} onSuccess={refresh} />{toastStack}</>
 
   return (
-    <div className={`app-shell ${navOpen ? 'nav-open' : ''}`}>
-      <aside className="sidebar" aria-label="主导航">
-        <div className="brand">
-          <span className="brand-mark" aria-hidden="true">◧</span>
-          <span className="brand-name">dockerman</span>
-        </div>
-        <nav className="nav-list">
-          {NAV.map((n) => (
-            <NavLink
-              key={n.to}
-              to={n.to}
-              end={n.end}
-              className={({ isActive }) => `nav-item ${isActive ? 'active' : ''}`}
-            >
-              <span className="nav-icon" aria-hidden="true">{n.icon}</span>
-              <span>{n.label}</span>
-            </NavLink>
-          ))}
-        </nav>
-        <div className="sidebar-foot">
-          <span className="text-muted">Docker 管理面板</span>
-          <span className="text-muted">数据均来自真实后端</span>
-        </div>
+    <div className="app-shell">
+      <a className="skip-link" href="#main">跳转到工作区</a>
+      <aside className="sidebar" aria-label="桌面主导航">
+        <NavLink to="/" className="brand"><img src="/dockerman-icon.png" alt="" className="brand-mark" /><span><strong className="brand-name">dockerman</strong><span className="brand-caption">DOCKER WORKSPACE</span></span></NavLink>
+        <div className="nav-caption">工作区</div>
+        <Navigation />
+        <div className="sidebar-foot"><span>单机 Docker 管理器</span><button type="button" className="sidebar-version" onClick={() => setAccountOpen(true)} aria-label="查看 dockerman 版本与关于"><Icon name="info" size={14} /><span>{system?.version || '版本待获取'}</span><Icon name="chevronRight" size={13} /></button></div>
       </aside>
-
       <div className="main-area">
         <header className="topbar">
-          <button
-            type="button"
-            className="icon-btn nav-toggle"
-            onClick={() => setNavOpen((v) => !v)}
-            aria-label="切换侧边栏"
-            aria-expanded={navOpen}
-          >☰</button>
-          <div className="topbar-title">{NAV.find((n) => n.to === location.pathname)?.label ?? 'dockerman'}</div>
+          <button type="button" className="icon-btn nav-toggle" onClick={() => setNavOpen(true)} aria-label="打开导航菜单" aria-expanded={navOpen} aria-controls="mobile-navigation"><Icon name="menu" /></button>
+          <div className="topbar-title"><span className="eyebrow">Docker 工作区</span><strong>{pageTitle}</strong></div>
           <div className="topbar-actions">
-            <span className="account-chip"><span aria-hidden="true">◉</span> 已登录账号</span>
-            <button type="button" className="btn btn-secondary btn-sm" onClick={() => setPwdOpen(true)}>修改密码</button>
-            <button type="button" className="btn btn-secondary btn-sm" onClick={() => void logout()}>登出</button>
+            {updating && <button type="button" className="btn btn-secondary btn-sm update-indicator" onClick={() => setAccountOpen(true)}><Icon name="loader" size={15} className="is-spinning" /><span>更新检查中</span></button>}
+            <span className="version-chip" title="最近读取的 dockerman 运行版本">{system?.version || '版本待获取'}</span>
+            <button type="button" className="account-chip" onClick={() => setAccountOpen(true)} aria-label={`打开账户与关于：${username}`}><span className="avatar-small"><Icon name="user" size={17} /></span><span className="account-name">{username}</span><Icon name="chevronRight" size={15} /></button>
           </div>
         </header>
-        <main className="page" id="main">
+        <main className="page" id="main" tabIndex={-1}>
           <Routes>
             <Route path="/" element={<Dashboard />} />
             <Route path="/tasks" element={<Tasks />} />
@@ -186,36 +189,34 @@ export default function App() {
           </Routes>
         </main>
       </div>
-
-      <Modal
-        open={pwdOpen}
-        title="修改密码"
-        onClose={() => setPwdOpen(false)}
-        footer={
-          <>
-            <button type="button" className="btn btn-secondary" onClick={() => setPwdOpen(false)}>取消</button>
-            <button type="button" className="btn btn-primary" onClick={() => void changePassword()} disabled={pwdBusy}>
-              {pwdBusy ? '提交中…' : '确认修改'}
-            </button>
-          </>
-        }
-      >
-        <Field label="当前密码" htmlFor="pwd-old">
-          <input id="pwd-old" type="password" className="input" autoComplete="current-password" value={pwdOld} onChange={(e) => setPwdOld(e.target.value)} />
-        </Field>
-        <Field label="新密码" hint="至少 10 位字符" htmlFor="pwd-new">
-          <input id="pwd-new" type="password" className="input" autoComplete="new-password" value={pwdNew} onChange={(e) => setPwdNew(e.target.value)} />
-        </Field>
+      <Dialog open={navOpen} title="主导航" onClose={() => setNavOpen(false)} variant="nav" id="mobile-navigation" footer={<span className="text-muted small">dockerman · {system?.version || '版本待获取'}</span>}><div className="mobile-brand"><img src="/dockerman-icon.png" alt="" /><strong>dockerman</strong></div><Navigation onNavigate={() => setNavOpen(false)} /></Dialog>
+      <AccountPanel open={accountOpen} onClose={() => setAccountOpen(false)} username={username} system={system} systemBusy={systemBusy} systemError={systemError} onRefresh={() => void refreshSystem()} onSystem={onSystem} onPassword={() => setPwdOpen(true)} onLogout={() => void logout()} logoutBusy={logoutBusy} onUpdateBusy={onUpdateBusy} />
+      <Modal open={pwdOpen} title="修改密码" onClose={closePassword} closeDisabled={pwdBusy} footer={<><button type="button" className="btn btn-secondary" onClick={closePassword} disabled={pwdBusy}>取消</button><button type="submit" form="password-form" className="btn btn-primary" disabled={pwdBusy} aria-busy={pwdBusy}>{pwdBusy && <Icon name="loader" size={16} className="is-spinning" />}{pwdBusy ? '提交中…' : '确认修改'}</button></>}>
+        <p className="text-muted modal-intro">为当前账号 <strong>{username}</strong> 设置新密码。</p>
+        <form id="password-form" onSubmit={(e) => { e.preventDefault(); void changePassword() }}><fieldset className="plain-fieldset" disabled={pwdBusy}>
+          <Field label="当前密码" htmlFor="pwd-old"><input id="pwd-old" type="password" className="input" autoComplete="current-password" value={pwdOld} onChange={(e) => setPwdOld(e.target.value)} required /></Field>
+          <Field label="新密码" hint={`至少 ${MIN_PASSWORD_LENGTH} 个字符；现有长密码无需调整`} htmlFor="pwd-new"><input id="pwd-new" type="password" className="input" autoComplete="new-password" value={pwdNew} onChange={(e) => setPwdNew(e.target.value)} minLength={MIN_PASSWORD_LENGTH} required /></Field>
+        </fieldset></form>
       </Modal>
-      <ToastStack toasts={toasts} />
+      {toastStack}
     </div>
   )
 }
 
-function ToastStack({ toasts }: { toasts: Toast[] }) {
-  return (
-    <div className="toast-stack" aria-live="assertive">
-      {toasts.map((t) => <div key={t.id} className={`toast toast-${t.tone}`}>{t.message}</div>)}
-    </div>
-  )
+function ToastStack({ toasts, onDismiss }: { toasts: Toast[]; onDismiss: (id: number) => void }) {
+  const [target, setTarget] = useState<Element | null>(null)
+  useEffect(() => {
+    const update = () => {
+      const dialogs = document.querySelectorAll('dialog[open]')
+      setTarget(document.activeElement?.closest('dialog[open]') ?? dialogs.item(dialogs.length - 1))
+    }
+    // Portals keep notices visible and announced above a native modal's inert background.
+    const observer = new MutationObserver(update)
+    observer.observe(document.body, { childList: true, subtree: true, attributes: true, attributeFilter: ['open'] })
+    document.addEventListener('focusin', update)
+    update()
+    return () => { observer.disconnect(); document.removeEventListener('focusin', update) }
+  }, [])
+  const content = <div className="toast-stack" aria-live="polite" aria-relevant="additions">{toasts.map((t) => <div key={t.id} className={`toast toast-${t.tone}`} role={t.tone === 'error' ? 'alert' : 'status'}><Icon name={t.tone === 'success' ? 'check' : t.tone === 'error' || t.tone === 'warning' ? 'alert' : 'info'} size={18} /><span>{t.message}</span><button type="button" className="icon-btn toast-close" onClick={() => onDismiss(t.id)} aria-label="关闭提示"><Icon name="close" size={15} /></button></div>)}</div>
+  return target ? createPortal(content, target) : content
 }

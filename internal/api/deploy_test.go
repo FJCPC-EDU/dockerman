@@ -57,10 +57,10 @@ func TestComposeDeployContract(t *testing.T) {
 		t.Fatal("compose.yaml 不应设置 environment（全部走程序默认值）")
 	}
 	want := map[string]bool{
-		"10001:10001":                           false,
+		"10001:10001": false,
 		"/var/run/docker.sock:/var/run/docker.sock": false,
-		"/opt/stacks:/opt/stacks":               false, // 宿主机与容器内同路径
-		"./data:/data":                          false,
+		"/opt/stacks:/opt/stacks":                   false, // 宿主机与容器内同路径
+		"./data:/data":                              false,
 	}
 	for _, v := range svc.Volumes {
 		if _, ok := want[v]; ok {

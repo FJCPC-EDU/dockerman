@@ -20,10 +20,11 @@ export default function ConfirmDialog({ spec, busy, onCancel, onConfirm }: {
       open={spec !== null}
       title={spec?.title ?? '危险操作确认'}
       onClose={onCancel}
+      closeDisabled={busy}
       footer={
         <>
           <button type="button" className="btn btn-secondary" onClick={onCancel} disabled={busy}>取消</button>
-          <button type="button" className="btn btn-danger" onClick={onConfirm} disabled={busy} autoFocus>
+          <button type="button" className="btn btn-danger" onClick={onConfirm} disabled={busy} aria-busy={busy}>
             {busy ? '处理中…' : spec?.confirmLabel ?? '确认执行'}
           </button>
         </>

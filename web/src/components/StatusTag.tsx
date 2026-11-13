@@ -5,7 +5,7 @@ const TONES: Record<string, string> = {
   stopped: 'muted', exited: 'muted', canceled: 'muted', interrupted: 'muted', unknown: 'muted',
   paused: 'warning', partial: 'warning', needs_selection: 'warning', dangling: 'warning',
   failure: 'error', error: 'error', failed: 'error', abnormal: 'error', conflict: 'error',
-  dead: 'error', removed: 'error',
+  dead: 'error', removed: 'error', unhealthy: 'error', restarting: 'warning', starting: 'warning', created: 'muted', muted: 'muted',
 }
 
 const LABELS: Record<string, string> = {

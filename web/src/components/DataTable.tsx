@@ -46,7 +46,7 @@ export default function DataTable<T>(props: Props<T>) {
   const [sort, setSort] = useState<{ key: string; dir: 'asc' | 'desc' } | null>(defaultSort ?? null)
   const [page, setPage] = useState(0)
 
-  const stateKind = loading ? 'loading' : classifyError(error ?? null)
+  const stateKind = rows === null ? loading ? 'loading' : classifyError(error ?? null) : null
   const data = rows ?? []
 
   const filtered = useMemo(() => {
@@ -85,7 +85,7 @@ export default function DataTable<T>(props: Props<T>) {
   }
 
   return (
-    <div className="table-wrap">
+    <div className="table-wrap" aria-busy={loading}>
       <div className="table-toolbar">
         {searchText && (
           <input
@@ -110,8 +110,9 @@ export default function DataTable<T>(props: Props<T>) {
           </select>
         ))}
         {toolbar}
-        <span className="table-count">共 {filtered.length} 条</span>
+        <span className="table-count" role="status">{loading && rows !== null ? '正在刷新 · ' : ''}共 {filtered.length} 条</span>
       </div>
+      {error && rows !== null && <div className="callout callout-warn table-error" role="status">本次刷新未成功，保留上次成功的数据：{error.message}{onRetry && <button type="button" className="link-btn" onClick={onRetry}>重试</button>}</div>}
 
       {stateKind ? (
         <StateBlock kind={stateKind} message={error?.message} onRetry={onRetry} />
@@ -119,13 +120,13 @@ export default function DataTable<T>(props: Props<T>) {
         <StateBlock kind="empty" message={emptyText} />
       ) : (
         <>
-          <div className="table-scroll">
+          <div className="table-scroll" tabIndex={0} role="region" aria-label={caption ?? '数据表格，可横向滚动'}>
             <table className="data-table">
               {caption && <caption>{caption}</caption>}
               <thead>
                 <tr>
                   {columns.map((c) => (
-                    <th key={c.key} style={c.width ? { width: c.width } : undefined}>
+                    <th key={c.key} scope="col" aria-sort={c.sortValue ? sort?.key === c.key ? (sort.dir === 'asc' ? 'ascending' : 'descending') : 'none' : undefined} style={c.width ? { width: c.width } : undefined}>
                       {c.sortValue ? (
                         <button
                           type="button"
@@ -145,7 +146,9 @@ export default function DataTable<T>(props: Props<T>) {
                   <tr
                     key={rowKey(row)}
                     className={onRowClick ? 'row-clickable' : undefined}
-                    onClick={onRowClick ? () => onRowClick(row) : undefined}
+                    tabIndex={onRowClick ? 0 : undefined}
+                    onClick={onRowClick ? (e) => { if (!(e.target instanceof Element && e.target.closest('button, a, input, select, textarea, label'))) { e.currentTarget.focus({ preventScroll: true }); onRowClick(row) } } : undefined}
+                    onKeyDown={onRowClick ? (e) => { if (e.target === e.currentTarget && (e.key === 'Enter' || e.key === ' ')) { e.preventDefault(); onRowClick(row) } } : undefined}
                   >
                     {columns.map((c) => <td key={c.key}>{c.render(row)}</td>)}
                   </tr>

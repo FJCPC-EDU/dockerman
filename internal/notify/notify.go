@@ -21,18 +21,18 @@ import (
 const settingsKey = "notify"
 
 type Config struct {
-	Enabled  bool              `json:"enabled"`
-	URL      string            `json:"url"`      // 完整 Webhook 地址，仅存后端
-	Events   map[string]bool   `json:"events"`   // 事件类型 -> 是否通知
-	Pref     map[string]bool   `json:"pref"`     // success / failure -> 是否通知
-	Instance string            `json:"instance"`
-	TestMode bool              `json:"test_mode"` // 使用模拟响应，不发起真实网络请求
+	Enabled  bool            `json:"enabled"`
+	URL      string          `json:"url"`    // 完整 Webhook 地址，仅存后端
+	Events   map[string]bool `json:"events"` // 事件类型 -> 是否通知
+	Pref     map[string]bool `json:"pref"`   // success / failure -> 是否通知
+	Instance string          `json:"instance"`
+	TestMode bool            `json:"test_mode"` // 使用模拟响应，不发起真实网络请求
 }
 
 func DefaultConfig() Config {
 	return Config{
-		Events: map[string]bool{"task": true, "compose": true, "container": true, "cleanup": true},
-		Pref:   map[string]bool{"success": true, "failure": true},
+		Events:   map[string]bool{"task": true, "compose": true, "container": true, "cleanup": true},
+		Pref:     map[string]bool{"success": true, "failure": true},
 		Instance: "dockerman",
 	}
 }
@@ -255,7 +255,7 @@ func (m *Manager) record(r Result) {
 		m.results = m.results[:50]
 	}
 	_ = m.db.SetJSON(context.Background(), "notify.last_results", m.results)
-	go func() { m.db.Audit(context.Background(), "admin", "notify.send", r.MaskedURL, r.Status) }()
+	m.db.Audit(context.Background(), "admin", "notify.send", r.MaskedURL, r.Status)
 }
 
 func (m *Manager) send(ctx context.Context, event, name, status, summary string) Result {
@@ -279,7 +279,7 @@ func (m *Manager) sendWith(ctx context.Context, cfg Config, event, name, status,
 		text = string([]byte(text)[:3800]) + "\n…[已截断]"
 	}
 	body, _ := json.Marshal(map[string]any{
-		"msgtype": "markdown",
+		"msgtype":  "markdown",
 		"markdown": map[string]any{"content": text},
 	})
 
@@ -371,7 +371,10 @@ func (m *Manager) sendOnce(ctx context.Context, raw string, body []byte) Result 
 	}
 	defer resp.Body.Close()
 	b, _ := io.ReadAll(io.LimitReader(resp.Body, 64<<10))
-	var biz struct{ ErrCode int `json:"errcode"`; ErrMsg string `json:"errmsg"` }
+	var biz struct {
+		ErrCode int    `json:"errcode"`
+		ErrMsg  string `json:"errmsg"`
+	}
 	_ = json.Unmarshal(b, &biz)
 	r.Status = fmt.Sprintf("HTTP %d", resp.StatusCode)
 	if resp.StatusCode >= 200 && resp.StatusCode < 300 && biz.ErrCode == 0 {
@@ -428,4 +431,3 @@ func eventLabel(e string) string {
 		return e
 	}
 }
-

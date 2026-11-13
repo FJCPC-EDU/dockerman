@@ -21,16 +21,16 @@ type Task struct {
 }
 
 type Run struct {
-	ID       int64   `json:"id"`
-	TaskID   *int64  `json:"task_id"`
-	Source   string  `json:"source"`
-	Kind     string  `json:"kind"`
-	Target   string  `json:"target"`
-	Status   string  `json:"status"`
-	Started  int64   `json:"started"`
-	Finished *int64  `json:"finished"`
-	Error    string  `json:"error"`
-	Log      string  `json:"log"`
+	ID       int64  `json:"id"`
+	TaskID   *int64 `json:"task_id"`
+	Source   string `json:"source"`
+	Kind     string `json:"kind"`
+	Target   string `json:"target"`
+	Status   string `json:"status"`
+	Started  int64  `json:"started"`
+	Finished *int64 `json:"finished"`
+	Error    string `json:"error"`
+	Log      string `json:"log"`
 }
 
 func (d *DB) Tasks(ctx context.Context) ([]Task, error) {

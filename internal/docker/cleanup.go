@@ -99,11 +99,18 @@ func (m *Manager) CleanupPreview(ctx context.Context) ([]CleanupCategory, error)
 		}
 	}
 
-	if list, e := c.ContainerList(ctx, container.ListOptions{All: true}); e == nil {
+	if list, e := c.ContainerList(ctx, container.ListOptions{All: true, Size: true}); e == nil {
 		var size int64
 		n := 0
 		for _, x := range list {
-			if strings.ToLower(x.State) != "running" {
+			name := x.ID
+			if len(x.Names) > 0 {
+				name = strings.TrimPrefix(x.Names[0], "/")
+			}
+			if m.isProtected(ContainerRow{ID: x.ID, Name: name, Project: x.Labels[labelProject]}) {
+				continue
+			}
+			if x.State == "exited" || x.State == "created" || x.State == "dead" {
 				n++
 				size += x.SizeRw
 			}
@@ -169,7 +176,11 @@ func (m *Manager) CleanupPreview(ctx context.Context) ([]CleanupCategory, error)
 	}
 
 	if vr, e := c.VolumeList(ctx, volume.ListOptions{}); e == nil {
-		usage := m.volumeUsage(ctx)
+		usage, err := m.volumeUsage(ctx)
+		if err != nil {
+			probeErr("volumes", "卷关联容器", err, nil)
+			return cats, nil
+		}
 		var size int64
 		n := 0
 		known := true
@@ -202,6 +213,11 @@ func (m *Manager) CleanupRun(ctx context.Context, cats []string, emit func(strin
 	if err != nil {
 		return err
 	}
+	if updating, err := m.SelfUpdateInProgress(ctx); err != nil {
+		return fmt.Errorf("读取更新助手状态失败：%w", err)
+	} else if updating {
+		return errors.New("dockerman 正在自身更新，请在助手结束后执行清理")
+	}
 	selected := make(map[string]bool, len(cats))
 	for _, v := range cats {
 		if _, ok := cleanupLabels[v]; !ok {
@@ -220,13 +236,24 @@ func (m *Manager) CleanupRun(ctx context.Context, cats []string, emit func(strin
 		emit("== 清理类别：" + cleanupLabels[cat] + " ==")
 		switch cat {
 		case "containers":
-			rep, e := c.ContainersPrune(ctx, filters.NewArgs())
+			rows, e := m.ListContainers(ctx)
 			if e != nil {
-				errs = append(errs, fmt.Errorf("清理已停止容器：%w", e))
-				emit("失败：" + common.Redact(e.Error()))
+				errs = append(errs, e)
 				continue
 			}
-			emit(fmt.Sprintf("已删除 %d 个容器，回收约 %d 字节", len(rep.ContainersDeleted), rep.SpaceReclaimed))
+			deleted := 0
+			for _, row := range rows {
+				if row.Protected || (row.State != "exited" && row.State != "created" && row.State != "dead") {
+					continue
+				}
+				if e := m.ContainerOp(ctx, row.ID, "remove", false); e != nil {
+					errs = append(errs, fmt.Errorf("清理容器 %s：%w", row.Name, e))
+				} else {
+					deleted++
+					emit("已删除停止的容器：" + row.Name)
+				}
+			}
+			emit(fmt.Sprintf("已删除 %d 个停止的容器；保留 dockerman、更新助手及其回滚副本", deleted))
 		case "dangling_images":
 			rep, e := c.ImagesPrune(ctx, filters.NewArgs(filters.Arg("dangling", "true")))
 			if e != nil {
@@ -265,7 +292,7 @@ func (m *Manager) CleanupRun(ctx context.Context, cats []string, emit func(strin
 			emit(fmt.Sprintf("已删除 %d 个未使用网络", len(rep.NetworksDeleted)))
 		case "volumes":
 			emit("注意：只删除当前未被任何容器（含已停止容器）挂载的卷，数据不可恢复")
-			rep, e := c.VolumesPrune(ctx, filters.NewArgs())
+			rep, e := c.VolumesPrune(ctx, filters.NewArgs(filters.Arg("all", "true")))
 			if e != nil {
 				errs = append(errs, fmt.Errorf("清理未使用卷：%w", e))
 				emit("失败：" + common.Redact(e.Error()))

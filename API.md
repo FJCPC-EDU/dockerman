@@ -9,8 +9,8 @@ GET 不需要 CSRF。未登录返回 401 `{"error":"未登录","code":"unauthori
 Go 1.22+ ServeMux 路径参数用 `{name}`；前端拼接 URL 时对路径段做 `encodeURIComponent`。
 
 ## 认证
-- `POST /api/auth/status` → `{initialized, authenticated, csrf}`
-- `POST /api/auth/init` body `{token, username, password}` → `{ok:true}`（一次性令牌，密码≥10）
+- `POST /api/auth/status` → `{initialized, authenticated, csrf, username}`（username 仅已登录时返回实际管理员名）
+- `POST /api/auth/init` body `{token, username, password}` → `{ok:true}`（一次性令牌，密码至少6个字符、UTF-8最多72字节）
 - `POST /api/auth/login` body `{username, password}` → `{ok:true, csrf}`
 - `POST /api/auth/logout` → `{ok:true}`
 - `POST /api/auth/password` body `{old,new}` → `{ok:true}`
@@ -69,7 +69,8 @@ status 取值：`running|success|failure|canceled|interrupted`。
 - `POST /api/compose/projects/{dir}/op` body `{op, tail?:number}` → `{run_id:number}`
   op: `config|up|start|stop|restart|pull|update|down|ps|logs`
   （up=部署 `up -d`；update=先 pull 再 up -d；down 默认保留卷）
-- `GET /api/compose/projects/{dir}/logs?tail=` → `{text:string}`
+- `GET /api/compose/projects/{dir}/logs?tail=` → `{text:string}`（命令失败返回非2xx，即使已有部分输出）
+- `GET /api/compose/projects/{dir}/ps` → `{services:[{name,image,state,status}],text:string}`（真实 `ps --all --format json`，兼容 JSON 数组和逐行 JSON）
 
 ## 容器
 - `GET /api/containers` → `{connected:bool, error:string, containers:[ContainerRow]}`
@@ -110,8 +111,14 @@ status 取值：`running|success|failure|canceled|interrupted`。
 - `POST /api/notify/simulate` body `{kind}`（kind: `success|business_error|timeout|rate_limit`）→ `Result`
 
 ## 健康检查（无需登录）
-- `GET /api/health` → `{status:"alive"}`（应用存活）
+- `GET /api/health` → `{status:"alive",version:string,commit:string}`（应用存活与构建身份）
 - `GET /api/health/ready` → `{status:"ready"|"degraded", docker:bool}`（Docker 后端可用状态）
 
 ## 通用执行状态轮询
-所有返回 `run_id` 的操作：`GET /api/runs/{run_id}` 读取状态与日志，直到 status 非 `running`。
+所有返回 `run_id` 的操作：`GET /api/runs/{run_id}` 读取状态与日志，直到 status 非 `running`。自身更新的执行记录只覆盖镜像拉取与助手交接，完成还需核验下面的系统状态。
+
+## 账户面板 / 自身更新
+- `GET /api/system` → `{version:string,commit:string,self_update:{available:bool,current_image:string,current_image_id?:string,container_id?:string,container_name:string,reason:string}}`。该查询不修改容器；活动助手返回 available=false，已退出助手保留日志。
+- `POST /api/system/update` body `{image:string,registry_username?:string,registry_password?:string}` → HTTP202 `{run_id:number,restarting:true}`。只替换已确认的 dockerman 自身；凭据仅传给本次镜像拉取，不写入执行参数或数据库。
+- 前端持续读取 `/api/health`、`/api/health/ready`、`/api/system` 和对应执行记录。只有服务与 Docker 就绪、助手已结束且实际版本/提交/镜像ID/容器ID变化，才确认完成；回执缺失与短暂断线保持待核验，不重复提交。
+

@@ -70,6 +70,8 @@ func (s *Server) Routes(mux *http.ServeMux) {
 	g := func(fn http.HandlerFunc) http.HandlerFunc { return s.auth.Require(fn) }
 
 	mux.HandleFunc("GET /api/dashboard", g(s.handleDashboard))
+	mux.HandleFunc("GET /api/system", g(s.handleSystem))
+	mux.HandleFunc("POST /api/system/update", g(s.handleSystemUpdate))
 
 	mux.HandleFunc("GET /api/tasks", g(s.handleTasksList))
 	mux.HandleFunc("POST /api/tasks", g(s.handleTasksCreate))
@@ -95,6 +97,7 @@ func (s *Server) Routes(mux *http.ServeMux) {
 	mux.HandleFunc("POST /api/compose/projects/{dir}/restore", g(s.handleRestore))
 	mux.HandleFunc("POST /api/compose/projects/{dir}/op", g(s.handleComposeOp))
 	mux.HandleFunc("GET /api/compose/projects/{dir}/logs", g(s.handleComposeLogs))
+	mux.HandleFunc("GET /api/compose/projects/{dir}/ps", g(s.handleComposePS))
 
 	mux.HandleFunc("GET /api/containers", g(s.handleContainers))
 	mux.HandleFunc("GET /api/containers/{id}", g(s.handleContainerDetail))
@@ -126,9 +129,15 @@ func (s *Server) Routes(mux *http.ServeMux) {
 
 // disk caches the expensive DiskUsage call for 60s. When Docker is unreachable
 // every byte field becomes null rather than a fabricated zero.
+func (s *Server) invalidateDisk() {
+	s.diskMu.Lock()
+	s.diskCache = nil
+	s.diskMu.Unlock()
+}
+
 func (s *Server) disk(ctx context.Context) map[string]any {
 	s.diskMu.Lock()
-	if s.diskCache != nil && time.Since(s.diskAt) < 60*time.Second {
+	if s.diskCache != nil && s.diskCache["available"] == true && time.Since(s.diskAt) < 60*time.Second {
 		v := s.diskCache
 		s.diskMu.Unlock()
 		return v
@@ -189,6 +198,7 @@ func (s *Server) startOp(parent context.Context, kind, target string, fn ops.Fn)
 	}
 	id, err := s.ops.Start(parent, kind, target, func(ctx context.Context, emit func(string)) error {
 		defer unlock()
+		defer s.invalidateDisk()
 		return fn(ctx, emit)
 	})
 	if err != nil {
@@ -200,6 +210,7 @@ func (s *Server) startOp(parent context.Context, kind, target string, fn ops.Fn)
 // Execute is tasks.Exec. It is the single business-logic path for scheduled and
 // immediately-run tasks; it never guesses that Docker rolled anything back.
 func (s *Server) Execute(ctx context.Context, runID int64, kind, target, options string, emit func(string)) error {
+	defer s.invalidateDisk()
 	switch kind {
 	case "container_start", "container_stop", "container_restart":
 		op := strings.TrimPrefix(kind, "container_")

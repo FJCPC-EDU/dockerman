@@ -10,7 +10,7 @@ import (
 )
 
 func (s *Server) handleHealth(w http.ResponseWriter, r *http.Request) {
-	writeJSON(w, http.StatusOK, map[string]any{"status": "alive"})
+	writeJSON(w, http.StatusOK, map[string]any{"status": "alive", "version": Version, "commit": Commit})
 }
 
 func (s *Server) handleReady(w http.ResponseWriter, r *http.Request) {
@@ -51,14 +51,19 @@ func (s *Server) handleDashboard(w http.ResponseWriter, r *http.Request) {
 		"paused": paused, "abnormal": abnormal,
 	}
 
-	images, volumes := 0, 0
+	if cerr != nil {
+		for key := range counts {
+			counts[key] = nil
+		}
+	}
+	var images, volumes any
 	if imgs, err := s.docker.ListImages(ctx); err == nil {
 		images = len(imgs)
 	}
 	if vols, err := s.docker.ListVolumes(ctx); err == nil {
 		volumes = len(vols)
 	}
-	projects := 0
+	var projects any
 	if ps, err := s.scanProjects(ctx); err == nil {
 		projects = len(ps)
 	}

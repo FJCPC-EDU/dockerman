@@ -9,6 +9,7 @@ import (
 	"io"
 	"sort"
 	"strings"
+	"sync"
 	"time"
 
 	"dockerman/internal/common"
@@ -332,7 +333,7 @@ func (m *Manager) ContainerStats(ctx context.Context, id string) (StatsView, err
 	}
 	ctx, cancel := context.WithTimeout(ctx, 15*time.Second)
 	defer cancel()
-	resp, err := c.ContainerStatsOneShot(ctx, id)
+	resp, err := c.ContainerStats(ctx, id, false)
 	if err != nil {
 		return StatsView{}, err
 	}
@@ -342,9 +343,9 @@ func (m *Manager) ContainerStats(ctx context.Context, id string) (StatsView, err
 		return StatsView{}, err
 	}
 	v := StatsView{Available: true}
-	cpuDelta := float64(s.CPUStats.CPUUsage.TotalUsage - s.PreCPUStats.CPUUsage.TotalUsage)
-	sysDelta := float64(s.CPUStats.SystemUsage - s.PreCPUStats.SystemUsage)
-	if sysDelta > 0 && cpuDelta >= 0 {
+	cpuDelta := float64(s.CPUStats.CPUUsage.TotalUsage) - float64(s.PreCPUStats.CPUUsage.TotalUsage)
+	sysDelta := float64(s.CPUStats.SystemUsage) - float64(s.PreCPUStats.SystemUsage)
+	if sysDelta > 0 && cpuDelta >= 0 && s.PreCPUStats.SystemUsage > 0 {
 		pct := (cpuDelta / sysDelta) * 100
 		if s.CPUStats.OnlineCPUs > 0 {
 			pct *= float64(s.CPUStats.OnlineCPUs)
@@ -383,37 +384,62 @@ func (m *Manager) AggregateStats(ctx context.Context) StatsView {
 	}
 	var cpu float64
 	var mem, limit uint64
-	anyCPU := false
+	cpuKnown, memKnown, limitKnown := true, true, true
+	var mu sync.Mutex
+	var wg sync.WaitGroup
+	workers := make(chan struct{}, 8)
 	for _, r := range rows {
 		if r.State != "running" {
 			continue
 		}
-		s, err := m.ContainerStats(ctx, r.ID)
-		if err != nil {
-			continue
+		select {
+		case workers <- struct{}{}:
+		case <-ctx.Done():
+			return StatsView{}
 		}
-		if s.CPUPercent != nil {
-			cpu += *s.CPUPercent
-			anyCPU = true
-		}
-		if s.MemBytes != nil {
-			mem += *s.MemBytes
-		}
-		if s.MemLimit != nil {
-			limit += *s.MemLimit
-		}
-		agg.NetRX += s.NetRX
-		agg.NetTX += s.NetTX
-		agg.IORead += s.IORead
-		agg.IOWrite += s.IOWrite
+		wg.Add(1)
+		go func(id string) {
+			defer wg.Done()
+			defer func() { <-workers }()
+			s, err := m.ContainerStats(ctx, id)
+			mu.Lock()
+			defer mu.Unlock()
+			if err != nil || !s.Available {
+				agg.Available = false
+				return
+			}
+			if s.CPUPercent != nil {
+				cpu += *s.CPUPercent
+			} else {
+				cpuKnown = false
+			}
+			if s.MemBytes != nil {
+				mem += *s.MemBytes
+			} else {
+				memKnown = false
+			}
+			if s.MemLimit != nil {
+				limit += *s.MemLimit
+			} else {
+				limitKnown = false
+			}
+			agg.NetRX += s.NetRX
+			agg.NetTX += s.NetTX
+			agg.IORead += s.IORead
+			agg.IOWrite += s.IOWrite
+		}(r.ID)
 	}
-	if anyCPU {
+	wg.Wait()
+	if !agg.Available {
+		return StatsView{}
+	}
+	if cpuKnown {
 		agg.CPUPercent = &cpu
 	}
-	if mem > 0 {
+	if memKnown {
 		agg.MemBytes = &mem
 	}
-	if limit > 0 {
+	if limitKnown && limit > 0 {
 		agg.MemLimit = &limit
 	}
 	return agg
@@ -557,14 +583,14 @@ func (m *Manager) RemoveImage(ctx context.Context, id string, force bool) ([]str
 
 // volumeUsage maps each named volume to the containers (including stopped ones)
 // that mount it, using the real Mounts from ContainerList(All).
-func (m *Manager) volumeUsage(ctx context.Context) map[string][]string {
+func (m *Manager) volumeUsage(ctx context.Context) (map[string][]string, error) {
 	c, err := m.raw()
 	if err != nil {
-		return nil
+		return nil, err
 	}
 	list, err := c.ContainerList(ctx, container.ListOptions{All: true})
 	if err != nil {
-		return nil
+		return nil, err
 	}
 	byName := map[string][]string{}
 	for _, x := range list {
@@ -578,7 +604,7 @@ func (m *Manager) volumeUsage(ctx context.Context) map[string][]string {
 			}
 		}
 	}
-	return byName
+	return byName, nil
 }
 
 func (m *Manager) ListVolumes(ctx context.Context) ([]VolumeRow, error) {
@@ -592,7 +618,10 @@ func (m *Manager) ListVolumes(ctx context.Context) ([]VolumeRow, error) {
 	if err != nil {
 		return nil, err
 	}
-	usage := m.volumeUsage(ctx)
+	usage, err := m.volumeUsage(ctx)
+	if err != nil {
+		return nil, fmt.Errorf("读取卷关联容器失败：%w", err)
+	}
 	rows := make([]VolumeRow, 0, len(vr.Volumes))
 	for _, v := range vr.Volumes {
 		if v == nil {
@@ -609,6 +638,9 @@ func (m *Manager) ListVolumes(ctx context.Context) ([]VolumeRow, error) {
 		}
 		if names := usage[v.Name]; len(names) > 0 {
 			row.UsedBy = names
+			if row.RefCount < int64(len(names)) {
+				row.RefCount = int64(len(names))
+			}
 		}
 		rows = append(rows, row)
 	}
@@ -630,7 +662,10 @@ func (m *Manager) VolumeDetail(ctx context.Context, name string) (VolumeRow, []C
 	if found == nil {
 		return VolumeRow{}, nil, errors.New("数据卷不存在")
 	}
-	containers, _ := m.ListContainers(ctx)
+	containers, err := m.ListContainers(ctx)
+	if err != nil {
+		return VolumeRow{}, nil, fmt.Errorf("读取关联容器详情失败：%w", err)
+	}
 	byName := map[string]ContainerRow{}
 	for _, c := range containers {
 		byName[c.Name] = c
@@ -665,7 +700,11 @@ func (m *Manager) RemoveVolume(ctx context.Context, name string, force bool) err
 	if _, err := c.VolumeInspect(ctx, name); err != nil {
 		return fmt.Errorf("数据卷不存在或无法检查：%w", err)
 	}
-	used := m.volumeUsage(ctx)[name]
+	usage, err := m.volumeUsage(ctx)
+	if err != nil {
+		return fmt.Errorf("删除前读取卷关联失败：%w", err)
+	}
+	used := usage[name]
 	if len(used) > 0 && !force {
 		return fmt.Errorf("数据卷仍被 %d 个容器引用（含已停止容器），已拒绝删除：%s", len(used), strings.Join(used, ", "))
 	}

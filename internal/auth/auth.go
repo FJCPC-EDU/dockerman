@@ -6,11 +6,13 @@ import (
 	"crypto/subtle"
 	"encoding/hex"
 	"log"
+	"net"
 	"net/http"
 	"path/filepath"
 	"strings"
 	"sync"
 	"time"
+	"unicode/utf8"
 
 	"dockerman/internal/store"
 	"golang.org/x/crypto/bcrypt"
@@ -55,9 +57,9 @@ func ConsumeBootstrap(dataDir string, provided string) bool {
 	return true
 }
 
-func readFile(p string) ([]byte, error)  { return osReadFile(p) }
+func readFile(p string) ([]byte, error)            { return osReadFile(p) }
 func writeFile(p string, b []byte, m uint32) error { return osWriteFile(p, b, m) }
-func removeFile(p string) error         { return osRemove(p) }
+func removeFile(p string) error                    { return osRemove(p) }
 
 type limiter struct {
 	mu      sync.Mutex
@@ -82,6 +84,22 @@ func (l *limiter) allow(key string) bool {
 	return true
 }
 
+func (l *limiter) reset(key string) {
+	l.mu.Lock()
+	delete(l.attempt, key)
+	l.mu.Unlock()
+}
+
+func passwordError(password string) string {
+	if utf8.RuneCountInString(password) < 6 {
+		return "密码至少 6 位"
+	}
+	if len(password) > 72 {
+		return "密码的 UTF-8 编码长度须在 72 字节以内"
+	}
+	return ""
+}
+
 type Auth struct {
 	db      *store.DB
 	dataDir string
@@ -97,7 +115,7 @@ func (a *Auth) InitRoutes(mux *http.ServeMux) {
 	mux.HandleFunc("POST /api/auth/status", a.status)
 	mux.HandleFunc("POST /api/auth/init", a.init)
 	mux.HandleFunc("POST /api/auth/login", a.login)
-	mux.HandleFunc("POST /api/auth/logout", a.logout)
+	mux.HandleFunc("POST /api/auth/logout", a.Require(a.logout))
 	mux.HandleFunc("POST /api/auth/password", a.Require(a.password))
 }
 
@@ -112,11 +130,19 @@ func (a *Auth) status(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	_, csrf, ok := a.session(r)
-	a.writeJSON(w, 200, map[string]any{"initialized": has, "authenticated": ok, "csrf": csrf})
+	name := ""
+	if ok {
+		name, _ = a.db.AdminName(r.Context())
+	}
+	a.writeJSON(w, 200, map[string]any{"initialized": has, "authenticated": ok, "csrf": csrf, "username": name})
 }
 
 func (a *Auth) init(w http.ResponseWriter, r *http.Request) {
-	has, _ := a.db.HasAdmin(r.Context())
+	has, err := a.db.HasAdmin(r.Context())
+	if err != nil {
+		a.writeJSON(w, 500, map[string]any{"error": err.Error()})
+		return
+	}
 	if has {
 		a.writeJSON(w, 409, map[string]any{"error": "已初始化，入口已关闭"})
 		return
@@ -130,11 +156,17 @@ func (a *Auth) init(w http.ResponseWriter, r *http.Request) {
 		a.writeJSON(w, 400, map[string]any{"error": err.Error()})
 		return
 	}
-	if len(in.Password) < 10 {
-		a.writeJSON(w, 400, map[string]any{"error": "密码至少 10 位"})
+	in.Username = strings.TrimSpace(in.Username)
+	if in.Username == "" || len(in.Username) > 64 {
+		a.writeJSON(w, 400, map[string]any{"error": "用户名须为 1–64 字节"})
 		return
 	}
-	if !ConsumeBootstrap(a.dataDir, in.Token) {
+	if message := passwordError(in.Password); message != "" {
+		a.writeJSON(w, 400, map[string]any{"error": message})
+		return
+	}
+	b, err := readFile(filepath.Join(a.dataDir, "bootstrap-token"))
+	if err != nil || subtle.ConstantTimeCompare([]byte(strings.TrimSpace(string(b))), []byte(in.Token)) != 1 {
 		a.writeJSON(w, 403, map[string]any{"error": "一次性初始化令牌无效"})
 		return
 	}
@@ -146,6 +178,9 @@ func (a *Auth) init(w http.ResponseWriter, r *http.Request) {
 	if err := a.db.CreateAdmin(r.Context(), strings.TrimSpace(in.Username), string(h)); err != nil {
 		a.writeJSON(w, 409, map[string]any{"error": err.Error()})
 		return
+	}
+	if err := removeFile(filepath.Join(a.dataDir, "bootstrap-token")); err != nil {
+		log.Printf("cleanup consumed bootstrap token: %v", err)
 	}
 	a.db.Audit(r.Context(), in.Username, "init", "admin", "success")
 	a.writeJSON(w, 200, map[string]any{"ok": true})
@@ -166,12 +201,15 @@ func (a *Auth) login(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	hash, err := a.db.AdminHash(r.Context())
-	if err != nil || bcrypt.CompareHashAndPassword([]byte(hash), []byte(in.Password)) != nil {
+	name, nameErr := a.db.AdminName(r.Context())
+	passwordOK := bcrypt.CompareHashAndPassword([]byte(hash), []byte(in.Password)) == nil
+	if err != nil || nameErr != nil || name != strings.TrimSpace(in.Username) || !passwordOK {
 		log.Printf("failed login from %s", key)
 		a.db.Audit(r.Context(), in.Username, "login", "admin", "failure")
 		a.writeJSON(w, 401, map[string]any{"error": "用户名或密码错误"})
 		return
 	}
+	a.lim.reset(key)
 	token := randomHex(32)
 	csrf := randomHex(24)
 	exp, err := a.db.CreateSession(r.Context(), hashToken(token), csrf)
@@ -223,8 +261,8 @@ func (a *Auth) password(w http.ResponseWriter, r *http.Request) {
 		a.writeJSON(w, 401, map[string]any{"error": "原密码错误"})
 		return
 	}
-	if len(in.New) < 10 {
-		a.writeJSON(w, 400, map[string]any{"error": "密码至少 10 位"})
+	if message := passwordError(in.New); message != "" {
+		a.writeJSON(w, 400, map[string]any{"error": message})
 		return
 	}
 	h, err := bcrypt.GenerateFromPassword([]byte(in.New), bcrypt.DefaultCost)
@@ -262,14 +300,16 @@ func (a *Auth) Require(next http.HandlerFunc) http.HandlerFunc {
 // User extracts nothing sensitive; only used for audit actor labels.
 func (a *Auth) User(r *http.Request) string {
 	if _, _, ok := a.session(r); ok {
-		return "admin"
+		name, _ := a.db.AdminName(r.Context())
+		return name
 	}
 	return ""
 }
 
 func clientIP(r *http.Request) string {
-	if x := r.Header.Get("X-Forwarded-For"); x != "" {
-		return strings.TrimSpace(strings.Split(x, ",")[0])
+	// Only the TCP peer is trusted; arbitrary forwarded headers must not bypass lockout.
+	if host, _, err := net.SplitHostPort(r.RemoteAddr); err == nil {
+		return host
 	}
 	return r.RemoteAddr
 }

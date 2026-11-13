@@ -50,18 +50,22 @@ async function request<T>(method: string, path: string, body?: unknown): Promise
       headers,
       body: body !== undefined ? JSON.stringify(body) : undefined,
     })
-  } catch {
-    hooks.onNotice?.('网络连接断开，请检查后端服务是否运行', 'error')
-    throw new ApiError(0, '网络连接断开')
+  } catch (e) {
+    const message = e instanceof Error ? `网络请求失败：${e.message}` : '网络连接断开'
+    hooks.onNotice?.(message, 'error')
+    throw new ApiError(0, message)
   }
 
   let payload: Payload = {}
   const raw = await res.text()
+  if (!raw && res.ok) throw new ApiError(res.status, '后端响应为空：预期 JSON 对象')
   if (raw) {
     try {
-      payload = JSON.parse(raw) as Payload
+      const parsed: unknown = JSON.parse(raw)
+      if (parsed === null || typeof parsed !== 'object' || Array.isArray(parsed)) throw new Error('响应应为 JSON 对象')
+      payload = parsed as Payload
     } catch {
-      payload = {}
+      if (res.ok) throw new ApiError(res.status, '后端响应格式错误：预期 JSON 对象')
     }
   }
   const msg = typeof payload.error === 'string' && payload.error
@@ -81,6 +85,10 @@ async function request<T>(method: string, path: string, body?: unknown): Promise
     }
     throw new ApiError(res.status, msg, code)
   }
+  // 通知发送失败仍返回 Result，保留 status/detail；业务操作的 ok:false/error 才抛错。
+  if (payload.ok === false && typeof payload.error === 'string') {
+    throw new ApiError(res.status, payload.error || '操作未成功', code)
+  }
   return payload as T
 }
 
@@ -93,8 +101,8 @@ export const api = {
 }
 
 // ── 认证 ────────────────────────────────────────────────────────────
-export interface AuthStatus { initialized: boolean; authenticated: boolean; csrf: string }
-export interface OkResp { ok: boolean }
+export interface AuthStatus { initialized: boolean; authenticated: boolean; csrf: string; username?: string }
+export interface OkResp { ok: boolean; error?: string }
 export interface LoginResp { ok: boolean; csrf: string }
 
 // ── 通用执行记录 ────────────────────────────────────────────────────
@@ -120,12 +128,12 @@ export interface DockerInfo {
   os: string; arch: string; error: string
 }
 export interface ContainerCounts {
-  total: number; running: number; stopped: number; paused: number; abnormal: number
+  total: number | null; running: number | null; stopped: number | null; paused: number | null; abnormal: number | null
 }
 export interface DashStats {
   available: boolean; cpu_percent: number | null; mem_bytes: number | null
-  mem_limit: number | null; net_rx: number; net_tx: number
-  io_read: number; io_write: number; scope: string
+  mem_limit: number | null; net_rx: number | null; net_tx: number | null
+  io_read: number | null; io_write: number | null; scope: string
 }
 export interface DiskInfo {
   available: boolean; images_bytes: number | null; containers_bytes: number | null
@@ -141,7 +149,7 @@ export interface DockerEvent { time: number; type: string; action: string; name:
 export interface DashboardData {
   docker: DockerInfo
   containers: ContainerCounts
-  images: number; volumes: number; projects: number
+  images: number | null; volumes: number | null; projects: number | null
   stats: DashStats
   disk: DiskInfo
   samples: Sample[]
@@ -172,7 +180,7 @@ export interface ToggleResp { enabled: boolean }
 
 // ── Compose ─────────────────────────────────────────────────────────
 export interface ComposeFiles {
-  mains: string[]; overrides: string[]; selected: string[]; profile: string[]; project: string
+  mains: string[] | null; overrides: string[] | null; selected: string[] | null; profile: string[] | null; project: string
 }
 export interface ComposeProject {
   dir: string; path: string; files: ComposeFiles; services: number; status: string
@@ -189,6 +197,7 @@ export interface FileView {
 export interface SaveFileResp { hash: string; backup: string }
 export interface BackupsResp { backups: string[] }
 export interface ComposeLogsResp { text: string }
+export interface ComposePsResp { services: ComposeService[]; text: string }
 
 // ── 容器 ────────────────────────────────────────────────────────────
 export interface PortRow {
@@ -215,13 +224,14 @@ export interface ContainerDetailResp {
 export interface ContainerOpResp { ok: boolean; error: string }
 export interface ContainerLogsResp { lines: string[] }
 export interface ContainerStatsResp {
-  cpu_percent: number; mem_bytes: number; mem_limit: number
-  net_rx: number; net_tx: number; io_read: number; io_write: number; available: boolean
+  cpu_percent: number | null; mem_bytes: number | null; mem_limit: number | null
+  net_rx: number | null; net_tx: number | null; io_read: number | null; io_write: number | null
+  available: boolean; error?: string
 }
 
 // ── 镜像 ────────────────────────────────────────────────────────────
 export interface ImageRow {
-  id: string; short_id: string; repo_tags: string[]; size: number; created: number
+  id: string; short_id: string; repo_tags: string[] | null; size: number; created: number
   dangling: boolean; used: boolean; containers: number
 }
 export interface ImagesResp { connected: boolean; error: string; images: ImageRow[] }
@@ -265,10 +275,15 @@ export interface NotifyConfig {
   instance: string; test_mode: boolean
 }
 export interface NotifyResult {
-  ok: boolean; status: number; detail: string; at: number; masked_url: string
+  ok: boolean; status: string; detail: string; at: number; masked_url: string
 }
 export interface NotifyResp { config: NotifyConfig; results: NotifyResult[] }
 
 // ── 健康检查 ────────────────────────────────────────────────────────
-export interface HealthResp { status: string }
+export interface HealthResp { status: string; version?: string; commit?: string }
+export interface SystemResp {
+  version: string; commit: string
+  self_update: { available: boolean; current_image: string; container_name: string; reason: string }
+}
+export interface SystemUpdateResp { run_id: number; restarting: boolean }
 export interface ReadyResp { status: string; docker: boolean }

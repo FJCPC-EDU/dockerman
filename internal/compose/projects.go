@@ -13,6 +13,7 @@ import (
 	"time"
 
 	"dockerman/internal/store"
+	"gopkg.in/yaml.v3"
 )
 
 const metaKeyPrefix = "compose.meta:"
@@ -26,15 +27,15 @@ type Files struct {
 }
 
 type Project struct {
-	Dir      string   `json:"dir"`
-	Path     string   `json:"path"`
-	Files    Files    `json:"files"`
-	Services int      `json:"services"`
-	Status   string   `json:"status"`
-	Issue    string   `json:"issue"`
-	LastOp   string   `json:"last_op"`
-	Running  int      `json:"running"`
-	Total    int      `json:"total"`
+	Dir      string `json:"dir"`
+	Path     string `json:"path"`
+	Files    Files  `json:"files"`
+	Services int    `json:"services"`
+	Status   string `json:"status"`
+	Issue    string `json:"issue"`
+	LastOp   string `json:"last_op"`
+	Running  int    `json:"running"`
+	Total    int    `json:"total"`
 }
 
 type ManagerStore struct {
@@ -54,8 +55,11 @@ func NewWithStore(root string, db *store.DB) (*ManagerStore, error) {
 func (m *ManagerStore) metaKey(dir string) string { return metaKeyPrefix + dir }
 
 func (m *ManagerStore) loadMeta(dir string) Files {
-	var f Files
+	f := Files{Mains: []string{}, Overrides: []string{}, Selected: []string{}, Profile: []string{}}
 	_ = m.db.GetJSON(context.Background(), m.metaKey(dir), &f)
+	if f.Profile == nil {
+		f.Profile = []string{}
+	}
 	return f
 }
 
@@ -74,7 +78,7 @@ func (m *ManagerStore) Scan(ctx context.Context, docker ProjectStatus) ([]Projec
 		if !e.IsDir() || strings.HasPrefix(e.Name(), ".") {
 			continue
 		}
-		p := Project{Dir: e.Name(), Path: filepath.Join(m.Root, e.Name()), Status: "unknown"}
+		p := Project{Dir: e.Name(), Path: filepath.Join(m.Root, e.Name()), Status: "unknown", Files: Files{Mains: []string{}, Overrides: []string{}, Selected: []string{}, Profile: []string{}}}
 		func() {
 			defer func() {
 				if r := recover(); r != nil {
@@ -100,7 +104,7 @@ func (m *ManagerStore) Scan(ctx context.Context, docker ProjectStatus) ([]Projec
 			p.Files.Mains, p.Files.Overrides = candidates(names)
 			meta := m.loadMeta(e.Name())
 			if len(meta.Selected) > 0 {
-				p.Files.Selected = filterExisting(meta.Selected, names)
+				p.Files.Selected = append([]string{}, meta.Selected...)
 			} else if len(p.Files.Mains) == 1 {
 				p.Files.Selected = append(append([]string{}, p.Files.Mains[0]), filterExisting(p.Files.Overrides, names)...)
 			}
@@ -110,15 +114,22 @@ func (m *ManagerStore) Scan(ctx context.Context, docker ProjectStatus) ([]Projec
 				p.Issue = "存在多个候选主文件，请在界面明确选择文件组合"
 				p.Status = "needs_selection"
 			}
-			if len(p.Files.Selected) > 0 {
-				p.Services = countServices(filepath.Join(dir, p.Files.Selected[0]))
-				if warns := CheckExternalRefs(m.Root, firstLines(filepath.Join(dir, p.Files.Selected[0]))); len(warns) > 0 {
-					p.Issue = strings.Join(warns, "；")
-				}
-			}
-			if p.Issue == "" {
+			if p.Status != "needs_selection" {
 				if err := validateYAMLFiles(dir, p.Files.Selected); err != nil {
-					p.Issue = "配置校验失败：" + err.Error()
+					p.Issue, p.Status = "配置校验失败："+err.Error(), "error"
+				} else {
+					for _, file := range p.Files.Selected {
+						if _, err := m.File(e.Name(), file); err != nil {
+							p.Issue, p.Status = err.Error(), "error"
+							break
+						}
+					}
+					if p.Status != "error" {
+						p.Services = countServices(filepath.Join(dir, p.Files.Selected[0]))
+						if warns := CheckExternalRefs(m.Root, firstLines(filepath.Join(dir, p.Files.Selected[0]))); len(warns) > 0 {
+							p.Issue = strings.Join(warns, "；")
+						}
+					}
 				}
 			}
 			// 通过 Compose 标签关联容器；不盲信标签中的路径或名称
@@ -129,9 +140,11 @@ func (m *ManagerStore) Scan(ctx context.Context, docker ProjectStatus) ([]Projec
 			if docker != nil {
 				st := docker.ProjectStatus(ctx, name)
 				p.Running, p.Total = st.Running, st.Total
-				p.Status = st.Status
-				if p.Status == "" {
-					p.Status = "unknown"
+				if p.Status != "needs_selection" && p.Status != "error" {
+					p.Status = st.Status
+					if p.Status == "" {
+						p.Status = "unknown"
+					}
 				}
 			}
 			last, _ := m.db.Setting(ctx, "compose.last:"+e.Name())
@@ -168,6 +181,12 @@ func candidates(names []string) (mains, overrides []string) {
 			overrides = append(overrides, n)
 		}
 	}
+	if mains == nil {
+		mains = []string{}
+	}
+	if overrides == nil {
+		overrides = []string{}
+	}
 	return
 }
 
@@ -190,27 +209,13 @@ func countServices(p string) int {
 	if err != nil {
 		return 0
 	}
-	inside := false
-	n := 0
-	for _, line := range strings.Split(string(b), "\n") {
-		if strings.TrimSpace(line) == "services:" {
-			inside = true
-			continue
-		}
-		if inside {
-			t := strings.TrimSpace(line)
-			if t == "" || strings.HasPrefix(t, "#") {
-				continue
-			}
-			if !strings.HasPrefix(line, " ") && !strings.HasPrefix(line, "\t") {
-				break
-			}
-			if strings.HasSuffix(t, ":") && !strings.HasPrefix(t, "-") {
-				n++
-			}
-		}
+	var document struct {
+		Services map[string]any `yaml:"services"`
 	}
-	return n
+	if err := yaml.Unmarshal(b, &document); err != nil {
+		return 0
+	}
+	return len(document.Services)
 }
 
 func firstLines(p string) string {
@@ -264,6 +269,9 @@ func (m *ManagerStore) Configure(ctx context.Context, dir string, in Files) (Fil
 		if !allowedFileName(f) || !contains(names, f) || seen[f] {
 			return Files{}, errors.New("文件不存在、重复或不在允许列表")
 		}
+		if _, err := m.File(dir, f); err != nil {
+			return Files{}, err
+		}
 		seen[f] = true
 	}
 	if err := validateYAMLFiles(filepath.Join(m.Root, dir), in.Selected); err != nil {
@@ -272,7 +280,10 @@ func (m *ManagerStore) Configure(ctx context.Context, dir string, in Files) (Fil
 	if in.Project != "" && !validProjectName(in.Project) {
 		return Files{}, errors.New("Compose 项目名不合法")
 	}
-	meta := Files{Selected: in.Selected, Profile: in.Profile, Project: in.Project}
+	if in.Profile == nil {
+		in.Profile = []string{}
+	}
+	meta := Files{Mains: []string{}, Overrides: []string{}, Selected: in.Selected, Profile: in.Profile, Project: in.Project}
 	if err := m.saveMeta(dir, meta); err != nil {
 		return Files{}, err
 	}
@@ -313,8 +324,16 @@ func (m *ManagerStore) Selection(ctx context.Context, dir string) (Files, string
 	}
 	meta := m.loadMeta(dir)
 	if len(meta.Selected) > 0 {
-		if err := validateYAMLFiles(abs, filterExisting(meta.Selected, listFiles(abs))); err != nil {
-			return Files{}, "", err
+		for _, file := range meta.Selected {
+			if !allowedFileName(file) {
+				return Files{}, "", errors.New("已确认的文件组合包含不受支持的文件")
+			}
+			if _, err := m.File(dir, file); err != nil {
+				return Files{}, "", err
+			}
+		}
+		if err := validateYAMLFiles(abs, meta.Selected); err != nil {
+			return Files{}, "", fmt.Errorf("已确认的文件组合发生变化，请重新核对：%w", err)
 		}
 		return meta, abs, nil
 	}
