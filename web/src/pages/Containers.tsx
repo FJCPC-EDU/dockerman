@@ -11,12 +11,15 @@ import Copyable from '../components/Copyable'
 import Drawer, { DetailRow, DetailSection } from '../components/Drawer'
 import ConfirmDialog, { type ConfirmSpec } from '../components/ConfirmDialog'
 import StateBlock, { classifyError } from '../components/StateBlock'
+import './containers.css'
 
 const STATES = [
   { value: 'running', label: '运行中' }, { value: 'exited', label: '已退出' },
   { value: 'paused', label: '已暂停' }, { value: 'created', label: '已创建' },
   { value: 'restarting', label: '重启中' }, { value: 'dead', label: '异常' },
 ]
+
+type StatsSnapshot = { sample: ContainerStatsResp | null; sampledAt: number | null; error: string; stale: boolean }
 
 export default function Containers() {
   const list = useLoad<ContainersResp>(() => api.get<ContainersResp>('/api/containers'))
@@ -38,10 +41,10 @@ export default function Containers() {
   const [pauseScroll, setPauseScroll] = useState(false)
   const [follow, setFollow] = useState(false)
   const logRef = useRef<HTMLPreElement>(null)
-  const [statsId, setStatsId] = useState<string | null>(null)
-  const [stats, setStats] = useState<ContainerStatsResp | null>(null)
-  const [statsError, setStatsError] = useState<ApiError | null>(null)
-  const [statsTick, setStatsTick] = useState(0)
+  const [stats, setStats] = useState<Record<string, StatsSnapshot>>({})
+  const statsRound = useRef<Promise<void> | null>(null)
+  const statsKey = JSON.stringify((list.data?.containers ?? []).map((c) => [c.id, c.state]).sort((a, b) => a[0].localeCompare(b[0])))
+  const canSample = !!list.data?.connected && !listError
   const [confirm, setConfirm] = useState<ConfirmSpec | null>(null)
   const [confirmAction, setConfirmAction] = useState<(() => void) | null>(null)
   const [busy, setBusy] = useState(false)
@@ -84,21 +87,37 @@ export default function Containers() {
   }, [logLines, pauseScroll])
 
   useEffect(() => {
-    setStats(null); setStatsError(null)
-    if (statsId === null) return
+    const rows = list.data?.containers ?? []
+    const ids = rows.filter((c) => c.state === 'running').map((c) => c.id)
+    setStats((prev) => Object.fromEntries(rows.filter((c) => prev[c.id]).map((c) => [c.id, { ...prev[c.id], stale: true }])))
     let alive = true
     let timer = 0
     const poll = async () => {
-      try {
-        const s = await api.get<ContainerStatsResp>(`/api/containers/${seg(statsId)}/stats`)
-        if (alive) { setStats(s); setStatsError(null) }
-      } catch (e) {
-        if (alive) setStatsError(e instanceof ApiError ? e : new ApiError(0, e instanceof Error ? e.message : String(e)))
-      } finally { if (alive) timer = window.setTimeout(poll, 3000) }
+      let next = 0
+      await Promise.all(Array.from({ length: Math.min(4, ids.length) }, async () => {
+        while (alive && next < ids.length) {
+          const id = ids[next++]
+          try {
+            const sample = await api.get<ContainerStatsResp>(`/api/containers/${seg(id)}/stats`)
+            if (sample.available !== true || sample.error) throw new Error(sample.error || '统计暂不可用')
+            if (alive) setStats((prev) => ({ ...prev, [id]: { sample, sampledAt: Date.now() / 1000, error: '', stale: false } }))
+          } catch (e) {
+            if (alive) setStats((prev) => ({ ...prev, [id]: { sample: prev[id]?.sample ?? null, sampledAt: prev[id]?.sampledAt ?? null, error: e instanceof Error ? e.message : String(e), stale: true } }))
+          }
+        }
+      }))
+      if (alive) timer = window.setTimeout(start, 3000)
     }
-    void poll()
+    const start = async () => {
+      // api.get has no abort option; let a cancelled round settle before starting another.
+      await statsRound.current
+      if (alive) statsRound.current = poll()
+    }
+    // StrictMode's setup/cleanup replay cancels this timer before any request starts.
+    if (canSample && ids.length) timer = window.setTimeout(start, 0)
     return () => { alive = false; window.clearTimeout(timer) }
-  }, [statsId, statsTick])
+    // Only ids/state and connection changes restart polling, not array identity or renders.
+  }, [statsKey, canSample])
 
   function openLogs(c: ContainerRow) {
     setLogLines([]); setLogError(null); setLogLoading(true)
@@ -116,9 +135,8 @@ export default function Containers() {
       if (operation === 'remove') {
         setDetailId((id) => id === c.id || (id === detailId && detail?.detail.id === c.id) ? null : id)
         setLogId((id) => id === c.id ? null : id)
-        setStatsId((id) => id === c.id ? null : id)
       } else {
-        setDetailTick((t) => t + 1); setLogTick((t) => t + 1); setStatsTick((t) => t + 1)
+        setDetailTick((t) => t + 1); setLogTick((t) => t + 1)
       }
     } catch (e) { notify(e instanceof Error ? e.message : '操作失败', 'error') }
     finally { setBusy(false) }
@@ -150,20 +168,35 @@ export default function Containers() {
     { key: 'created', title: '创建时间', render: (c) => fmtTime(c.created), sortValue: (c) => c.created },
     { key: 'protected', title: '保护', render: (c) => c.protected ? <span className="tag tag-warning">dockerman 自身</span> : <span className="text-muted">否</span> },
     { key: 'actions', title: '操作', render: (c) => (
-      <div className="cell-stack" onClick={(e) => e.stopPropagation()}>
-        <div className="row-actions wrap">
-          <button type="button" className="btn btn-secondary btn-xs" onClick={() => setDetailId(c.id)}>详情</button>
-          <button type="button" className="btn btn-secondary btn-xs" onClick={() => openLogs(c)}>日志</button>
-          <button type="button" className="btn btn-secondary btn-xs" onClick={() => { setStats(null); setStatsError(null); setStatsId(c.id); setStatsTick((t) => t + 1) }}>实时统计</button>
-        </div>
-        {c.protected ? <span className="text-muted small">受保护：操作已禁用</span> : <div className="row-actions wrap">
-          <button type="button" className="btn btn-secondary btn-xs" disabled={busy || !['exited', 'created'].includes(c.state)} onClick={() => void op(c, 'start')}>启动</button>
-          <button type="button" className="btn btn-secondary btn-xs" disabled={busy || !['running', 'paused', 'restarting'].includes(c.state)} onClick={() => void op(c, 'stop')}>停止</button>
+      <div className="row-actions container-actions" onClick={(e) => e.stopPropagation()}>
+        <button type="button" className="btn btn-secondary btn-xs" onClick={() => setDetailId(c.id)}>详情</button>
+        <button type="button" className="btn btn-secondary btn-xs" onClick={() => openLogs(c)}>日志</button>
+        {c.protected ? <span className="text-muted small">受保护</span> : <>
+          {['exited', 'created'].includes(c.state) ? <button type="button" className="btn btn-secondary btn-xs" disabled={busy} onClick={() => void op(c, 'start')}>启动</button>
+            : ['running', 'paused', 'restarting'].includes(c.state) ? <button type="button" className="btn btn-secondary btn-xs" disabled={busy} onClick={() => void op(c, 'stop')}>停止</button> : null}
           <button type="button" className="btn btn-secondary btn-xs" disabled={busy || c.state === 'dead' || c.state === 'removing'} onClick={() => void op(c, 'restart')}>重启</button>
           <button type="button" className="btn btn-danger btn-xs" disabled={busy} onClick={() => askRemove(c)}>删除</button>
-        </div>}
+        </>}
       </div>
     ) },
+  ]
+
+  const statsColumns: Array<Column<ContainerRow>> = [
+    { key: 'name', title: '容器', render: (c) => <strong>{c.name}</strong>, sortValue: (c) => c.name },
+    { key: 'cpu', title: 'CPU', render: (c) => fmtPercent(stats[c.id]?.sample?.cpu_percent, 2) },
+    { key: 'memory', title: '内存 / 上限', render: (c) => {
+      const s = stats[c.id]?.sample
+      return <><span className="container-stats-value">{fmtBytes(s?.mem_bytes)} / {fmtBytes(s?.mem_limit)}</span><div className="cell-sub">{fmtPercent(s && s.mem_bytes !== null && s.mem_limit !== null && s.mem_limit > 0 ? s.mem_bytes / s.mem_limit * 100 : null)}</div></>
+    } },
+    { key: 'network', title: '网络 ↓ 接收 / ↑ 发送', render: (c) => <span className="container-stats-value">{fmtBytes(stats[c.id]?.sample?.net_rx)} / {fmtBytes(stats[c.id]?.sample?.net_tx)}</span> },
+    { key: 'io', title: '磁盘读取 / 写入', render: (c) => <span className="container-stats-value">{fmtBytes(stats[c.id]?.sample?.io_read)} / {fmtBytes(stats[c.id]?.sample?.io_write)}</span> },
+    { key: 'sample', title: '采样状态', render: (c) => {
+      const s = stats[c.id]
+      const unavailable = !canSample || c.state !== 'running'
+      const stale = s?.sample && (unavailable || s.stale || s.error)
+      const message = !canSample ? '暂不可用：容器列表未就绪' : c.state !== 'running' ? '暂不可用（非运行中）' : s?.error ? `读取失败：${s.error}` : s?.stale || !s?.sample ? '等待采样' : '最新快照'
+      return <div className="cell-stack"><span className={s?.error && !unavailable ? 'text-danger small' : 'text-muted small'}>{stale ? '旧快照 · ' : ''}{message}</span>{s?.sampledAt && <span className="text-muted small">{fmtTime(s.sampledAt)}</span>}</div>
+    } },
   ]
 
   return (
@@ -176,6 +209,12 @@ export default function Containers() {
         <h2>容器列表</h2>
         <DataTable columns={columns} rows={list.data?.containers ?? null} rowKey={(c) => c.id} loading={list.loading} error={listError} onRetry={list.reload}
           searchText={(c) => `${c.name} ${c.id} ${c.image} ${c.state} ${c.status} ${c.project} ${c.service}`} searchPlaceholder="搜索名称 / ID / 镜像 / 项目" filters={stateFilters} onRowClick={(c) => setDetailId(c.id)} emptyText="暂无容器" />
+      </section>
+      <section className="card-section container-stats" aria-labelledby="container-stats-heading">
+        <h2 id="container-stats-heading">实时资源统计</h2>
+        <p className="text-muted small">自动采样运行中容器（含受保护容器），每轮完成 3 秒后刷新；网络与磁盘是累计字节。读取失败或停止运行时保留并标记旧快照。</p>
+        <DataTable columns={statsColumns} rows={list.data?.containers ?? null} rowKey={(c) => c.id} loading={list.loading} error={listError} onRetry={list.reload}
+          caption="各容器真实资源统计，网络及磁盘为累计字节" emptyText="暂无容器统计" />
       </section>
 
       <Drawer open={detailId !== null} title="容器详情" onClose={() => setDetailId(null)} wide>
@@ -217,22 +256,6 @@ export default function Containers() {
         <p className="text-muted small">轮询真实 Docker 日志；切换容器、参数或关闭面板时，旧请求结果会被丢弃。</p>
       </Drawer>
 
-      <Drawer open={statsId !== null} title="实时资源统计" onClose={() => { setStatsId(null); setStats(null); setStatsError(null) }}>
-        <p className="text-muted small">立即读取，随后每次请求完成 3 秒后再读取；仅该容器，非宿主机整体。</p>
-        {statsError && <div className="callout callout-danger">统计读取失败：{statsError.message}；正在重试</div>}
-        {!stats && !statsError ? <StateBlock kind="loading" /> : stats ? <>
-          {!stats.available && <div className="callout callout-warn">统计暂不可用（容器可能未运行）{stats.error ? `：${stats.error}` : ''}</div>}
-          <dl className="stat-detail">
-            <DetailRow label="CPU">{fmtPercent(stats.available ? stats.cpu_percent : null, 2)}</DetailRow>
-            <DetailRow label="内存">{fmtBytes(stats.available ? stats.mem_bytes : null)} / {fmtBytes(stats.available ? stats.mem_limit : null)}</DetailRow>
-            <DetailRow label="内存占比">{fmtPercent(stats.available && stats.mem_bytes !== null && stats.mem_limit !== null && stats.mem_limit > 0 ? stats.mem_bytes / stats.mem_limit * 100 : null)}</DetailRow>
-            <DetailRow label="网络接收">{fmtBytes(stats.available ? stats.net_rx : null)}</DetailRow>
-            <DetailRow label="网络发送">{fmtBytes(stats.available ? stats.net_tx : null)}</DetailRow>
-            <DetailRow label="磁盘读取">{fmtBytes(stats.available ? stats.io_read : null)}</DetailRow>
-            <DetailRow label="磁盘写入">{fmtBytes(stats.available ? stats.io_write : null)}</DetailRow>
-          </dl>
-        </> : null}
-      </Drawer>
       <ConfirmDialog spec={confirm} busy={busy} onCancel={() => { setConfirm(null); setConfirmAction(null) }} onConfirm={() => { const a = confirmAction; setConfirm(null); setConfirmAction(null); a?.() }} />
     </div>
   )

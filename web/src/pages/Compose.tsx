@@ -3,11 +3,12 @@ import { useSearchParams } from 'react-router-dom'
 import {
   api, qs, seg, ApiError, type BackupsResp, type ComposeFileMeta, type ComposeFiles,
   type ComposeLogsResp, type ComposeProject, type ComposePsResp, type FileView, type FilesResp,
-  type ContainersResp, type OkResp, type ProjectDetailResp, type ProjectsResp, type RunIdResp, type SaveFileResp, type SystemResp,
+  type ContainersResp, type OkResp, type ProjectDetailResp, type ProjectsResp, type Run, type RunIdResp, type SaveFileResp, type SystemResp,
   type ComposeUpdatesResp as ComposeUpdates,
 } from '../api'
 import { fmtBytes, fmtNum, fmtTime, notify, useInterval, useLoad } from '../lib'
 import './enhancements.css'
+import '../components/registry-probe.css'
 import DataTable, { type Column } from '../components/DataTable'
 import StatusTag from '../components/StatusTag'
 import Copyable from '../components/Copyable'
@@ -31,6 +32,12 @@ export function hasComposeUpdate(update?: ProjectUpdate): boolean {
 export function isSelfProject(project: ComposeProject, containers: ContainersResp['containers'], selfContainerId = ''): boolean {
   const name = project.files?.project || project.dir
   return containers.some((c) => c.project === name && (c.protected || (selfContainerId !== '' && c.id === selfContainerId)))
+}
+
+export interface ComposeRunContext { id: number; dir: string; op: string }
+export function isComposeRunTerminal(run: Run, context: ComposeRunContext | null): boolean {
+  return context !== null && run.id === context.id && run.target === context.dir && run.kind === `compose_${context.op}`
+    && ['success', 'failure', 'canceled', 'interrupted'].includes(run.status)
 }
 
 export default function Compose() {
@@ -68,6 +75,8 @@ export default function Compose() {
   const [runTitle, setRunTitle] = useState('执行日志')
   const [opBusy, setOpBusy] = useState(false)
   const [runActive, setRunActive] = useState(false)
+  const runContext = useRef<ComposeRunContext | null>(null)
+  const opPending = useRef(false), opRequest = useRef(0), alive = useRef(true)
   const [quick, setQuick] = useState<{ dir: string; op: 'ps' | 'logs'; text: string; services: ComposePsResp['services'] } | null>(null)
   const [quickBusy, setQuickBusy] = useState(false)
   const [quickError, setQuickError] = useState('')
@@ -86,7 +95,10 @@ export default function Compose() {
     }
   }, [requestedProject, list.data, activeDir])
   useEffect(() => () => { fileRequest.current += 1 }, [filesDir])
-  useEffect(() => () => { quickRequest.current += 1; updateRequest.current += 1 }, [])
+  useEffect(() => {
+    alive.current = true
+    return () => { alive.current = false; quickRequest.current += 1; updateRequest.current += 1; opRequest.current += 1; runContext.current = null }
+  }, [])
 
   function selectProject(dir: string) {
     if (activeDir !== dir) {
@@ -195,6 +207,7 @@ export default function Compose() {
       api.get<ContainersResp>('/api/containers'),
       api.get<SystemResp>('/api/system'),
     ])
+    if (!alive.current) return null
     if (!containers.connected || containers.error) throw new Error(containers.error || 'Docker 未连接，项目归属尚未确认')
     if (isSelfProject(latest.project, containers.containers ?? [], system.self_update?.container_id ?? '')) {
       setSelfUpdateDir(dir)
@@ -225,15 +238,29 @@ export default function Compose() {
   }
 
   async function op(dir: string, operation: string, label: string) {
-    if (opBusy || runActive) return
-    setOpBusy(true)
+    if (opPending.current || runContext.current || runActive) return
+    const id = ++opRequest.current
+    opPending.current = true; setOpBusy(true)
     try {
       if (operation === 'update' && !await readUpdateTarget(dir)) return
+      if (id !== opRequest.current || !alive.current) return
       const r = await api.post<RunIdResp>(`/api/compose/projects/${seg(dir)}/op`, { op: operation, tail: 200 })
+      if (id !== opRequest.current || !alive.current) return
+      if (!Number.isSafeInteger(r?.run_id) || r.run_id <= 0) throw new Error('操作提交回执缺少有效 run_id，请刷新列表确认实际状态')
+      runContext.current = { id: r.run_id, dir, op: operation }
       setRunTitle(`${label} · ${dir}`); setRunId(r.run_id); setRunActive(true)
       notify(`已提交「${label}」，执行 ID ${r.run_id}；下方持续显示真实日志`, 'info')
-    } catch (e) { notify(e instanceof Error ? e.message : '操作提交失败', 'error') }
-    finally { setOpBusy(false) }
+    } catch (e) { if (id === opRequest.current && alive.current) notify(e instanceof Error ? e.message : '操作提交失败', 'error') }
+    finally { if (id === opRequest.current && alive.current) { opPending.current = false; setOpBusy(false) } }
+  }
+  function finishRun(run: Run) {
+    const context = runContext.current
+    if (!alive.current || !context || !isComposeRunTerminal(run, context)) return
+    runContext.current = null; setRunActive(false)
+    list.reload(); updates.reload()
+    if (detailDir === context.dir) detail.reload()
+    if (activeDir === context.dir) { quickRequest.current += 1; setQuick(null); setQuickError(''); setQuickBusy(false) }
+    notify(`${context.dir} 操作结束：${run.status === 'success' ? '成功' : run.status}${run.error ? ` · ${run.error}` : ''}`, run.status === 'success' ? 'success' : 'error')
   }
   function askOp(dir: string, operation: string, label: string) {
     if (operation === 'update') { void prepareUpdate(dir); return }
@@ -269,7 +296,7 @@ export default function Compose() {
     { key: 'status', title: '状态', render: (p) => <StatusTag value={p.status} /> },
     { key: 'last_op', title: '最近操作', render: (p) => p.last_op || '—' },
     { key: 'issue', title: '问题', render: (p) => <span className={p.issue ? 'text-danger' : 'text-muted'}>{p.issue || '无'}</span> },
-    { key: 'actions', title: '操作', render: (p) => <div className="row-actions wrap" onClick={(e) => e.stopPropagation()}>
+    { key: 'actions', title: '操作', render: (p) => <div className="row-actions compose-row-actions" onClick={(e) => e.stopPropagation()}>
       <button type="button" className="btn btn-primary btn-xs" onClick={() => selectProject(p.dir)}>操作</button>
       <button type="button" className="btn btn-secondary btn-xs" onClick={() => { selectProject(p.dir); setDetailDir(p.dir) }}>详情</button>
       <button type="button" className="btn btn-secondary btn-xs" onClick={() => openFiles(p.dir)}>文件 / 备份</button>
@@ -313,14 +340,12 @@ export default function Compose() {
         </div>
         <div className="callout callout-info">保存与恢复只改配置；点击「部署」才重建容器。执行按钮返回 run_id，日志在关闭详情或切换项目后仍持续跟踪。</div>
         {activeProject.issue && <div className="callout callout-warn">{activeProject.issue}</div>}
-        <div className="op-grid">
+        <div className="compose-operation-row" role="group" aria-label="当前项目操作与查询">
           {OPS.map((o) => <button key={o.op} type="button" className={`btn ${o.op === 'down' ? 'btn-danger' : o.op === 'up' ? 'btn-primary' : 'btn-secondary'} btn-sm`} disabled={opBusy || runActive || scanBusy || updateCheckDir !== null || confirm !== null} onClick={() => askOp(activeProject.dir, o.op, o.label)}>{o.label}</button>)}
-        </div>
-        {runActive && <p className="text-muted small">当前执行尚未结束，完成后可再次提交；下方展示真实状态与错误。</p>}
-        <div className="head-actions">
           <button type="button" className="btn btn-secondary btn-sm" disabled={quickBusy} onClick={() => void quickView(activeProject.dir, 'ps')}>查看服务（ps）</button>
           <button type="button" className="btn btn-secondary btn-sm" disabled={quickBusy} onClick={() => void quickView(activeProject.dir, 'logs')}>查看日志（logs）</button>
         </div>
+        {runActive && <p className="text-muted small">当前执行尚未结束，完成后可再次提交；下方展示真实状态与错误。</p>}
         {quickBusy && <StateBlock kind="loading" message="正在执行真实 Compose 查询…" />}
         {quickError && <div className="callout callout-danger">{quickError}</div>}
         {quick?.dir === activeDir && <DetailSection title={quick.op === 'ps' ? '服务状态（ps）' : '项目日志（logs）'}>
@@ -328,10 +353,7 @@ export default function Compose() {
           <pre className="log-body static-log">{quick.text || (quick.op === 'ps' ? '（无服务记录）' : '（无日志内容）')}</pre>
         </DetailSection>}
       </section>}
-      <LogPanel runId={runId} title={runTitle} onDone={(r) => {
-        setRunActive(false); list.reload(); updates.reload(); detail.reload(); setQuick(null)
-        notify(`操作结束：${r.status === 'success' ? '成功' : r.status}${r.error ? ` · ${r.error}` : ''}`, r.status === 'success' ? 'success' : 'error')
-      }} />
+      <LogPanel runId={runId} title={runTitle} onDone={finishRun} />
 
       <Drawer open={detailDir !== null} title="项目详情" onClose={() => setDetailDir(null)} footer={<button type="button" className="btn btn-primary btn-sm" onClick={() => setDetailDir(null)}>返回项目操作</button>}>
         {detail.loading ? <StateBlock kind="loading" /> : detail.error ? <StateBlock kind={classifyError(detail.error) ?? 'error'} message={detail.error.message} onRetry={detail.reload} /> : detail.data ? <>

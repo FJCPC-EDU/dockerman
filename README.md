@@ -2,7 +2,7 @@
 
 # dockerman
 
-**v0.3.0**：Ocean / GitHub / Nord / Dracula / Solarized 五套主题，右上角明暗切换与更大字号；镜像定期检查、Compose 更新标签；缓存仪表盘、宿主机容量占比进度条；镜像源与代理设置、对象级清理明细。新图标是成年健身男人举起原鲸鱼图标。保留九个功能页面与专用自身更新，支持桌面和移动浏览器。
+**v0.4.0**：飞牛 Compose CLI 请求头适配；项目及自身更新成功后按旧 ImageID 回收无引用镜像；镜像源设置右上角逐源测试；容器单排操作与列表下默认实时统计；Compose 更新结束后重查并持久刷新更新状态。保留五套明暗主题、九个页面、缓存仪表盘和专用自身更新。
 
 面向 Linux 单机 Docker 的中文 Web 管理器。单个 Go 进程同时提供前端静态资源与 `/api` 接口，管理**当前宿主机**的 Docker Engine；不在容器内运行 Docker daemon，也不是 Docker-in-Docker。
 
@@ -51,6 +51,18 @@ docker pull ghcr.io/wjma-git/dockerman:latest
 
 可用标签：`latest`（main 最新）、`main`（分支）、`v*`（版本 tag）、`sha-<commit>`（固定 commit）。镜像来自私有仓库，未登录或权限不足时拉取会返回未授权。
 
+### 飞牛 fnOS：使用宿主 Docker CLI 配置
+
+宿主 `/root/.docker/config.json` 中的 `HttpHeaders` 包含飞牛客户端请求头。确认该目录已存在后，将 [飞牛覆盖文件](compose.fnos.yaml) 与主文件组合使用：
+
+```bash
+docker compose -f compose.yaml -f compose.fnos.yaml up -d --build
+```
+
+覆盖文件只增加 `DOCKER_CONFIG=/run/docker-cli` 和 `/root/.docker:/run/docker-cli` 的只读目录挂载，缺目录时直接报错；不复制票据、不修改宿主配置、不输出请求头值。目录挂载可以跟随宿主原子替换配置文件。已有部署应把这两项加入自己的主服务配置，保留原数据目录、端口与同路径项目挂载。
+
+此方案用于 **Compose Docker CLI**（关闭“拉取也使用所选应用镜像源”）。HTTP 更新扫描、逐源测试及 Go SDK 自身更新是独立链路，不读取飞牛请求头；测试结果中的“需鉴权”并不代表飞牛宿主原生拉取失败。
+
 ## 3. 首次初始化
 
 - 一次性令牌在容器内 `/data/bootstrap-token`：`docker exec dockerman cat /data/bootstrap-token`。
@@ -96,7 +108,8 @@ Compose 配置备份位于 **Compose 根目录**的 `.dockerman-backups/<项目�
 
 - 在线编辑 compose/.env 的「保存」只做校验、原子写文件并生成备份，**不会自动重启或部署服务**；要生效必须显式点「部署（up -d）」。
 - `down` 只停止并移除项目容器/网络；默认保留数据卷、不删项目目录、不删 Compose 文件，不自动附加 `--volumes` / `--remove-orphans`。
-- `update` = 先 `pull`，pull 成功后才 `up -d`；pull 失败不宣称更新成功，也不采用「先 down 再 up」制造停机。
+- `update` = 先 `pull`，pull 成功后 `up -d --pull never`，避免二次拉取绕开已验证的路径；pull 失败不宣称更新成功，也不采用「先 down 再 up」制造停机。
+- 更新成功后重新解析项目镜像并复查实际 ImageID，持久刷新更新状态；复查失败显示待检查，不把旧的“有更新”标记当新状态。随后仅回收该项目更新前的旧 ImageID，包含停止容器在内的任意引用均保留；不强制删除、不清理其他镜像或数据卷。回收失败记录警告，不撤销已成功启动的服务。
 - 命令执行成功、服务启动成功、健康检查成功是三件不同的事，界面分开表达。
 - 多个候选主文件并存时需在界面明确选择，不静默猜测；接管已有项目保留原项目名与文件组合。
 
@@ -194,7 +207,7 @@ powershell -ExecutionPolicy Bypass -File scripts/verify.ps1
 
 - 先拉取并核验新镜像，再启动独立的 `dockerman-self-update` 助手。
 - 助手在旧进程之外替换自身容器，保留现有真实数据挂载、端口、环境、重启策略和网络；不是重新套用示例部署文件。
-- 原容器保留为临时回滚副本；新容器健康后才删除旧容器，失败则恢复旧容器。数据卷始终保留。
+- 原容器保留为临时回滚副本；新容器健康后才删除旧容器，并检查回收无引用的旧镜像，失败则恢复旧容器。仍被其他容器引用的镜像与所有数据卷保留；清理警告不回滚已健康的新版本。
 - 界面会短暂断开；执行记录“助手已接手”不表示更新完成。界面核验应用与 Docker 就绪、助手结束以及实际构建/镜像/容器身份变化。
 - 自动更新支持 Linux、本机 Unix socket、持久数据挂载与已启用的容器 healthcheck；其他运行方式在账户面板显示具体原因。
 - 自身更新与空间清理互斥，助手和回滚副本受保护。Docker daemon 或助手被强制终止时，保留的副本可能需要人工恢复；此回滚不撤销已经写入的数据迁移。
@@ -210,7 +223,9 @@ powershell -ExecutionPolicy Bypass -File scripts/verify.ps1
 - Compose 镜像列表由实际选定文件的 `docker compose config --images` 解析，含 `.env`、覆盖文件和 profile；任一镜像有更新就在项目名称旁显示更新标签。点击走原有确认、pull→up 和执行日志。自身项目使用账户面板专用更新，避免普通 Compose 操作中断管理器。
 - 私有注册表缺少凭据、远端访问失败或摘要异常显示未知；固定 digest 不跟踪可变 tag，无 tag 镜像单独标记。单纯 pull 不重建旧容器，仍可能提示项目待更新。
 - “Docker 连接 → 镜像源与代理”可选择 Docker Hub / GHCR 预设或自定义地址。列表参考 [Docker Hub 监控](https://status.anye.xyz/) 与 [GHCR 监控](https://status.anye.xyz/ghcr)，第三方源状态不代表长期可用保证。
+- 设置弹窗右上角“测试”使用当前草稿代理逐个检查预设、自定义和已显示的 daemon 镜像源，返回可用 / 连接失败 / 需鉴权 / 未知及耗时。最多 64 项、4 并发、每源 10 秒，不保存草稿、不下载镜像、不回退到其他源掩盖失败；测试仅证明公开 manifest HTTP 路径，不代表 daemon 实际拉取能力。
 - 这些是 **dockerman 应用配置**：HTTP 代理用于注册表元数据检查；镜像拉取由 Docker daemon 发请求，使用选定镜像源并核验后回标原引用，失败可尝试后续源。应用代理不会自动变成 daemon 全局代理；daemon 的镜像源/代理只读，此页面不改宿主机配置、不重启 Docker。
+- 容器列表下默认展示真实 CPU、内存及累计网络/IO，取消统计按钮。仅运行中容器采样，最多 4 并发，整轮结束后 3 秒继续；失败或停止保留并标注旧快照，离开页面停止续轮。现有 HTTP 请求自然收尾后才开始新列表的轮次，避免叠加请求。
 - 清理对象列表是预览快照，不是执行时冻结名单。执行时重新检查引用；类别重叠的镜像只会实际回收一次，大小可能包含共享层或未知值。
 
 ## 17. 已知边界

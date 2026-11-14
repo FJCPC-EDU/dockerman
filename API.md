@@ -73,7 +73,7 @@ status 取值：`running|success|failure|canceled|interrupted`。
 - `POST /api/compose/projects/{dir}/restore` body `{backup}` → `{ok:true}`
 - `POST /api/compose/projects/{dir}/op` body `{op, tail?:number}` → `{run_id:number}`
   op: `config|up|start|stop|restart|pull|update|down|ps|logs`
-  （up=部署 `up -d`；update=先 pull 再 up -d；down 默认保留卷）
+  （up=部署 `up -d`；update=先 pull 再 `up -d --pull never`，成功后重查并持久刷新镜像更新状态，再非强制回收无引用的旧 ImageID；复查/回收失败写警告而不回滚成功部署；down 默认保留卷）
 - `GET /api/compose/projects/{dir}/logs?tail=` → `{text:string}`（命令失败返回非2xx，即使已有部分输出）
 - `GET /api/compose/projects/{dir}/ps` → `{services:[{name,image,state,status}],text:string}`（真实 `ps --all --format json`，兼容 JSON 数组和逐行 JSON）
 
@@ -102,6 +102,7 @@ status 取值：`running|success|failure|canceled|interrupted`。
 - `GET /api/docker/settings` → `{config:RegistrySettings,catalog:{docker_hub:[{name,url}],ghcr:[{name,url}]},daemon:{registry_mirrors:[],http_proxy,https_proxy,no_proxy},scope:string}`。
 - `RegistrySettings` = `{docker_hub_mirrors:string[],ghcr_mirrors:string[],proxy_url:string,no_proxy:string,use_mirrors:bool}`。
 - `PUT /api/docker/settings` body `{config:RegistrySettings}` 或直接 `RegistrySettings` → 同 GET；先校验后持久化，错误非2xx、原设置保留。
+- `POST /api/docker/settings/test` body `{config:RegistrySettings,targets:[{registry:"docker_hub"|"ghcr",url:string}]}` → `{results:[{registry,url,status,available:bool,duration_ms:number,detail:string}]}`；status 为 `available|unavailable|auth_required|unknown`。需登录与 CSRF，非法草稿返回400且零请求；取消/总超时可返回完整有序的部分结果。最多64目标、4并发、每目标10秒，同 registry＋规范化URL 去重真实请求并按输入顺序回填。只验证固定公开 manifest，草稿不保存、不回退、不下载 blob、不加载 Docker CLI 请求头。
 - URL 仅 HTTP(S)，禁凭据/query/fragment；代理只允许根路径，NO_PROXY 支持域名、IP、CIDR和端口。每类来源最多16个。
 - 应用代理只影响注册表 HTTP 检查；原生镜像拉取由 daemon 发请求，镜像源拉取核验后回标原引用。daemon 全局镜像源/代理只读，不修改或重启宿主机 Docker。第三方目录来源状态不是可用性承诺。
 

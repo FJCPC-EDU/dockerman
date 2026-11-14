@@ -311,9 +311,7 @@ func (s *Server) handleComposeOp(w http.ResponseWriter, r *http.Request) {
 			err = s.pullProject(ctx, files, abs, emit)
 		case "update":
 			emit("更新流程：先 pull，再 up -d（不会自动 down，也不会删除卷）")
-			if err = s.pullProject(ctx, files, abs, emit); err == nil {
-				err = s.upPulledProject(ctx, files, abs, emit)
-			}
+			err = s.updateProject(ctx, dir, files, abs, emit)
 		case "down":
 			emit("down 默认保留卷与项目目录，不附加 --volumes / --remove-orphans")
 			err = composeCmd(ctx, abs, files.Selected, project, profiles, emit, "down")

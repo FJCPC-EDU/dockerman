@@ -368,7 +368,9 @@ select.input { cursor: pointer; }
 .modal { width: min(580px, calc(100% - 40px)); max-height: calc(100vh - 64px); max-height: calc(100dvh - 64px); border: 1px solid var(--border); border-radius: 20px; margin: auto; }
 .modal-wide { width: min(1000px, calc(100% - 40px)); }
 .modal-head, .drawer-head { display: flex; align-items: center; justify-content: space-between; gap: 16px; flex: 0 0 auto; padding: 20px 24px; border-bottom: 1px solid var(--border); }
-.modal-head h3, .drawer-head h3 { overflow-wrap: anywhere; }
+.modal-head h3, .drawer-head h3 { flex: 1; min-width: 0; overflow-wrap: anywhere; }
+.dialog-header-actions { display: flex; align-items: center; flex: 0 0 auto; }
+.dialog-close { flex: 0 0 auto; }
 .dialog-close { border-color: transparent; background: var(--surface-2); }
 .modal-body, .drawer-body { flex: 1 1 auto; padding: 24px; overflow: auto; min-height: 0; min-width: 0; overscroll-behavior: contain; }
 .modal-foot, .drawer-foot { display: flex; justify-content: flex-end; gap: 10px; flex: 0 0 auto; flex-wrap: wrap; padding: 18px 24px; border-top: 1px solid var(--border); background: var(--surface-2); }

@@ -145,6 +145,7 @@ func (s *Server) Routes(mux *http.ServeMux) {
 	mux.HandleFunc("GET /api/compose/updates", g(s.handleComposeUpdates))
 	mux.HandleFunc("GET /api/docker/settings", g(s.handleDockerSettings))
 	mux.HandleFunc("PUT /api/docker/settings", g(s.handleDockerSettingsPut))
+	mux.HandleFunc("POST /api/docker/settings/test", g(s.handleRegistryProbe))
 
 	mux.HandleFunc("GET /api/images", g(s.handleImages))
 	mux.HandleFunc("GET /api/images/{id}", g(s.handleImageDetail))
@@ -270,10 +271,7 @@ func (s *Server) Execute(ctx context.Context, runID int64, kind, target, options
 			return err
 		}
 		emit("定时任务：更新项目 " + target + "（先 pull 再 up -d）")
-		if err := s.pullProject(ctx, files, abs, emit); err != nil {
-			return err
-		}
-		if err := s.upPulledProject(ctx, files, abs, emit); err != nil {
+		if err := s.updateProject(ctx, target, files, abs, emit); err != nil {
 			return err
 		}
 		s.compose.NoteLastOp(ctx, target, "update")

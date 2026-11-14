@@ -1,0 +1,13 @@
+# 飞牛 NAS 专用：docker compose -f compose.yaml -f compose.fnos.yaml up -d --build
+# CLI 将 HttpHeaders 发给本机 Docker daemon，不复制票据、不更改 daemon 配置。
+services:
+  dockerman:
+    environment:
+      DOCKER_CONFIG: /run/docker-cli
+    volumes:
+      - type: bind
+        source: /root/.docker
+        target: /run/docker-cli
+        read_only: true
+        bind:
+          create_host_path: false

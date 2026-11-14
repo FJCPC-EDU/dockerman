@@ -5,12 +5,13 @@ let locks = 0
 let previousOverflow = ''
 
 // Native dialog supplies top-layer stacking, focus containment and inert background for every shared overlay.
-export default function Dialog({ open, title, onClose, children, footer, wide, variant = 'modal', closeDisabled = false, id }: {
+export default function Dialog({ open, title, onClose, children, footer, headerActions, wide, variant = 'modal', closeDisabled = false, id }: {
   open: boolean
   title: string
   onClose: () => void
   children: ReactNode
   footer?: ReactNode
+  headerActions?: ReactNode
   wide?: boolean
   variant?: 'modal' | 'drawer' | 'nav'
   closeDisabled?: boolean
@@ -50,6 +51,7 @@ export default function Dialog({ open, title, onClose, children, footer, wide, v
     >
       <div className={`${variant === 'modal' ? 'modal' : 'drawer'}-head`}>
         <h3>{title}</h3>
+        {headerActions && <div className="dialog-header-actions">{headerActions}</div>}
         <button type="button" className="icon-btn dialog-close" onClick={onClose} disabled={closeDisabled} aria-label={`关闭${title}`}><Icon name="close" size={18} /></button>
       </div>
       <div className={`${variant === 'modal' ? 'modal' : 'drawer'}-body`}>{children}</div>

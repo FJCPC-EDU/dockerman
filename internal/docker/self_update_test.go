@@ -150,6 +150,22 @@ func (f *selfUpdateFakeDocker) serve(w http.ResponseWriter, r *http.Request) {
 		w.WriteHeader(code)
 		reply(map[string]string{"message": "injected failure private-env-value TOKEN=private-env-token"})
 	}
+	if p == "/containers/json" {
+		rows := []types.Container{}
+		for _, j := range f.containers {
+			rows = append(rows, types.Container{ID: j.ID, ImageID: j.Image})
+		}
+		reply(rows)
+		return
+	}
+	if r.Method == "DELETE" && strings.HasPrefix(p, "/images/") {
+		if !f.healthSeen {
+			fail(http.StatusConflict)
+			return
+		}
+		reply([]map[string]string{{"Deleted": strings.TrimPrefix(p, "/images/")}})
+		return
+	}
 	if p == "/images/create" {
 		f.auth = r.Header.Get(registry.AuthHeader)
 		if f.fail == "pull" {

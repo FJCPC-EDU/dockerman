@@ -657,8 +657,17 @@ func checkImageUpdate(ctx context.Context, c *client.Client, registry *registryC
 	return result
 }
 
-func (s *UpdateScanner) Scan(ctx context.Context, extraRefs []string, emit func(string)) (err error) {
-	ctx, finish, err := s.beginWork(ctx, true, false)
+func (s *UpdateScanner) Scan(ctx context.Context, extraRefs []string, emit func(string)) error {
+	return s.scan(ctx, extraRefs, false, emit)
+}
+
+// Recheck only this project's references after recreation, retaining other scan results.
+func (s *UpdateScanner) RefreshReferences(ctx context.Context, refs []string, emit func(string)) error {
+	return s.scan(ctx, refs, true, emit)
+}
+
+func (s *UpdateScanner) scan(ctx context.Context, extraRefs []string, onlyReferences bool, emit func(string)) (err error) {
+	ctx, finish, err := s.beginWork(ctx, true, onlyReferences)
 	if err != nil {
 		return err
 	}
@@ -727,6 +736,9 @@ func (s *UpdateScanner) Scan(ctx context.Context, extraRefs []string, emit func(
 		}()
 	}
 	for _, target := range targets {
+		if onlyReferences && !target.extra {
+			continue
+		}
 		select {
 		case jobs <- target:
 		case <-ctx.Done():

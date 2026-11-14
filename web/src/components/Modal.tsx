@@ -7,6 +7,7 @@ interface ModalProps {
   onClose: () => void
   children: ReactNode
   footer?: ReactNode
+  headerActions?: ReactNode
   wide?: boolean
   closeDisabled?: boolean
 }

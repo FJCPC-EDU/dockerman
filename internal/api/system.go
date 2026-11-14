@@ -8,7 +8,7 @@ import (
 )
 
 // Build identity is injected by Dockerfile, and survives a mutable latest tag.
-var Version = "0.3.0"
+var Version = "0.4.0"
 var Commit = "unknown"
 
 func (s *Server) handleSystem(w http.ResponseWriter, r *http.Request) {

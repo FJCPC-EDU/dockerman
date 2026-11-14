@@ -321,11 +321,7 @@ func (s *Server) protectSelfProject(ctx context.Context, files compose.Files, di
 }
 
 func (s *Server) upPulledProject(ctx context.Context, files compose.Files, abs string, emit func(string)) error {
-	args := []string{"up", "-d"}
-	if s.updates.RegistrySettings().UseMirrors {
-		args = append(args, "--pull", "never")
-	}
-	return composeCmd(ctx, abs, files.Selected, files.Project, files.Profile, emit, args...)
+	return composeCmd(ctx, abs, files.Selected, files.Project, files.Profile, emit, "up", "-d", "--pull", "never")
 }
 
 func (s *Server) pullProject(ctx context.Context, files compose.Files, abs string, emit func(string)) error {

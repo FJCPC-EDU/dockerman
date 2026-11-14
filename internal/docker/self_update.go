@@ -584,6 +584,9 @@ func runSelfUpdate(ctx context.Context, c *client.Client, targetID, ref, helperI
 	} else {
 		send("新容器已健康，旧容器已删除；所有持久挂载和数据卷均保留")
 	}
+	if old.Image != img.ID {
+		removeReplacedImages(ctx, c, []string{old.Image}, send)
+	}
 	return nil
 }
 
