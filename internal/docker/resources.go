@@ -458,10 +458,20 @@ func (m *Manager) ListImages(ctx context.Context) ([]ImageRow, error) {
 	if err != nil {
 		return nil, err
 	}
+	// Some Engine versions return Containers=-1; actual container ImageID is authoritative.
+	containers, err := m.ListContainers(ctx)
+	if err != nil {
+		return nil, fmt.Errorf("读取镜像关联容器失败：%w", err)
+	}
+	usage := make(map[string]int64)
+	for _, ctr := range containers {
+		usage[ctr.ImageID]++
+	}
 	out := make([]ImageRow, 0, len(list))
 	for _, x := range list {
 		dangling := len(x.RepoTags) == 0 || (len(x.RepoTags) == 1 && x.RepoTags[0] == "<none>:<none>")
-		out = append(out, ImageRow{ID: x.ID, ShortID: common.ShortID(x.ID), RepoTags: x.RepoTags, Size: x.Size, Created: x.Created, Dangling: dangling, Used: x.Containers > 0, Containers: x.Containers})
+		count := usage[x.ID]
+		out = append(out, ImageRow{ID: x.ID, ShortID: common.ShortID(x.ID), RepoTags: x.RepoTags, Size: x.Size, Created: x.Created, Dangling: dangling, Used: count > 0, Containers: count})
 	}
 	return out, nil
 }
@@ -481,10 +491,13 @@ func (m *Manager) ImageDetail(ctx context.Context, id string) (ImageRow, []Conta
 	if found == nil {
 		return ImageRow{}, nil, errors.New("镜像不存在")
 	}
-	containers, _ := m.ListContainers(ctx)
+	containers, err := m.ListContainers(ctx)
+	if err != nil {
+		return ImageRow{}, nil, err
+	}
 	related := []ContainerRow{}
 	for _, c := range containers {
-		if c.ImageID == found.ID || c.Image == id || containsTag(found.RepoTags, c.Image) {
+		if c.ImageID == found.ID {
 			related = append(related, c)
 		}
 	}

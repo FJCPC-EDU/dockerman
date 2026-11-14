@@ -3,9 +3,11 @@ import { useSearchParams } from 'react-router-dom'
 import {
   api, qs, seg, ApiError, type BackupsResp, type ComposeFileMeta, type ComposeFiles,
   type ComposeLogsResp, type ComposeProject, type ComposePsResp, type FileView, type FilesResp,
-  type OkResp, type ProjectDetailResp, type ProjectsResp, type RunIdResp, type SaveFileResp,
+  type ContainersResp, type OkResp, type ProjectDetailResp, type ProjectsResp, type RunIdResp, type SaveFileResp, type SystemResp,
+  type ComposeUpdatesResp as ComposeUpdates,
 } from '../api'
-import { fmtBytes, fmtNum, fmtTime, notify, useLoad } from '../lib'
+import { fmtBytes, fmtNum, fmtTime, notify, useInterval, useLoad } from '../lib'
+import './enhancements.css'
 import DataTable, { type Column } from '../components/DataTable'
 import StatusTag from '../components/StatusTag'
 import Copyable from '../components/Copyable'
@@ -22,8 +24,22 @@ const OPS = [
   { op: 'update', label: '更新（pull + up -d）' }, { op: 'down', label: '移除 down' },
 ]
 
+type ProjectUpdate = ComposeUpdates['projects'][number]
+export function hasComposeUpdate(update?: ProjectUpdate): boolean {
+  return update?.update_available === true || (update?.images ?? []).some((i) => i.status === 'update' || i.update_available === true)
+}
+export function isSelfProject(project: ComposeProject, containers: ContainersResp['containers'], selfContainerId = ''): boolean {
+  const name = project.files?.project || project.dir
+  return containers.some((c) => c.project === name && (c.protected || (selfContainerId !== '' && c.id === selfContainerId)))
+}
+
 export default function Compose() {
   const list = useLoad<ProjectsResp>(() => api.get<ProjectsResp>('/api/compose/projects'))
+  const updates = useLoad<ComposeUpdates>(() => api.get<ComposeUpdates>('/api/compose/updates'))
+  useInterval(() => { if (!updates.loading) updates.reload() }, updates.data?.scanning ? 2000 : 20000)
+  const [updateCheckDir, setUpdateCheckDir] = useState<string | null>(null)
+  const [selfUpdateDir, setSelfUpdateDir] = useState<string | null>(null)
+  const updateRequest = useRef(0)
   const [params, setParams] = useSearchParams()
   const requestedProject = params.get('project')
   const [activeDir, setActiveDir] = useState<string | null>(null)
@@ -70,7 +86,7 @@ export default function Compose() {
     }
   }, [requestedProject, list.data, activeDir])
   useEffect(() => () => { fileRequest.current += 1 }, [filesDir])
-  useEffect(() => () => { quickRequest.current += 1 }, [])
+  useEffect(() => () => { quickRequest.current += 1; updateRequest.current += 1 }, [])
 
   function selectProject(dir: string) {
     if (activeDir !== dir) {
@@ -173,10 +189,46 @@ export default function Compose() {
     finally { setCfgBusy(false) }
   }
 
+  async function readUpdateTarget(dir: string): Promise<ComposeProject | null> {
+    const [latest, containers, system] = await Promise.all([
+      api.get<ProjectDetailResp>(`/api/compose/projects/${seg(dir)}`),
+      api.get<ContainersResp>('/api/containers'),
+      api.get<SystemResp>('/api/system'),
+    ])
+    if (!containers.connected || containers.error) throw new Error(containers.error || 'Docker 未连接，项目归属尚未确认')
+    if (isSelfProject(latest.project, containers.containers ?? [], system.self_update?.container_id ?? '')) {
+      setSelfUpdateDir(dir)
+      notify('此项目包含 dockerman 自身，请使用右上角账户面板的「更新 dockerman」；该入口通过 /api/system/update 交接助手与核验重连。其它项目仍可一键更新。', 'warning')
+      return null
+    }
+    return latest.project
+  }
+  async function prepareUpdate(dir: string) {
+    if (opBusy || runActive || scanBusy || updateCheckDir !== null || confirm !== null) return
+    if (dirty) { notify('存在未保存编辑；请先保存或关闭编辑，再更新磁盘上的 Compose 配置。当前输入已保留。', 'warning'); return }
+    const id = ++updateRequest.current
+    setUpdateCheckDir(dir); selectProject(dir)
+    try {
+      const project = await readUpdateTarget(dir)
+      if (id !== updateRequest.current || !project) return
+      list.reload(); updates.reload()
+      const pending = updates.data?.projects.find((p) => p.dir === dir)
+      setConfirm({
+        title: '更新 Compose 项目（pull + up -d）',
+        objects: [`项目：${project.files?.project || dir}`, `目录：${project.path || dir}`, `当前状态：${project.status} · 运行 ${project.running}/${project.total}`, `磁盘文件组合：${project.files?.selected?.join(' + ') || '尚未确认'}`, ...(pending?.images ?? []).filter((i) => i.status === 'update' || i.update_available === true).map((i) => `待更新引用：${i.ref}（检查于 ${fmtTime(i.checked_at)}）`)],
+        impact: '使用现有 update 操作：先拉取镜像，再部署 up -d。服务可能短暂中断，重建容器的可写层会被替换；保留项目配置与数据卷。不会保存当前编辑或触发全局更新。',
+        deletesData: true, confirmLabel: '确认更新此项目', extra: '上次镜像检查只是提示；本次已重新读取项目状态，执行前再次核对自身归属。提交仅表示已排队，成功与失败均以真实执行日志为准。',
+      })
+      setConfirmAction(() => () => void op(dir, 'update', '更新（pull + up -d）'))
+    } catch (e) { if (id === updateRequest.current) notify(e instanceof Error ? e.message : '项目状态读取失败', 'error') }
+    finally { if (id === updateRequest.current) setUpdateCheckDir(null) }
+  }
+
   async function op(dir: string, operation: string, label: string) {
     if (opBusy || runActive) return
     setOpBusy(true)
     try {
+      if (operation === 'update' && !await readUpdateTarget(dir)) return
       const r = await api.post<RunIdResp>(`/api/compose/projects/${seg(dir)}/op`, { op: operation, tail: 200 })
       setRunTitle(`${label} · ${dir}`); setRunId(r.run_id); setRunActive(true)
       notify(`已提交「${label}」，执行 ID ${r.run_id}；下方持续显示真实日志`, 'info')
@@ -184,6 +236,7 @@ export default function Compose() {
     finally { setOpBusy(false) }
   }
   function askOp(dir: string, operation: string, label: string) {
+    if (operation === 'update') { void prepareUpdate(dir); return }
     if (operation !== 'down') { void op(dir, operation, label); return }
     setConfirm({ title: '移除 Compose 项目容器（down）', objects: [`项目 ${dir}`], impact: '停止并移除该项目的容器和网络，容器可写层将丢失；默认保留数据卷、镜像与项目目录。', deletesData: true, confirmLabel: '执行 down（保留卷）' })
     setConfirmAction(() => () => void op(dir, operation, label))
@@ -206,7 +259,11 @@ export default function Compose() {
   }
 
   const columns: Array<Column<ComposeProject>> = [
-    { key: 'dir', title: '项目', render: (p) => <><strong>{p.files?.project || p.dir}</strong><div className="cell-sub"><Copyable value={p.dir} truncate={24} /></div>{activeDir === p.dir && <span className="tag tag-info">当前项目</span>}</>, sortValue: (p) => p.dir },
+    { key: 'dir', title: '项目', render: (p) => {
+      const update = updates.data?.projects.find((u) => u.dir === p.dir)
+      const unknown = update?.error || update?.update_available === null || update?.images?.some((i) => i.status === 'unknown')
+      return <><div className="project-name-line"><strong>{p.files?.project || p.dir}</strong>{hasComposeUpdate(update) ? <button type="button" className="tag tag-warning update-tag" disabled={opBusy || runActive || scanBusy || updateCheckDir !== null || confirm !== null} onClick={(e) => { e.stopPropagation(); void prepareUpdate(p.dir) }} aria-label={`更新项目 ${p.files?.project || p.dir}`} title="重新读取项目状态后确认更新">{updateCheckDir === p.dir ? '核对中…' : '有更新 · 点击更新'}</button> : <span className={`tag tag-${unknown ? 'warning' : 'muted'}`} title={update?.error || undefined}>{!update ? '未扫描' : unknown ? '检查未知' : update.images?.length ? '暂无更新' : '无可比较镜像'}</span>}</div><div className="cell-sub"><Copyable value={p.dir} truncate={24} /></div>{activeDir === p.dir && <span className="tag tag-info">当前项目</span>}</>
+    }, sortValue: (p) => p.dir },
     { key: 'files', title: '文件组合', render: (p) => <div className="cell-stack"><span>主文件：{p.files?.mains?.join(', ') || '—'}</span><span className="text-muted small">已选：{p.files?.selected?.join(', ') || '未确认'}</span>{(p.files?.mains?.length ?? 0) > 1 && <span className="tag tag-warning">多主文件</span>}</div> },
     { key: 'services', title: '服务', render: (p) => <span>{fmtNum(p.running)}/{fmtNum(p.total)} 运行 · 定义 {fmtNum(p.services)}</span>, sortValue: (p) => p.services },
     { key: 'status', title: '状态', render: (p) => <StatusTag value={p.status} /> },
@@ -238,6 +295,10 @@ export default function Compose() {
           <button type="button" className="btn btn-primary btn-sm" disabled={scanBusy || list.loading} onClick={() => void scan()}>{scanBusy ? '扫描中…' : '重新扫描'}</button>
         </div>
       </div>
+      <div className="callout callout-info scan-summary" role="status"><span>{updates.data?.scanning ? '镜像检查进行中…' : '更新提示来自镜像检查'} · 上次 {fmtTime(updates.data?.last_scan_at)} · 下次 {fmtTime(updates.data?.next_scan_at)}</span><button type="button" className="link-btn" disabled={updates.loading} onClick={updates.reload}>刷新更新状态</button></div>
+      {updates.error && <div className="callout callout-warn">更新提示读取失败：{updates.error.message}；已有标签为上次快照，不代表当前检查结果。</div>}
+      {selfUpdateDir && <div className="callout callout-warn" role="status">项目「{selfUpdateDir}」包含 dockerman 自身。请点击右上角账户 →「更新 dockerman」，专用入口通过 /api/system/update 核验助手交接与服务重连；其它项目仍使用本页的一键更新。</div>}
+      {updateCheckDir && <div className="callout callout-info" role="status">正在核对项目「{updateCheckDir}」的最新状态与自身归属…</div>}
       {requestedProject && !list.loading && !list.error && !projects.some((p) => p.dir === requestedProject || p.files?.project === requestedProject) && <div className="callout callout-warn">未找到归属项目「{requestedProject}」，可重新扫描或选择下方实际项目。</div>}
       <section className="card-section">
         <h2>项目列表</h2>
@@ -253,7 +314,7 @@ export default function Compose() {
         <div className="callout callout-info">保存与恢复只改配置；点击「部署」才重建容器。执行按钮返回 run_id，日志在关闭详情或切换项目后仍持续跟踪。</div>
         {activeProject.issue && <div className="callout callout-warn">{activeProject.issue}</div>}
         <div className="op-grid">
-          {OPS.map((o) => <button key={o.op} type="button" className={`btn ${o.op === 'down' ? 'btn-danger' : o.op === 'up' ? 'btn-primary' : 'btn-secondary'} btn-sm`} disabled={opBusy || runActive || scanBusy} onClick={() => askOp(activeProject.dir, o.op, o.label)}>{o.label}</button>)}
+          {OPS.map((o) => <button key={o.op} type="button" className={`btn ${o.op === 'down' ? 'btn-danger' : o.op === 'up' ? 'btn-primary' : 'btn-secondary'} btn-sm`} disabled={opBusy || runActive || scanBusy || updateCheckDir !== null || confirm !== null} onClick={() => askOp(activeProject.dir, o.op, o.label)}>{o.label}</button>)}
         </div>
         {runActive && <p className="text-muted small">当前执行尚未结束，完成后可再次提交；下方展示真实状态与错误。</p>}
         <div className="head-actions">
@@ -268,7 +329,7 @@ export default function Compose() {
         </DetailSection>}
       </section>}
       <LogPanel runId={runId} title={runTitle} onDone={(r) => {
-        setRunActive(false); list.reload(); detail.reload(); setQuick(null)
+        setRunActive(false); list.reload(); updates.reload(); detail.reload(); setQuick(null)
         notify(`操作结束：${r.status === 'success' ? '成功' : r.status}${r.error ? ` · ${r.error}` : ''}`, r.status === 'success' ? 'success' : 'error')
       }} />
 

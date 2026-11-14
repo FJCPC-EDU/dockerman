@@ -11,6 +11,8 @@ type Conn struct {
 	OS         string `json:"os"`
 	Arch       string `json:"arch"`
 	Error      string `json:"error"`
+	HostCPUs   int    `json:"host_cpus"`
+	HostMemory int64  `json:"host_mem_bytes"`
 }
 
 type PortRow struct {

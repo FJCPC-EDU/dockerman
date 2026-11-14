@@ -80,6 +80,7 @@ func (s *Server) handleConfigure(w http.ResponseWriter, r *http.Request) {
 		fail(w, http.StatusBadRequest, err.Error())
 		return
 	}
+	s.invalidateProjectImages(r.PathValue("dir"))
 	writeJSON(w, http.StatusOK, map[string]any{"files": files})
 }
 
@@ -156,6 +157,7 @@ func (s *Server) handleFilePut(w http.ResponseWriter, r *http.Request) {
 		fail(w, http.StatusBadRequest, err.Error())
 		return
 	}
+	s.invalidateProjectImages(dir)
 	// SaveFile returns only the backup path; re-read for the new hash.
 	v, err := s.compose.ReadFile(r.Context(), dir, in.Name, false)
 	if err != nil {
@@ -189,6 +191,7 @@ func (s *Server) handleRestore(w http.ResponseWriter, r *http.Request) {
 		fail(w, http.StatusBadRequest, err.Error())
 		return
 	}
+	s.invalidateProjectImages(r.PathValue("dir"))
 	writeJSON(w, http.StatusOK, map[string]any{"ok": true})
 }
 
@@ -288,6 +291,11 @@ func (s *Server) handleComposeOp(w http.ResponseWriter, r *http.Request) {
 			return err
 		}
 		project, profiles := files.Project, files.Profile
+		if in.Op != "config" && in.Op != "pull" && in.Op != "ps" && in.Op != "logs" {
+			if err := s.protectSelfProject(ctx, files, dir); err != nil {
+				return err
+			}
+		}
 		switch in.Op {
 		case "config":
 			err = composeCmd(ctx, abs, files.Selected, project, profiles, emit, "config")
@@ -300,11 +308,11 @@ func (s *Server) handleComposeOp(w http.ResponseWriter, r *http.Request) {
 		case "restart":
 			err = composeCmd(ctx, abs, files.Selected, project, profiles, emit, "restart")
 		case "pull":
-			err = composeCmd(ctx, abs, files.Selected, project, profiles, emit, "pull")
+			err = s.pullProject(ctx, files, abs, emit)
 		case "update":
 			emit("更新流程：先 pull，再 up -d（不会自动 down，也不会删除卷）")
-			if err = composeCmd(ctx, abs, files.Selected, project, profiles, emit, "pull"); err == nil {
-				err = composeCmd(ctx, abs, files.Selected, project, profiles, emit, "up", "-d")
+			if err = s.pullProject(ctx, files, abs, emit); err == nil {
+				err = s.upPulledProject(ctx, files, abs, emit)
 			}
 		case "down":
 			emit("down 默认保留卷与项目目录，不附加 --volumes / --remove-orphans")

@@ -19,14 +19,26 @@ import (
 // CleanupCategory is a preview row. EstimateBytes stays nil when Docker does
 // not report a usable size; Precise is always false because shared image layers
 // cannot be summed without double counting.
+type CleanupObject struct {
+	ID      string `json:"id"`
+	Name    string `json:"name"`
+	Type    string `json:"type"`
+	Size    *int64 `json:"size"`
+	Project string `json:"project"`
+	State   string `json:"state"`
+	Note    string `json:"note"`
+}
+
 type CleanupCategory struct {
-	Value         string `json:"value"`
-	Label         string `json:"label"`
-	Default       bool   `json:"default"`
-	Candidates    int    `json:"candidates"`
-	EstimateBytes *int64 `json:"estimate_bytes"`
-	Precise       bool   `json:"precise"`
-	Note          string `json:"note"`
+	Available     bool            `json:"available"`
+	Objects       []CleanupObject `json:"objects"`
+	Value         string          `json:"value"`
+	Label         string          `json:"label"`
+	Default       bool            `json:"default"`
+	Candidates    int             `json:"candidates"`
+	EstimateBytes *int64          `json:"estimate_bytes"`
+	Precise       bool            `json:"precise"`
+	Note          string          `json:"note"`
 }
 
 var cleanupOrder = []string{
@@ -61,7 +73,7 @@ func newCategories() []CleanupCategory {
 	for _, v := range cleanupOrder {
 		out = append(out, CleanupCategory{
 			Value: v, Label: cleanupLabels[v], Default: cleanupDefaults[v],
-			Note: cleanupNotes[v], Precise: false,
+			Note: cleanupNotes[v], Precise: false, Objects: []CleanupObject{},
 		})
 	}
 	return out
@@ -79,8 +91,7 @@ func builtinNetwork(name string) bool {
 	return false
 }
 
-// CleanupPreview counts real candidates from the Docker daemon. A failing
-// probe leaves that category at 0 with an explanatory note instead of a guess.
+// CleanupPreview exposes the real objects, including stopped-container image references.
 func (m *Manager) CleanupPreview(ctx context.Context) ([]CleanupCategory, error) {
 	c, err := m.raw()
 	if err != nil {
@@ -91,18 +102,24 @@ func (m *Manager) CleanupPreview(ctx context.Context) ([]CleanupCategory, error)
 	for i := range cats {
 		byValue[cats[i].Value] = &cats[i]
 	}
-	probeErr := func(cat, label string, e error, dst *int64) {
+	probeErr := func(cat, label string, e error) {
 		row := byValue[cat]
+		row.Available = false
+		row.EstimateBytes = nil
 		row.Note += "；" + label + "读取失败：" + common.Redact(e.Error())
-		if dst != nil {
-			row.EstimateBytes = nil
-		}
+	}
+	add := func(cat string, object CleanupObject) {
+		row := byValue[cat]
+		row.Objects = append(row.Objects, object)
+		row.Candidates = len(row.Objects)
 	}
 
-	if list, e := c.ContainerList(ctx, container.ListOptions{All: true, Size: true}); e == nil {
-		var size int64
-		n := 0
-		for _, x := range list {
+	usedImages := map[string]bool{}
+	containers, containerErr := c.ContainerList(ctx, container.ListOptions{All: true, Size: true})
+	if containerErr == nil {
+		byValue["containers"].Available = true
+		for _, x := range containers {
+			usedImages[x.ImageID] = true
 			name := x.ID
 			if len(x.Names) > 0 {
 				name = strings.TrimPrefix(x.Names[0], "/")
@@ -111,98 +128,138 @@ func (m *Manager) CleanupPreview(ctx context.Context) ([]CleanupCategory, error)
 				continue
 			}
 			if x.State == "exited" || x.State == "created" || x.State == "dead" {
-				n++
-				size += x.SizeRw
+				var size *int64
+				if x.SizeRw >= 0 {
+					size = &x.SizeRw
+				}
+				add("containers", CleanupObject{ID: x.ID, Name: name, Type: "container", Size: size, Project: x.Labels[labelProject], State: x.State, Note: "仅容器可写层，不删除挂载卷"})
 			}
 		}
-		byValue["containers"].Candidates = n
-		if n > 0 {
-			byValue["containers"].EstimateBytes = &size
-		}
 	} else {
-		probeErr("containers", "容器列表", e, nil)
+		probeErr("containers", "容器列表", containerErr)
 	}
 
-	if list, e := c.ImageList(ctx, image.ListOptions{All: true, ContainerCount: true}); e == nil {
-		var danglingSize, unusedSize int64
-		danglingN, unusedN := 0, 0
+	if containerErr != nil {
+		probeErr("dangling_images", "镜像关联容器", containerErr)
+		probeErr("unused_images", "镜像关联容器", containerErr)
+	} else if list, e := c.ImageList(ctx, image.ListOptions{All: true}); e == nil {
+		byValue["dangling_images"].Available, byValue["unused_images"].Available = true, true
 		for _, x := range list {
+			if usedImages[x.ID] {
+				continue
+			}
+			var size *int64
+			if x.Size >= 0 {
+				size = &x.Size
+			}
+			name := strings.Join(x.RepoTags, ", ")
+			if name == "" || name == "<none>:<none>" {
+				name = common.ShortID(x.ID)
+			}
+			object := CleanupObject{ID: x.ID, Name: name, Type: "image", Size: size, State: "unused", Note: "没有容器引用；共享层大小为估算"}
+			add("unused_images", object)
 			if isDangling(x) {
-				danglingN++
-				danglingSize += x.Size
-			} else if x.Containers == 0 {
-				unusedN++
-				unusedSize += x.Size
+				add("dangling_images", object)
 			}
 		}
-		byValue["dangling_images"].Candidates = danglingN
-		if danglingN > 0 {
-			byValue["dangling_images"].EstimateBytes = &danglingSize
-		}
-		byValue["unused_images"].Candidates = unusedN
-		if unusedN > 0 {
-			byValue["unused_images"].EstimateBytes = &unusedSize
-		}
+		byValue["unused_images"].Note += "；包含悬空镜像，与悬空类别的对象可能重叠，执行时仅回收一次"
 	} else {
-		probeErr("dangling_images", "镜像列表", e, nil)
-		probeErr("unused_images", "镜像列表", e, nil)
+		probeErr("dangling_images", "镜像列表", e)
+		probeErr("unused_images", "镜像列表", e)
 	}
 
+	volumeSizes := map[string]*volume.UsageData{}
 	if du, e := c.DiskUsage(ctx, types.DiskUsageOptions{}); e == nil {
-		var size int64
+		byValue["build_cache"].Available = true
 		for _, x := range du.BuildCache {
+			if x == nil || x.InUse {
+				continue
+			}
+			var size *int64
+			if x.Size >= 0 {
+				size = &x.Size
+			}
+			add("build_cache", CleanupObject{ID: x.ID, Name: x.Description, Type: "build_cache", Size: size, State: "unused", Note: x.Type})
+		}
+		for _, x := range du.Volumes {
 			if x != nil {
-				size += x.Size
+				volumeSizes[x.Name] = x.UsageData
 			}
 		}
-		byValue["build_cache"].Candidates = len(du.BuildCache)
-		if len(du.BuildCache) > 0 {
-			byValue["build_cache"].EstimateBytes = &size
-		}
 	} else {
-		probeErr("build_cache", "磁盘用量", e, nil)
+		probeErr("build_cache", "磁盘用量", e)
 	}
 
 	if list, e := c.NetworkList(ctx, network.ListOptions{}); e == nil {
-		n := 0
+		byValue["networks"].Available = true
 		for _, x := range list {
-			if !builtinNetwork(x.Name) && len(x.Containers) == 0 {
-				n++
+			if builtinNetwork(x.Name) || x.Ingress {
+				continue
+			}
+			// NetworkList can omit endpoints; inspect before calling an object unused.
+			id := x.ID
+			if id == "" {
+				id = x.Name
+			}
+			detail, e := c.NetworkInspect(ctx, id, network.InspectOptions{})
+			if e != nil {
+				probeErr("networks", "网络 "+x.Name, e)
+				continue
+			}
+			if len(detail.Containers) == 0 {
+				add("networks", CleanupObject{ID: x.ID, Name: x.Name, Type: "network", Project: x.Labels[labelProject], State: "unused", Note: x.Driver})
 			}
 		}
-		byValue["networks"].Candidates = n
 	} else {
-		probeErr("networks", "网络列表", e, nil)
+		probeErr("networks", "网络列表", e)
 	}
 
 	if vr, e := c.VolumeList(ctx, volume.ListOptions{}); e == nil {
-		usage, err := m.volumeUsage(ctx)
-		if err != nil {
-			probeErr("volumes", "卷关联容器", err, nil)
-			return cats, nil
-		}
-		var size int64
-		n := 0
-		known := true
-		for _, x := range vr.Volumes {
-			if x == nil || len(usage[x.Name]) > 0 {
-				continue
+		usage, e := m.volumeUsage(ctx)
+		if e != nil {
+			probeErr("volumes", "卷关联容器", e)
+		} else {
+			byValue["volumes"].Available = true
+			for _, x := range vr.Volumes {
+				if x == nil || len(usage[x.Name]) > 0 {
+					continue
+				}
+				data := x.UsageData
+				if data == nil {
+					data = volumeSizes[x.Name]
+				}
+				if data != nil && data.RefCount > 0 {
+					continue
+				}
+				var size *int64
+				if data != nil && data.Size >= 0 {
+					size = &data.Size
+				}
+				add("volumes", CleanupObject{ID: x.Name, Name: x.Name, Type: "volume", Size: size, Project: x.Labels[labelProject], State: "unused", Note: "驱动 " + x.Driver + "；可能包含重要持久数据"})
 			}
-			n++
-			if x.UsageData == nil || x.UsageData.Size < 0 {
-				known = false
-			} else {
-				size += x.UsageData.Size
-			}
-		}
-		byValue["volumes"].Candidates = n
-		if n > 0 && known {
-			byValue["volumes"].EstimateBytes = &size
 		}
 	} else {
-		probeErr("volumes", "卷列表", e, nil)
+		probeErr("volumes", "卷列表", e)
 	}
 
+	for i := range cats {
+		row := &cats[i]
+		if !row.Available {
+			continue
+		}
+		var size int64
+		known := row.Value != "networks"
+		for _, object := range row.Objects {
+			if object.Size == nil {
+				known = false
+			} else {
+				size += *object.Size
+			}
+		}
+		if known {
+			row.EstimateBytes = &size
+		}
+	}
 	return cats, nil
 }
 

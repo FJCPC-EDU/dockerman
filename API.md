@@ -19,21 +19,26 @@ Go 1.22+ ServeMux 路径参数用 `{name}`；前端拼接 URL 时对路径段做
 - `GET /api/dashboard` →
 ```
 {
-  docker: {connected:bool, version:string, api_version:string, host:string, os:string, arch:string, error:string},
+  docker: {connected:bool, version:string, api_version:string, host:string, os:string, arch:string, error:string,
+           host_cpus:number, host_mem_bytes:number},
   containers: {total, running, stopped, paused, abnormal},   // 整数
   images:number, volumes:number, projects:number,
   stats: {available:bool, cpu_percent:number|null, mem_bytes:number|null, mem_limit:number|null,
           net_rx:number, net_tx:number, io_read:number, io_write:number,
-          scope:"运行容器合计（非宿主机整体使用率）"},
+          host_cpu_percent:number|null, host_mem_percent:number|null, cpu_cores_used:number|null,
+          host_cpus:number|null, host_mem_bytes:number|null,
+          scope:"运行容器合计占宿主机容量（非宿主机所有进程）"},
   disk: {available:bool, images_bytes, containers_bytes, volumes_bytes, build_cache_bytes,
          reclaimable_bytes, note:"Docker 存储占用（非宿主机整个磁盘）"},
   samples: [ {at,running,cpu,mem,net_rx,net_tx,io_r,io_w} ],  // 真实采样，可能为空数组
   recent_ops: [ {at,actor,action,target,result} ],
   recent_runs: [ Run ], failed_runs: [ Run ],
   events: [ {time,type,action,name} ],
-  generated_at:number
+  generated_at:number, refreshing:bool, cached:bool, cache_age_seconds:number, refresh_error:string
 }
 ```
+服务端每 20 秒后台刷新；有缓存时请求直接返回，不重复采集 Docker。`cache_age_seconds` 是秒数，可带小数；Docker 断连保留旧值但明确标注断连及旧生成时间。`recent_runs` / `failed_runs` 的 `log` 为空，详细日志读取单条 run；浏览器快照按 origin＋用户名隔离，退出与 401 清除。
+
 `Run` = `{id, task_id:number|null, source, kind, target, status, started, finished:number|null, error, log}`。
 status 取值：`running|success|failure|canceled|interrupted`。
 
@@ -86,6 +91,19 @@ status 取值：`running|success|failure|canceled|interrupted`。
 - `GET /api/images/{id}` → `{detail:{...}, containers:[{id,name}], labels:{}}`
 - `POST /api/images/pull` body `{ref}` → `{run_id:number}`（真实进度写日志）
 - `DELETE /api/images/{id}?force=` → `{deleted:[{untagged,deleted}], error:string}`
+- 镜像的 `used` / `containers` 按全部实际容器的 `ImageID` 关联（含停止容器），不依赖 Engine 镜像列表里可能为 -1 的 Containers 字段，也不按同名 tag 猜测。
+- `GET /api/images/updates` → `{settings:{enabled:bool,interval_minutes:number},scanning:bool,started_at:number|null,last_scan_at:number|null,next_scan_at:number|null,results:[ImageUpdate],error:string}`。
+- `ImageUpdate` = `{ref,image_id,remote_image_id,update_available:bool|null,status,checked_at:number,error}`；`ref` 是规范化全限定引用或无 tag 镜像 ID，`status` 为 `current|update|unknown|pinned|untagged`。比较当前平台 config digest，未知不是无更新；仍运行旧 ImageID 的容器在单纯 pull 后保持待更新。
+- `POST /api/images/scan` → HTTP202 `{run_id:number}`（只检查，不部署；已有扫描返回409）。
+- `PUT /api/images/scan-settings` body `{enabled:bool,interval_minutes:number}` → `{settings:{enabled,interval_minutes}}`；默认 true / 60，分钟整数范围 1–10080。
+- `GET /api/compose/updates` → `{projects:[{dir,update_available:bool|null,images:[ImageUpdate],error}],last_scan_at,next_scan_at,scanning}`；复用同次镜像结果与实际 `compose config --images` 解析的选定文件/覆盖/Profile；任一 true 标记更新，未解析或未知返回 null。
+
+## Docker 镜像源 / 应用代理
+- `GET /api/docker/settings` → `{config:RegistrySettings,catalog:{docker_hub:[{name,url}],ghcr:[{name,url}]},daemon:{registry_mirrors:[],http_proxy,https_proxy,no_proxy},scope:string}`。
+- `RegistrySettings` = `{docker_hub_mirrors:string[],ghcr_mirrors:string[],proxy_url:string,no_proxy:string,use_mirrors:bool}`。
+- `PUT /api/docker/settings` body `{config:RegistrySettings}` 或直接 `RegistrySettings` → 同 GET；先校验后持久化，错误非2xx、原设置保留。
+- URL 仅 HTTP(S)，禁凭据/query/fragment；代理只允许根路径，NO_PROXY 支持域名、IP、CIDR和端口。每类来源最多16个。
+- 应用代理只影响注册表 HTTP 检查；原生镜像拉取由 daemon 发请求，镜像源拉取核验后回标原引用。daemon 全局镜像源/代理只读，不修改或重启宿主机 Docker。第三方目录来源状态不是可用性承诺。
 
 ## 数据卷
 - `GET /api/volumes` → `{connected,error,volumes:[{name,driver,mountpoint,created,labels,ref_count,size,size_unknown:bool,used_by:[string]}]}`
@@ -99,8 +117,9 @@ status 取值：`running|success|failure|canceled|interrupted`。
   kind: `published|exposed|config`；停止容器 kind=config 且 host_port 可能为 0。
 
 ## 空间清理
-- `GET /api/cleanup/preview` → `{disk:{...同仪表盘disk}, categories:[{value,label,default:bool,candidates:number,estimate_bytes,precise:bool,note:string}], warning:string}`
-  清理类别 value: `containers|dangling_images|unused_images|build_cache|networks|volumes`；volumes 默认 false。
+- `GET /api/cleanup/preview` → `{disk:{...同仪表盘disk}, categories:[{value,label,default:bool,candidates:number,estimate_bytes,precise:bool,note:string,available:bool,objects:[CleanupObject]}], warning:string}`。
+  `CleanupObject` = `{id,name,type,size:number|null,project,state,note}`；类别读取失败 `available:false`，未知大小为 null，不用0伪装。
+  清理类别 value: `containers|dangling_images|unused_images|build_cache|networks|volumes`；volumes 默认 false。明细为预览，执行按所选类别重新检查；未使用镜像和悬空镜像可能重叠但实际回收一次。
 - `POST /api/cleanup/run` body `{categories:[string]}` → `{run_id:number}`（精确按确认类别执行，不扩大为全局 prune）
 
 ## 通知设置

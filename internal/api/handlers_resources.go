@@ -64,7 +64,7 @@ func (s *Server) handleImagePull(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	runID, err := s.startOp(r.Context(), "image_pull", ref, func(ctx context.Context, emit func(string)) error {
-		return s.docker.PullImage(ctx, ref, emit)
+		return s.updates.PullImage(ctx, ref, emit)
 	})
 	if err != nil {
 		fail(w, http.StatusConflict, err.Error())

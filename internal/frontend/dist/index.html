@@ -3,13 +3,27 @@
   <head>
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-    <meta name="color-scheme" content="light" />
+    <meta name="color-scheme" content="light dark" />
+    <style>html { background: #f4f7fb; color: #1b2b42; } html[data-mode="dark"] { background: #0c1728; color: #e7eef9; color-scheme: dark; }</style>
+    <script>
+      // Apply appearance before the stylesheet/app loads, including the login screen.
+      (() => {
+        let value = null
+        try { value = JSON.parse(localStorage.getItem('dockerman.appearance') || 'null') } catch {}
+        const theme = value && ['ocean', 'github', 'nord', 'dracula', 'solarized'].includes(value.theme) ? value.theme : 'ocean'
+        const mode = value && ['light', 'dark', 'system'].includes(value.mode) ? value.mode : 'system'
+        const resolved = mode === 'system' ? matchMedia('(prefers-color-scheme: dark)').matches ? 'dark' : 'light' : mode
+        document.documentElement.dataset.theme = theme
+        document.documentElement.dataset.mode = resolved
+        document.documentElement.style.colorScheme = resolved
+      })()
+    </script>
     <meta name="theme-color" content="#102039" />
     <meta name="description" content="dockerman — 清晰、轻量的单机 Docker 管理工作区" />
     <link rel="icon" type="image/png" href="/favicon.png" />
     <title>dockerman · Docker 工作区</title>
-    <script type="module" crossorigin src="/assets/index-M2GrkkjA.js"></script>
-    <link rel="stylesheet" crossorigin href="/assets/index-CjJuAEMK.css">
+    <script type="module" crossorigin src="/assets/index-BI7p_yLs.js"></script>
+    <link rel="stylesheet" crossorigin href="/assets/index-D8UnlvSZ.css">
   </head>
   <body>
     <div id="root"></div>

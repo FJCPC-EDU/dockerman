@@ -1,3 +1,5 @@
+import { clearDashboardCache } from './dashboard-cache'
+
 // 统一 API 封装与响应类型（严格按 API.md）
 export class ApiError extends Error {
   constructor(public status: number, message: string, public code?: string) {
@@ -76,6 +78,7 @@ async function request<T>(method: string, path: string, body?: unknown): Promise
   if (!res.ok) {
     const isAuth = path.startsWith('/api/auth/')
     if (res.status === 401 && !isAuth) {
+      clearDashboardCache()
       hooks.onUnauthorized?.()
       hooks.onNotice?.('登录状态已失效，请重新登录', 'warning')
     } else if (res.status === 403) {
@@ -126,6 +129,7 @@ export interface RunIdResp { run_id: number }
 export interface DockerInfo {
   connected: boolean; version: string; api_version: string; host: string
   os: string; arch: string; error: string
+  host_cpus?: number; host_mem_bytes?: number
 }
 export interface ContainerCounts {
   total: number | null; running: number | null; stopped: number | null; paused: number | null; abnormal: number | null
@@ -134,6 +138,8 @@ export interface DashStats {
   available: boolean; cpu_percent: number | null; mem_bytes: number | null
   mem_limit: number | null; net_rx: number | null; net_tx: number | null
   io_read: number | null; io_write: number | null; scope: string
+  host_cpu_percent: number | null; host_mem_percent: number | null; cpu_cores_used: number | null
+  host_cpus: number | null; host_mem_bytes: number | null
 }
 export interface DiskInfo {
   available: boolean; images_bytes: number | null; containers_bytes: number | null
@@ -158,6 +164,7 @@ export interface DashboardData {
   failed_runs: Run[]
   events: DockerEvent[]
   generated_at: number
+  cached: boolean; refreshing: boolean; cache_age_seconds: number; refresh_error: string
 }
 
 // ── 定时任务 ────────────────────────────────────────────────────────
@@ -243,6 +250,30 @@ export interface ImageDeleteResp {
   deleted: Array<{ untagged: string; deleted: string }>; error: string
 }
 
+// ── 注册表与镜像更新检查 ────────────────────────────────────────────
+export interface ImageUpdateResult {
+  ref: string; image_id: string; remote_image_id: string; update_available: boolean | null
+  status: 'current' | 'update' | 'unknown' | 'pinned' | 'untagged'; checked_at: number; error: string
+}
+export interface ScanSettings { enabled: boolean; interval_minutes: number }
+export interface ImageUpdatesResp {
+  settings: ScanSettings; scanning: boolean; started_at: number | null
+  last_scan_at: number | null; next_scan_at: number | null; results: ImageUpdateResult[]; error: string
+}
+export interface ComposeUpdatesResp {
+  projects: Array<{ dir: string; update_available: boolean | null; images: ImageUpdateResult[]; error: string }>
+  last_scan_at: number | null; next_scan_at: number | null; scanning: boolean
+}
+export interface RegistrySettings {
+  docker_hub_mirrors: string[]; ghcr_mirrors: string[]; proxy_url: string; no_proxy: string; use_mirrors: boolean
+}
+export interface DockerSettingsResp {
+  config: RegistrySettings
+  catalog: { docker_hub: Array<{ name: string; url: string }>; ghcr: Array<{ name: string; url: string }> }
+  daemon: { registry_mirrors: string[]; http_proxy: string; https_proxy: string; no_proxy: string }
+  scope: string
+}
+
 // ── 数据卷 ──────────────────────────────────────────────────────────
 export interface VolumeRow {
   name: string; driver: string; mountpoint: string; created: number
@@ -260,9 +291,13 @@ export interface PortsResp {
 }
 
 // ── 空间清理 ────────────────────────────────────────────────────────
+export interface CleanupObject {
+  id: string; name: string; type: string; size: number | null; project: string; state: string; note: string
+}
 export interface CleanupCategory {
   value: string; label: string; default: boolean; candidates: number
   estimate_bytes: number | null; precise: boolean; note: string
+  available: boolean; objects: CleanupObject[]
 }
 export interface CleanupPreview {
   disk: DiskInfo; categories: CleanupCategory[]; warning: string
@@ -283,7 +318,7 @@ export interface NotifyResp { config: NotifyConfig; results: NotifyResult[] }
 export interface HealthResp { status: string; version?: string; commit?: string }
 export interface SystemResp {
   version: string; commit: string
-  self_update: { available: boolean; current_image: string; container_name: string; reason: string }
+  self_update: { available: boolean; current_image: string; current_image_id: string; container_id: string; container_name: string; reason: string }
 }
 export interface SystemUpdateResp { run_id: number; restarting: boolean }
 export interface ReadyResp { status: string; docker: boolean }

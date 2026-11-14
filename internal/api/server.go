@@ -28,6 +28,24 @@ type Server struct {
 	tasks   *tasks.Manager
 	notify  *notify.Manager
 	auth    *auth.Auth
+	updates *docker.UpdateScanner
+
+	dashboardMu         sync.Mutex
+	dashboardCache      map[string]any
+	dashboardAt         time.Time
+	dashboardError      string
+	dashboardRefreshing bool
+	dashboardStarted    bool
+	dashboardStopped    bool
+	dashboardCtx        context.Context
+	dashboardCancel     context.CancelFunc
+	dashboardReady      chan struct{}
+	dashboardWake       chan struct{}
+	dashboardWG         sync.WaitGroup
+
+	projectRefsMu      sync.RWMutex
+	projectRefs        map[string]projectImageRefs
+	projectRefsVersion uint64
 
 	diskMu    sync.Mutex
 	diskCache map[string]any
@@ -37,14 +55,29 @@ type Server struct {
 // New wires the circular dependency by creating the Server first and only then
 // handing it to tasks.New as the Exec implementation.
 func New(db *store.DB, dm *docker.Manager, cm *compose.ManagerStore, om *ops.Manager, nm *notify.Manager, au *auth.Auth) *Server {
-	s := &Server{db: db, docker: dm, compose: cm, ops: om, notify: nm, auth: au}
+	ctx, cancel := context.WithCancel(context.Background())
+	s := &Server{db: db, docker: dm, compose: cm, ops: om, notify: nm, auth: au,
+		dashboardCtx: ctx, dashboardCancel: cancel, dashboardReady: make(chan struct{}), dashboardWake: make(chan struct{}, 1)}
 	s.tasks = tasks.New(db, s, nm)
+	s.updates = docker.NewUpdateScanner(dm, db)
 	return s
 }
 
-// StartTasks arms the scheduler; StopTasks is used on graceful shutdown.
-func (s *Server) StartTasks() { s.tasks.Start() }
-func (s *Server) StopTasks()  { s.tasks.Stop() }
+// Background workers share the server lifetime, never the requesting browser's lifetime.
+func (s *Server) StartTasks() {
+	s.tasks.Start()
+	s.startDashboard()
+	s.updates.Start(s.dashboardCtx, s.scanImageRefs)
+}
+func (s *Server) StopTasks() {
+	s.dashboardMu.Lock()
+	s.dashboardStopped = true
+	s.dashboardCancel()
+	s.dashboardMu.Unlock()
+	s.updates.Stop()
+	s.dashboardWG.Wait()
+	s.tasks.Stop()
+}
 
 // projectStatusAdapter bridges docker.Manager's (int,int,string) signature to
 // the compose.ProjectStatus interface used by Scan.
@@ -106,6 +139,13 @@ func (s *Server) Routes(mux *http.ServeMux) {
 	mux.HandleFunc("GET /api/containers/{id}/stream", g(s.handleContainerStream))
 	mux.HandleFunc("GET /api/containers/{id}/stats", g(s.handleContainerStats))
 
+	mux.HandleFunc("GET /api/images/updates", g(s.handleImageUpdates))
+	mux.HandleFunc("POST /api/images/scan", g(s.handleImageScan))
+	mux.HandleFunc("PUT /api/images/scan-settings", g(s.handleScanSettings))
+	mux.HandleFunc("GET /api/compose/updates", g(s.handleComposeUpdates))
+	mux.HandleFunc("GET /api/docker/settings", g(s.handleDockerSettings))
+	mux.HandleFunc("PUT /api/docker/settings", g(s.handleDockerSettingsPut))
+
 	mux.HandleFunc("GET /api/images", g(s.handleImages))
 	mux.HandleFunc("GET /api/images/{id}", g(s.handleImageDetail))
 	mux.HandleFunc("POST /api/images/pull", g(s.handleImagePull))
@@ -133,6 +173,10 @@ func (s *Server) invalidateDisk() {
 	s.diskMu.Lock()
 	s.diskCache = nil
 	s.diskMu.Unlock()
+	select {
+	case s.dashboardWake <- struct{}{}:
+	default:
+	}
 }
 
 func (s *Server) disk(ctx context.Context) map[string]any {
@@ -216,17 +260,20 @@ func (s *Server) Execute(ctx context.Context, runID int64, kind, target, options
 		op := strings.TrimPrefix(kind, "container_")
 		return s.docker.ContainerOp(ctx, target, op, false)
 	case "image_pull":
-		return s.docker.PullImage(ctx, target, emit)
+		return s.updates.PullImage(ctx, target, emit)
 	case "compose_update":
 		files, abs, err := s.compose.Selection(ctx, target)
 		if err != nil {
 			return err
 		}
-		emit("定时任务：更新项目 " + target + "（先 pull 再 up -d）")
-		if err := composeCmd(ctx, abs, files.Selected, files.Project, files.Profile, emit, "pull"); err != nil {
+		if err := s.protectSelfProject(ctx, files, target); err != nil {
 			return err
 		}
-		if err := composeCmd(ctx, abs, files.Selected, files.Project, files.Profile, emit, "up", "-d"); err != nil {
+		emit("定时任务：更新项目 " + target + "（先 pull 再 up -d）")
+		if err := s.pullProject(ctx, files, abs, emit); err != nil {
+			return err
+		}
+		if err := s.upPulledProject(ctx, files, abs, emit); err != nil {
 			return err
 		}
 		s.compose.NoteLastOp(ctx, target, "update")

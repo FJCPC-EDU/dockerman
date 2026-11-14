@@ -7,6 +7,8 @@ import { Field, Modal } from './components/Modal'
 import Dialog from './components/Dialog'
 import Icon, { type IconName } from './components/Icon'
 import AccountPanel from './components/AccountPanel'
+import ThemePicker from './components/ThemePicker'
+import { clearDashboardCache } from './dashboard-cache'
 import { MIN_PASSWORD_LENGTH, isSystemInfo, type SystemInfo } from './components/account'
 import Login from './pages/Login'
 import NotFound, { Forbidden } from './pages/NotFound'
@@ -58,7 +60,8 @@ export default function App() {
   const updatingRef = useRef(false)
   const authRequest = useRef(0)
   const location = useLocation()
-  const username = (typeof status?.username === 'string' ? status.username.trim() : '') || '账号名称未返回'
+  const username = typeof status?.username === 'string' ? status.username.trim() : ''
+  const accountName = username || '账号名称未返回'
   const pageTitle = NAV.find((n) => n.to === location.pathname)?.label ?? '工作区'
 
   const refresh = useCallback(async () => {
@@ -68,9 +71,11 @@ export default function App() {
       const s = await api.post<SessionStatus>('/api/auth/status')
       if (request !== authRequest.current) return
       setCsrf(s.csrf || '')
+      if (!s.authenticated) clearDashboardCache()
       setStatus(s); setAuthError(false)
     } catch {
       if (request !== authRequest.current) return
+      clearDashboardCache()
       setAuthError(true); setStatus(null)
     } finally { if (request === authRequest.current) setAuthLoading(false) }
   }, [])
@@ -92,6 +97,7 @@ export default function App() {
     configureApi({
       onUnauthorized: () => {
         if (updatingRef.current) return
+        clearDashboardCache()
         setCsrf('')
         setStatus((s) => s ? { ...s, authenticated: false, csrf: '' } : null)
       },
@@ -130,6 +136,7 @@ export default function App() {
     setLogoutBusy(true)
     try {
       await api.post<OkResp>('/api/auth/logout')
+      clearDashboardCache(username)
       setCsrf(''); await refresh()
       notify('已退出登录', 'info')
     } catch (e) { notify(e instanceof Error ? e.message : '退出登录未成功', 'error') }
@@ -150,9 +157,9 @@ export default function App() {
   }
 
   const toastStack = <ToastStack toasts={toasts} onDismiss={(id) => setToasts((prev) => prev.filter((t) => t.id !== id))} />
-  if (authLoading && !status) return <div className="app-boot"><img src="/dockerman-icon.png" className="boot-icon" alt="" /><div className="boot-mark">dockerman</div><Icon name="loader" className="is-spinning" /><p className="text-muted" role="status">正在连接后端服务…</p>{toastStack}</div>
-  if (authError) return <div className="app-boot"><img src="/dockerman-icon.png" className="boot-icon" alt="" /><div className="boot-mark">dockerman</div><h1>连接暂时中断</h1><p className="text-muted">后端服务连接未成功，请检查 dockerman 进程与 /api 接口。</p><button type="button" className="btn btn-primary" disabled={authLoading} aria-busy={authLoading} onClick={() => void refresh()}><Icon name="refresh" size={16} />{authLoading ? '连接中…' : '重试连接'}</button>{toastStack}</div>
-  if (!status?.authenticated) return <><Login status={status} onSuccess={refresh} />{toastStack}</>
+  if (authLoading && !status) return <div className="app-boot"><div className="public-appearance"><ThemePicker /></div><img src="/dockerman-icon.png" className="boot-icon" alt="" /><div className="boot-mark">dockerman</div><Icon name="loader" className="is-spinning" /><p className="text-muted" role="status">正在连接后端服务…</p>{toastStack}</div>
+  if (authError) return <div className="app-boot"><div className="public-appearance"><ThemePicker /></div><img src="/dockerman-icon.png" className="boot-icon" alt="" /><div className="boot-mark">dockerman</div><h1>连接暂时中断</h1><p className="text-muted">后端服务连接未成功，请检查 dockerman 进程与 /api 接口。</p><button type="button" className="btn btn-primary" disabled={authLoading} aria-busy={authLoading} onClick={() => void refresh()}><Icon name="refresh" size={16} />{authLoading ? '连接中…' : '重试连接'}</button>{toastStack}</div>
+  if (!status?.authenticated) return <><div className="public-appearance"><ThemePicker /></div><Login status={status} onSuccess={refresh} />{toastStack}</>
 
   return (
     <div className="app-shell">
@@ -169,13 +176,14 @@ export default function App() {
           <div className="topbar-title"><span className="eyebrow">Docker 工作区</span><strong>{pageTitle}</strong></div>
           <div className="topbar-actions">
             {updating && <button type="button" className="btn btn-secondary btn-sm update-indicator" onClick={() => setAccountOpen(true)}><Icon name="loader" size={15} className="is-spinning" /><span>更新检查中</span></button>}
+            <ThemePicker />
             <span className="version-chip" title="最近读取的 dockerman 运行版本">{system?.version || '版本待获取'}</span>
-            <button type="button" className="account-chip" onClick={() => setAccountOpen(true)} aria-label={`打开账户与关于：${username}`}><span className="avatar-small"><Icon name="user" size={17} /></span><span className="account-name">{username}</span><Icon name="chevronRight" size={15} /></button>
+            <button type="button" className="account-chip" onClick={() => setAccountOpen(true)} aria-label={`打开账户与关于：${accountName}`}><span className="avatar-small"><Icon name="user" size={17} /></span><span className="account-name">{accountName}</span><Icon name="chevronRight" size={15} /></button>
           </div>
         </header>
         <main className="page" id="main" tabIndex={-1}>
           <Routes>
-            <Route path="/" element={<Dashboard />} />
+            <Route path="/" element={<Dashboard cacheKey={username} />} />
             <Route path="/tasks" element={<Tasks />} />
             <Route path="/compose" element={<Compose />} />
             <Route path="/containers" element={<Containers />} />
@@ -190,9 +198,9 @@ export default function App() {
         </main>
       </div>
       <Dialog open={navOpen} title="主导航" onClose={() => setNavOpen(false)} variant="nav" id="mobile-navigation" footer={<span className="text-muted small">dockerman · {system?.version || '版本待获取'}</span>}><div className="mobile-brand"><img src="/dockerman-icon.png" alt="" /><strong>dockerman</strong></div><Navigation onNavigate={() => setNavOpen(false)} /></Dialog>
-      <AccountPanel open={accountOpen} onClose={() => setAccountOpen(false)} username={username} system={system} systemBusy={systemBusy} systemError={systemError} onRefresh={() => void refreshSystem()} onSystem={onSystem} onPassword={() => setPwdOpen(true)} onLogout={() => void logout()} logoutBusy={logoutBusy} onUpdateBusy={onUpdateBusy} />
+      <AccountPanel open={accountOpen} onClose={() => setAccountOpen(false)} username={accountName} system={system} systemBusy={systemBusy} systemError={systemError} onRefresh={() => void refreshSystem()} onSystem={onSystem} onPassword={() => setPwdOpen(true)} onLogout={() => void logout()} logoutBusy={logoutBusy} onUpdateBusy={onUpdateBusy} />
       <Modal open={pwdOpen} title="修改密码" onClose={closePassword} closeDisabled={pwdBusy} footer={<><button type="button" className="btn btn-secondary" onClick={closePassword} disabled={pwdBusy}>取消</button><button type="submit" form="password-form" className="btn btn-primary" disabled={pwdBusy} aria-busy={pwdBusy}>{pwdBusy && <Icon name="loader" size={16} className="is-spinning" />}{pwdBusy ? '提交中…' : '确认修改'}</button></>}>
-        <p className="text-muted modal-intro">为当前账号 <strong>{username}</strong> 设置新密码。</p>
+        <p className="text-muted modal-intro">为当前账号 <strong>{accountName}</strong> 设置新密码。</p>
         <form id="password-form" onSubmit={(e) => { e.preventDefault(); void changePassword() }}><fieldset className="plain-fieldset" disabled={pwdBusy}>
           <Field label="当前密码" htmlFor="pwd-old"><input id="pwd-old" type="password" className="input" autoComplete="current-password" value={pwdOld} onChange={(e) => setPwdOld(e.target.value)} required /></Field>
           <Field label="新密码" hint={`至少 ${MIN_PASSWORD_LENGTH} 个字符；现有长密码无需调整`} htmlFor="pwd-new"><input id="pwd-new" type="password" className="input" autoComplete="new-password" value={pwdNew} onChange={(e) => setPwdNew(e.target.value)} minLength={MIN_PASSWORD_LENGTH} required /></Field>

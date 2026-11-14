@@ -85,49 +85,6 @@ func main() {
 	srv.Routes(mux)
 	mux.Handle("/", frontend.Handler())
 
-	// Real samples only: never fabricate data when Docker is unreachable.
-	go func() {
-		sample := func() {
-			sctx, cancel := context.WithTimeout(ctx, 20*time.Second)
-			defer cancel()
-			agg := dm.AggregateStats(sctx)
-			if !agg.Available || agg.CPUPercent == nil || agg.MemBytes == nil {
-				return
-			}
-			var cpu, mem float64
-			if agg.CPUPercent != nil {
-				cpu = *agg.CPUPercent
-			}
-			if agg.MemBytes != nil {
-				mem = float64(*agg.MemBytes)
-			}
-			running := 0
-			if rows, err := dm.ListContainers(sctx); err == nil {
-				for _, c := range rows {
-					if c.State == "running" {
-						running++
-					}
-				}
-			}
-			db.AddSample(sctx, store.Sample{
-				At: time.Now().Unix(), Running: running, CPU: cpu, Mem: mem,
-				NetRX: float64(agg.NetRX), NetTX: float64(agg.NetTX),
-				IOR: float64(agg.IORead), IOW: float64(agg.IOWrite),
-			})
-		}
-		sample()
-		ticker := time.NewTicker(time.Minute)
-		defer ticker.Stop()
-		for {
-			select {
-			case <-ctx.Done():
-				return
-			case <-ticker.C:
-				sample()
-			}
-		}
-	}()
-
 	dm.MonitorEvents(ctx, func(e docker.EventRow) {
 		status := "success"
 		switch e.Action {

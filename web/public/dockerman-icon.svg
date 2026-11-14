@@ -1,24 +1,68 @@
-<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 128 128" role="img" aria-labelledby="title description">
-  <title id="title">dockerman</title>
-  <desc id="description">深蓝色圆角图标，蓝青色鲸鱼承载集装箱，象征 Docker 容器管理。</desc>
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512" role="img" aria-labelledby="brand-title brand-description">
+  <title id="brand-title">dockerman</title>
+  <desc id="brand-description">成年健身男人露出八块腹肌，双手高举原来的蓝色鲸鱼集装箱图标。深蓝圆角背景，象征强健可靠的 Docker 管理。</desc>
   <defs>
+    <linearGradient id="brand-bg" x2="1" y2="1"><stop stop-color="#163657"/><stop offset="1" stop-color="#071426"/></linearGradient>
+    <linearGradient id="skin" x1="0" y1="0" x2=".9" y2="1"><stop stop-color="#ffd39a"/><stop offset=".5" stop-color="#dfa16b"/><stop offset="1" stop-color="#ad664b"/></linearGradient>
+    <linearGradient id="muscle" x2=".5" y2="1"><stop stop-color="#ffe0ad"/><stop offset="1" stop-color="#ca875b"/></linearGradient>
     <linearGradient id="tile" x2="1" y2="1"><stop stop-color="#14304e"/><stop offset="1" stop-color="#08192e"/></linearGradient>
     <linearGradient id="sea" x2="0.8" y2="1"><stop stop-color="#61e2ee"/><stop offset="1" stop-color="#2088f5"/></linearGradient>
   </defs>
-  <rect width="128" height="128" rx="29" fill="url(#tile)"/>
-  <rect x="1" y="1" width="126" height="126" rx="28" fill="none" stroke="#497493" stroke-opacity=".45"/>
-  <circle cx="104" cy="23" r="3" fill="#65d9f0" opacity=".65"/>
-  <g fill="url(#sea)" stroke="#102742" stroke-width="2">
-    <rect x="27" y="43" width="16" height="15" rx="3"/>
-    <rect x="45" y="43" width="16" height="15" rx="3"/>
-    <rect x="63" y="43" width="16" height="15" rx="3"/>
-    <rect x="81" y="43" width="16" height="15" rx="3"/>
-    <rect x="45" y="26" width="16" height="15" rx="3"/>
-    <rect x="63" y="26" width="16" height="15" rx="3"/>
+  <rect width="512" height="512" rx="104" fill="url(#brand-bg)"/>
+  <rect x="7" y="7" width="498" height="498" rx="98" fill="none" stroke="#65cae5" stroke-opacity=".3" stroke-width="3"/>
+  <circle cx="256" cy="321" r="160" fill="#163c59" opacity=".48"/>
+  <path d="M57 155h45m308 0h45M64 350h28m328 0h28" stroke="#62d0ed" stroke-width="5" stroke-linecap="round" opacity=".35"/>
+  <!-- The adult figure is a continuous silhouette; eight abdominal shapes remain distinct. -->
+  <g stroke="#542f30" stroke-width="6" stroke-linejoin="round" stroke-linecap="round">
+    <path d="M181 329c-24-9-36-23-50-42l-24-32c-8-10-8-22-2-35l28-52c6-11 21-14 30-7 9 7 9 19 3 30l-21 38 25 32c12 15 25 24 42 29Z" fill="url(#skin)"/>
+    <path d="M331 329c24-9 36-23 50-42l24-32c8-10 8-22 2-35l-28-52c-6-11-21-14-30-7-9 7-9 19-3 30l21 38-25 32c-12 15-25 24-42 29Z" fill="url(#skin)"/>
+    <path d="M126 240c2 13 11 27 22 33m238-33c-2 13-11 27-22 33" fill="none" stroke="#9d6048" stroke-width="5"/>
+    <path d="M192 312c12-8 31-17 43-23h42c12 6 31 15 43 23 21 14 25 40 16 70l-14 74-13 26H203l-13-26-14-74c-9-30-5-56 16-70Z" fill="url(#skin)"/>
+    <path d="M235 287v27c9 9 33 9 42 0v-27" fill="url(#skin)"/>
+    <path d="M229 265c-2-20 9-38 28-38s30 18 28 38l-4 23c-3 17-16 28-24 28s-22-11-25-28Z" fill="url(#skin)"/>
+    <path d="M228 267c-6-21-4-39 10-48 14-10 43-7 52 12 3 8 2 20-3 30l-9-15c-18 2-30-2-36-8-1 12-5 20-14 29Z" fill="#243345"/>
+    <path d="M234 285c5 1 10 4 12 8h22c3-4 8-7 13-8-3 16-16 29-24 29s-20-12-23-29Z" fill="#394051" stroke-width="4"/>
+    <path d="M239 268l10-2m17 0 10 2" fill="none" stroke="#263345" stroke-width="5"/>
+    <path d="M255 272l-3 12h9" fill="none" stroke="#a56649" stroke-width="3"/>
+    <path d="M249 296h16" fill="none" stroke="#f4c191" stroke-width="3"/>
+    <path d="M191 327c13-9 37-9 56-1l3 19c-17 13-35 13-52 4Z" fill="url(#muscle)" stroke="#b57551" stroke-width="4"/>
+    <path d="M321 327c-13-9-37-9-56-1l-3 19c17 13 35 13 52 4Z" fill="url(#muscle)" stroke="#b57551" stroke-width="4"/>
+    <path d="M190 365l12 54m120-54-12 54" fill="none" stroke="#a36549" stroke-width="5"/>
+    <g fill="url(#muscle)" stroke="#a56749" stroke-width="3.5">
+      <path class="abs" d="M219 360q15-5 29 0v19q-15 5-28-1Z"/>
+      <path class="abs" d="M264 360q14-5 29 0l-1 18q-13 6-28 1Z"/>
+      <path class="abs" d="M218 385q15-5 30 0v19q-15 6-28-1Z"/>
+      <path class="abs" d="M264 385q15-5 30 0l-2 18q-13 7-28 1Z"/>
+      <path class="abs" d="M221 410q14-4 27 0v19q-14 6-24-1Z"/>
+      <path class="abs" d="M264 410q13-4 27 0l-3 18q-10 7-24 1Z"/>
+      <path class="abs" d="M224 435q11-4 24 0v19q-11 5-21-1Z"/>
+      <path class="abs" d="M264 435q13-4 24 0l-3 18q-10 6-21 1Z"/>
+    </g>
+    <path d="M200 459c31 12 81 12 112 0l9 43H191Z" fill="#213e60"/>
+    <path d="M209 476h94m-47 3v22" fill="none" stroke="#61c9df" stroke-width="4"/>
   </g>
-  <path d="M18 62h76c4 0 7-3 9-8l3-7 10 5c-2 9-9 15-20 18-7 20-23 29-43 29-21 0-32-15-35-37Z" fill="url(#sea)"/>
-  <path d="M23 65h67" stroke="#c8f7fc" stroke-opacity=".45" stroke-width="3" stroke-linecap="round"/>
-  <circle cx="31" cy="73" r="3" fill="#102742"/>
-  <path d="M39 85c8 5 21 6 32 0" fill="none" stroke="#d6f8ff" stroke-width="3" stroke-linecap="round" opacity=".7"/>
-  <path d="M30 109c8-5 14-5 22 0 8 5 14 5 22 0 8-5 14-5 22 0" fill="none" stroke="#49c8e5" stroke-width="3" stroke-linecap="round" opacity=".65"/>
+  <!-- Original whale/container tile is retained as the object held overhead. -->
+  <g transform="translate(164 25) scale(1.4375)">
+    <rect width="128" height="128" rx="29" fill="url(#tile)"/>
+    <rect x="1" y="1" width="126" height="126" rx="28" fill="none" stroke="#497493" stroke-opacity=".45"/>
+    <circle cx="104" cy="23" r="3" fill="#65d9f0" opacity=".65"/>
+    <g fill="url(#sea)" stroke="#102742" stroke-width="2">
+      <rect x="27" y="43" width="16" height="15" rx="3"/>
+      <rect x="45" y="43" width="16" height="15" rx="3"/>
+      <rect x="63" y="43" width="16" height="15" rx="3"/>
+      <rect x="81" y="43" width="16" height="15" rx="3"/>
+      <rect x="45" y="26" width="16" height="15" rx="3"/>
+      <rect x="63" y="26" width="16" height="15" rx="3"/>
+    </g>
+    <path d="M18 62h76c4 0 7-3 9-8l3-7 10 5c-2 9-9 15-20 18-7 20-23 29-43 29-21 0-32-15-35-37Z" fill="url(#sea)"/>
+    <path d="M23 65h67" stroke="#c8f7fc" stroke-opacity=".45" stroke-width="3" stroke-linecap="round"/>
+    <circle cx="31" cy="73" r="3" fill="#102742"/>
+    <path d="M39 85c8 5 21 6 32 0" fill="none" stroke="#d6f8ff" stroke-width="3" stroke-linecap="round" opacity=".7"/>
+    <path d="M30 109c8-5 14-5 22 0 8 5 14 5 22 0 8-5 14-5 22 0" fill="none" stroke="#49c8e5" stroke-width="3" stroke-linecap="round" opacity=".65"/>
+  </g>
+  <g fill="url(#skin)" stroke="#542f30" stroke-width="5" stroke-linecap="round">
+    <path d="M153 195c-8-4-11-13-8-20l8-17c3-6 10-8 15-5 5 3 6 9 3 15l-4 9 7-9c4-5 11-4 14 1 3 5 1 10-2 14l-13 17c-4 5-12 4-20-5Z"/>
+    <path d="M359 195c8-4 11-13 8-20l-8-17c-3-6-10-8-15-5-5 3-6 9-3 15l4 9-7-9c-4-5-11-4-14 1-3 5-1 10 2 14l13 17c4 5 12 4 20-5Z"/>
+    <path d="M157 176l8 7m190-7-8 7" fill="none" stroke="#a16648" stroke-width="3"/>
+  </g>
 </svg>

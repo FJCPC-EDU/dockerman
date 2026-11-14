@@ -10,6 +10,7 @@ import (
 	"sync"
 	"time"
 
+	"dockerman/internal/common"
 	"github.com/docker/docker/api/types/events"
 	"github.com/docker/docker/api/types/filters"
 	"github.com/docker/docker/client"
@@ -103,15 +104,42 @@ func (m *Manager) ConnInfo(ctx context.Context) Conn {
 	return Conn{
 		Connected: true, Version: ver, APIVersion: ping.APIVersion,
 		Host: info.Name, OS: info.OSType, Arch: info.Architecture,
+		HostCPUs: info.NCPU, HostMemory: info.MemTotal,
 	}
+}
+
+type DaemonConfig struct {
+	Available       bool     `json:"available"`
+	RegistryMirrors []string `json:"registry_mirrors"`
+	HTTPProxy       string   `json:"http_proxy"`
+	HTTPSProxy      string   `json:"https_proxy"`
+	NoProxy         string   `json:"no_proxy"`
+}
+
+func (m *Manager) DaemonSettings(ctx context.Context) (DaemonConfig, error) {
+	c, err := m.raw()
+	if err != nil {
+		return DaemonConfig{}, err
+	}
+	info, err := c.Info(ctx)
+	if err != nil {
+		return DaemonConfig{}, err
+	}
+	mask := func(value string) string {
+		if strings.Contains(value, "@") {
+			return "[认证信息已隐藏]"
+		}
+		return common.Redact(value)
+	}
+	return DaemonConfig{Available: true, RegistryMirrors: append([]string{}, info.RegistryConfig.Mirrors...),
+		HTTPProxy: mask(info.HTTPProxy), HTTPSProxy: mask(info.HTTPSProxy), NoProxy: info.NoProxy}, nil
 }
 
 func redactErr(err error) string {
 	if err == nil {
 		return ""
 	}
-	s := err.Error()
-	// Docker 错误里可能带 socket 路径/URL；不含密钥形状，截断即可。
+	s := common.Redact(err.Error())
 	if len(s) > 400 {
 		s = s[:400] + "…"
 	}

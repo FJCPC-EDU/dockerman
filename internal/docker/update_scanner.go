@@ -1,0 +1,925 @@
+package docker
+
+import (
+	"context"
+	"encoding/json"
+	"errors"
+	"io"
+	"sort"
+	"strings"
+	"sync"
+	"time"
+
+	"dockerman/internal/store"
+
+	"github.com/docker/docker/api/types/image"
+	"github.com/docker/docker/client"
+)
+
+const (
+	updateScanStateKey  = "image_update_scan"
+	registrySettingsKey = "registry_settings"
+	maxScanRefs         = 2000
+	scanWorkers         = 4
+)
+
+type ImageUpdateResult struct {
+	Ref             string `json:"ref"`
+	ImageID         string `json:"image_id"`
+	RemoteImageID   string `json:"remote_image_id"`
+	UpdateAvailable *bool  `json:"update_available"`
+	Status          string `json:"status"`
+	CheckedAt       int64  `json:"checked_at"`
+	Error           string `json:"error"`
+}
+
+type ScanSettings struct {
+	Enabled         bool `json:"enabled"`
+	IntervalMinutes int  `json:"interval_minutes"`
+}
+
+type UpdateScanState struct {
+	Settings   ScanSettings        `json:"settings"`
+	Scanning   bool                `json:"scanning"`
+	StartedAt  *int64              `json:"started_at"`
+	LastScanAt *int64              `json:"last_scan_at"`
+	NextScanAt *int64              `json:"next_scan_at"`
+	Results    []ImageUpdateResult `json:"results"`
+	Error      string              `json:"error"`
+}
+
+// UpdateScanner owns its own lifecycle; it never changes daemon configuration.
+// Scan and Pull share a gate so a scan cannot compare a tag being replaced by this scanner.
+type UpdateScanner struct {
+	dm *Manager
+	db *store.DB
+
+	mu       sync.Mutex
+	state    UpdateScanState
+	registry RegistrySettings
+	next     time.Time
+	running  bool
+	stopping bool
+	wake     chan struct{}
+	gate     chan struct{}
+
+	lifecycleMu sync.Mutex
+	cancel      context.CancelFunc
+	done        chan struct{}
+	workCancel  context.CancelFunc
+	workDone    chan struct{}
+}
+
+func NewUpdateScanner(dm *Manager, db *store.DB) *UpdateScanner {
+	s := &UpdateScanner{
+		dm: dm, db: db,
+		state:    UpdateScanState{Settings: ScanSettings{Enabled: true, IntervalMinutes: 60}, Results: []ImageUpdateResult{}},
+		registry: RegistrySettings{DockerHubMirrors: []string{}, GHCRMirrors: []string{}},
+		wake:     make(chan struct{}, 1), gate: make(chan struct{}, 1),
+	}
+	if db == nil {
+		s.state.Error = "scanner database is unavailable"
+		return s
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+	defer cancel()
+	load := func(key string, out any) error {
+		value, err := db.Setting(ctx, key)
+		if err != nil || value == "" {
+			return err
+		}
+		if len(value) > registryBodyLimit {
+			return errors.New("saved scanner JSON exceeds 4 MiB")
+		}
+		return json.Unmarshal([]byte(value), out)
+	}
+	loaded := cloneUpdateScanState(s.state)
+	if err := load(updateScanStateKey, &loaded); err != nil {
+		s.state.Error = "load scan state: " + redactRegistryMessage(err.Error())
+	} else if err := validateScanSettings(loaded.Settings); err != nil {
+		s.state.Error = "saved scan settings are invalid"
+	} else {
+		loaded.Results = validatedStoredResults(loaded.Results)
+		loaded.Scanning, loaded.StartedAt, loaded.NextScanAt = false, nil, nil
+		loaded.Error = redactRegistryMessage(loaded.Error)
+		s.state = loaded
+	}
+	settings := s.registry
+	if err := load(registrySettingsKey, &settings); err != nil {
+		s.state.Error = "load registry settings: " + redactRegistryMessage(err.Error())
+	} else if normalized, err := normalizeRegistrySettings(settings); err != nil {
+		s.state.Error = "saved registry settings are invalid"
+	} else {
+		s.registry = normalized
+	}
+	return s
+}
+
+func validateScanSettings(in ScanSettings) error {
+	if in.IntervalMinutes < 1 || in.IntervalMinutes > 10080 {
+		return errors.New("interval_minutes must be between 1 and 10080")
+	}
+	return nil
+}
+
+func cloneUpdateScanState(in UpdateScanState) UpdateScanState {
+	out := in
+	out.Results = append([]ImageUpdateResult{}, in.Results...)
+	for i := range out.Results {
+		if value := out.Results[i].UpdateAvailable; value != nil {
+			copy := *value
+			out.Results[i].UpdateAvailable = &copy
+		}
+	}
+	for _, pair := range []struct {
+		in  *int64
+		out **int64
+	}{{in.StartedAt, &out.StartedAt}, {in.LastScanAt, &out.LastScanAt}, {in.NextScanAt, &out.NextScanAt}} {
+		if pair.in != nil {
+			copy := *pair.in
+			*pair.out = &copy
+		}
+	}
+	return out
+}
+
+func boundedScanResults(in []ImageUpdateResult) []ImageUpdateResult {
+	sort.Slice(in, func(i, j int) bool {
+		if in[i].CheckedAt != in[j].CheckedAt {
+			return in[i].CheckedAt > in[j].CheckedAt
+		}
+		return in[i].Ref < in[j].Ref
+	})
+	seen := map[string]bool{}
+	out := make([]ImageUpdateResult, 0, min(len(in), maxScanRefs))
+	for _, result := range in {
+		if seen[result.Ref] {
+			continue
+		}
+		seen[result.Ref] = true
+		out = append(out, result)
+		if len(out) == maxScanRefs {
+			break
+		}
+	}
+	return out
+}
+
+func validatedStoredResults(in []ImageUpdateResult) []ImageUpdateResult {
+	out := make([]ImageUpdateResult, 0, min(len(in), maxScanRefs))
+	for _, result := range in {
+		if validSHA256(result.Ref) {
+			result.ImageID, result.RemoteImageID, result.Status, result.UpdateAvailable = result.Ref, "", "untagged", nil
+		} else {
+			ref, err := normalizeImageReference(result.Ref)
+			if err != nil {
+				continue
+			}
+			result.Ref = ref.ref
+			if result.ImageID != "" && !validSHA256(result.ImageID) {
+				result.ImageID = ""
+			}
+			if result.RemoteImageID != "" && !validSHA256(result.RemoteImageID) {
+				result.RemoteImageID = ""
+			}
+			switch {
+			case ref.pinned:
+				result.Status, result.UpdateAvailable = "pinned", nil
+			case result.Status == "current" || result.Status == "update":
+				if result.ImageID == "" || result.RemoteImageID == "" || result.UpdateAvailable == nil {
+					result.Status, result.UpdateAvailable = "unknown", nil
+				} else {
+					changed := result.ImageID != result.RemoteImageID
+					result.UpdateAvailable = &changed
+					result.Status = "current"
+					if changed {
+						result.Status = "update"
+					}
+				}
+			default:
+				result.Status, result.UpdateAvailable = "unknown", nil
+			}
+		}
+		result.Error = redactRegistryMessage(result.Error)
+		out = append(out, result)
+	}
+	return boundedScanResults(out)
+}
+
+func (s *UpdateScanner) State() UpdateScanState {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return cloneUpdateScanState(s.state)
+}
+
+func (s *UpdateScanner) RegistrySettings() RegistrySettings {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	out := s.registry
+	out.DockerHubMirrors = append([]string{}, out.DockerHubMirrors...)
+	out.GHCRMirrors = append([]string{}, out.GHCRMirrors...)
+	return out
+}
+
+func (s *UpdateScanner) SaveRegistrySettings(ctx context.Context, in RegistrySettings) error {
+	normalized, err := normalizeRegistrySettings(in)
+	if err != nil {
+		return err
+	}
+	ctx, cancel := context.WithTimeout(ctx, 5*time.Second)
+	defer cancel()
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if s.db == nil {
+		return errors.New("scanner database is unavailable")
+	}
+	if err := s.db.SetJSON(ctx, registrySettingsKey, normalized); err != nil {
+		return errors.New("save registry settings: " + redactRegistryMessage(err.Error()))
+	}
+	s.registry = normalized
+	return nil
+}
+
+func unixTimePointer(t time.Time) *int64 {
+	if t.IsZero() {
+		return nil
+	}
+	value := t.Unix()
+	return &value
+}
+
+func (s *UpdateScanner) SaveScanSettings(ctx context.Context, in ScanSettings) error {
+	if err := validateScanSettings(in); err != nil {
+		return err
+	}
+	ctx, cancel := context.WithTimeout(ctx, 5*time.Second)
+	defer cancel()
+	s.mu.Lock()
+	if s.db == nil {
+		s.mu.Unlock()
+		return errors.New("scanner database is unavailable")
+	}
+	next := s.next
+	if !in.Enabled || !s.running || s.workDone != nil {
+		next = time.Time{}
+	} else if !s.state.Settings.Enabled || s.state.Settings.IntervalMinutes != in.IntervalMinutes || next.IsZero() {
+		next = time.Now().Add(time.Duration(in.IntervalMinutes) * time.Minute)
+	}
+	candidate := cloneUpdateScanState(s.state)
+	candidate.Settings, candidate.NextScanAt = in, unixTimePointer(next)
+	if err := s.saveStateLocked(ctx, candidate); err != nil {
+		s.mu.Unlock()
+		return err
+	}
+	s.state.Settings, s.state.NextScanAt, s.next = in, candidate.NextScanAt, next
+	s.mu.Unlock()
+	s.notify()
+	return nil
+}
+
+func (s *UpdateScanner) saveStateLocked(ctx context.Context, state UpdateScanState) error {
+	if s.db == nil {
+		return errors.New("scanner database is unavailable")
+	}
+	state.Scanning = false // In-flight work is never replayed after process restart.
+	if err := s.db.SetJSON(ctx, updateScanStateKey, state); err != nil {
+		return errors.New("save scan state: " + redactRegistryMessage(err.Error()))
+	}
+	return nil
+}
+
+func (s *UpdateScanner) notify() {
+	select {
+	case s.wake <- struct{}{}:
+	default:
+	}
+}
+
+func (s *UpdateScanner) scheduleAfterLocked(now time.Time) {
+	s.next = time.Time{}
+	if s.running && !s.stopping && s.state.Settings.Enabled {
+		s.next = now.Add(time.Duration(s.state.Settings.IntervalMinutes) * time.Minute)
+	}
+	s.state.NextScanAt = unixTimePointer(s.next)
+}
+
+func (s *UpdateScanner) Start(ctx context.Context, refs func(context.Context) ([]string, error)) {
+	s.lifecycleMu.Lock()
+	defer s.lifecycleMu.Unlock()
+	if ctx.Err() != nil {
+		return
+	}
+	s.mu.Lock()
+	if s.running {
+		s.mu.Unlock()
+		return
+	}
+	runCtx, cancel := context.WithCancel(ctx)
+	done := make(chan struct{})
+	s.cancel, s.done, s.running, s.stopping = cancel, done, true, false
+	s.next = time.Time{}
+	if s.state.Settings.Enabled && s.workDone == nil {
+		s.next = time.Now()
+	}
+	s.state.NextScanAt = unixTimePointer(s.next)
+	s.mu.Unlock()
+	go s.run(runCtx, done, refs)
+}
+
+func (s *UpdateScanner) Stop() {
+	s.lifecycleMu.Lock()
+	defer s.lifecycleMu.Unlock()
+	s.mu.Lock()
+	s.stopping = true
+	cancel, done, workCancel, workDone := s.cancel, s.done, s.workCancel, s.workDone
+	s.next, s.state.NextScanAt = time.Time{}, nil
+	s.mu.Unlock()
+	if cancel != nil {
+		cancel()
+	}
+	if workCancel != nil {
+		workCancel()
+	}
+	s.notify()
+	if done != nil {
+		<-done
+	}
+	if workDone != nil {
+		<-workDone
+	}
+	s.mu.Lock()
+	s.running, s.cancel, s.done = false, nil, nil
+	s.mu.Unlock()
+}
+
+func (s *UpdateScanner) run(ctx context.Context, done chan struct{}, refs func(context.Context) ([]string, error)) {
+	defer func() {
+		s.mu.Lock()
+		s.running, s.cancel, s.next, s.state.NextScanAt = false, nil, time.Time{}, nil
+		s.mu.Unlock()
+		close(done)
+	}()
+	for {
+		s.mu.Lock()
+		next := s.next
+		s.mu.Unlock()
+		var timer *time.Timer
+		var tick <-chan time.Time
+		if !next.IsZero() {
+			timer = time.NewTimer(time.Until(next))
+			tick = timer.C
+		}
+		select {
+		case <-ctx.Done():
+			if timer != nil {
+				timer.Stop()
+			}
+			return
+		case <-s.wake:
+			if timer != nil {
+				timer.Stop()
+			}
+			continue
+		case <-tick:
+		}
+		s.mu.Lock()
+		due := !s.stopping && s.state.Settings.Enabled && !s.next.IsZero() && !s.next.After(time.Now())
+		if due {
+			s.next, s.state.NextScanAt = time.Time{}, nil
+		}
+		s.mu.Unlock()
+		if !due {
+			continue
+		}
+		var extra []string
+		var err error
+		if refs != nil {
+			lookupCtx, cancel := context.WithTimeout(ctx, registryTimeout)
+			extra, err = refs(lookupCtx)
+			cancel()
+		}
+		if err != nil {
+			s.backgroundFailure(err)
+			continue
+		}
+		s.mu.Lock()
+		allowed := s.state.Settings.Enabled && !s.stopping
+		s.mu.Unlock()
+		if allowed {
+			_ = s.Scan(ctx, extra, nil)
+		}
+	}
+}
+
+func (s *UpdateScanner) backgroundFailure(err error) {
+	s.mu.Lock()
+	if s.workDone != nil {
+		s.mu.Unlock()
+		return // A concurrent manual scan/pull now owns the state and next deadline.
+	}
+	s.state.Error = "resolve Compose image references: " + redactRegistryMessage(err.Error())
+	s.state.LastScanAt = unixTimePointer(time.Now())
+	s.scheduleAfterLocked(time.Now())
+	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+	if saveErr := s.saveStateLocked(ctx, s.state); saveErr != nil {
+		s.state.Error += "; " + saveErr.Error()
+	}
+	cancel()
+	s.mu.Unlock()
+	s.notify()
+}
+
+func (s *UpdateScanner) beginWork(ctx context.Context, scanning, wait bool) (context.Context, func(), error) {
+	if wait {
+		select {
+		case s.gate <- struct{}{}:
+		case <-ctx.Done():
+			return nil, nil, ctx.Err()
+		}
+	} else {
+		select {
+		case s.gate <- struct{}{}:
+		default:
+			return nil, nil, errors.New("image scan or pull is already running")
+		}
+	}
+	s.mu.Lock()
+	if s.stopping || ctx.Err() != nil {
+		s.mu.Unlock()
+		<-s.gate
+		if ctx.Err() != nil {
+			return nil, nil, ctx.Err()
+		}
+		return nil, nil, errors.New("image scanner is stopped")
+	}
+	workCtx, cancel := context.WithCancel(ctx)
+	done := make(chan struct{})
+	s.workCancel, s.workDone = cancel, done
+	s.next, s.state.NextScanAt = time.Time{}, nil
+	if scanning {
+		s.state.Scanning, s.state.StartedAt, s.state.Error = true, unixTimePointer(time.Now()), ""
+	}
+	s.mu.Unlock()
+	s.notify()
+	finish := func() {
+		cancel()
+		s.mu.Lock()
+		s.workCancel, s.workDone = nil, nil
+		if scanning {
+			s.state.Scanning = false
+		}
+		s.scheduleAfterLocked(time.Now())
+		s.mu.Unlock()
+		close(done)
+		<-s.gate
+		s.notify()
+	}
+	return workCtx, finish, nil
+}
+
+func (s *UpdateScanner) putResultLocked(result ImageUpdateResult) {
+	for i := range s.state.Results {
+		if s.state.Results[i].Ref == result.Ref {
+			s.state.Results[i] = result
+			return
+		}
+	}
+	if len(s.state.Results) < maxScanRefs {
+		s.state.Results = append(s.state.Results, result)
+		return
+	}
+	oldest := 0
+	for i := range s.state.Results {
+		if s.state.Results[i].CheckedAt < s.state.Results[oldest].CheckedAt {
+			oldest = i
+		}
+	}
+	s.state.Results[oldest] = result
+}
+
+type imageScanTarget struct {
+	key     string
+	ref     imageReference
+	imageID string
+	status  string
+	err     string
+	extra   bool
+}
+
+func addContainerSource(sources map[string]map[string]bool, ref, id string) {
+	if sources[ref] == nil {
+		sources[ref] = map[string]bool{}
+	}
+	sources[ref][id] = true
+}
+
+func (s *UpdateScanner) scanTargets(ctx context.Context, c *client.Client, extraRefs []string) ([]imageScanTarget, error) {
+	if len(extraRefs) > maxScanRefs {
+		return nil, errors.New("at most 2000 extra image references per scan")
+	}
+	images, err := s.dm.ListImages(ctx)
+	if err != nil {
+		return nil, errors.New("list local images: " + redactRegistryMessage(err.Error()))
+	}
+	targets := map[string]imageScanTarget{}
+	for _, img := range images {
+		validTags := 0
+		for _, tag := range img.RepoTags {
+			ref, err := normalizeImageReference(tag)
+			if err != nil {
+				continue
+			}
+			validTags++
+			target := imageScanTarget{key: ref.ref, ref: ref, imageID: img.ID}
+			if old, exists := targets[ref.ref]; exists && old.imageID != img.ID {
+				target.imageID, target.err = "", "local tag maps to multiple image IDs"
+			}
+			targets[ref.ref] = target
+		}
+		if validTags == 0 && validSHA256(img.ID) {
+			targets[img.ID] = imageScanTarget{key: img.ID, imageID: img.ID, status: "untagged", err: "untagged image has no comparable registry tag"}
+		}
+	}
+	for _, raw := range extraRefs {
+		ref, err := normalizeImageReference(raw)
+		if err != nil {
+			return nil, errors.New("invalid Compose image reference")
+		}
+		target := targets[ref.ref]
+		target.key, target.ref, target.extra = ref.ref, ref, true
+		targets[ref.ref] = target
+	}
+	containers, containerErr := s.dm.ListContainers(ctx)
+	sources := map[string]map[string]bool{}
+	missing := map[string]bool{}
+	for key, target := range targets {
+		if target.extra && target.imageID == "" {
+			missing[key] = true
+		}
+	}
+	for _, row := range containers {
+		configured, refErr := normalizeImageReference(row.Image)
+		if refErr == nil {
+			addContainerSource(sources, configured.ref, row.ImageID)
+		}
+		// Docker replaces summary.Image with the old ID when a configured tag is moved or removed.
+		needsInspect := refErr != nil && len(targets) > 0
+		for key := range missing {
+			wanted := targets[key].ref
+			if refErr != nil || configured.pinned && configured.domain == wanted.domain && configured.repository == wanted.repository {
+				needsInspect = true
+				break
+			}
+		}
+		if !needsInspect || ctx.Err() != nil {
+			continue
+		}
+		lookupCtx, cancel := context.WithTimeout(ctx, registryTimeout)
+		actual, inspectErr := c.ContainerInspect(lookupCtx, row.ID)
+		cancel()
+		if inspectErr != nil || actual.ContainerJSONBase == nil || actual.Config == nil || actual.Image != row.ImageID {
+			containerErr = errors.New("current container/image association is unavailable")
+			continue
+		}
+		if configured, err := normalizeImageReference(actual.Config.Image); err == nil {
+			addContainerSource(sources, configured.ref, actual.Image)
+		}
+	}
+	out := make([]imageScanTarget, 0, len(targets))
+	for key, target := range targets {
+		if ids := sources[key]; len(ids) == 1 {
+			for id := range ids {
+				target.imageID = id
+				if !validSHA256(id) {
+					target.imageID, target.err = "", "current container image ID is invalid"
+				}
+			}
+		} else if len(ids) > 1 {
+			target.imageID, target.err = "", "configured reference maps to multiple current container image IDs"
+		}
+		if containerErr != nil && target.status != "untagged" {
+			target.imageID, target.err = "", "current container/image association is unavailable"
+		}
+		out = append(out, target)
+	}
+	sort.Slice(out, func(i, j int) bool { return out[i].key < out[j].key })
+	if len(out) > maxScanRefs {
+		return out[:maxScanRefs], errors.New("scan limited to 2000 references; other prior results remain until cache limit")
+	}
+	if containerErr != nil {
+		return out, errors.New("list current container associations: " + redactRegistryMessage(containerErr.Error()))
+	}
+	return out, nil
+}
+
+func checkImageUpdate(ctx context.Context, c *client.Client, registry *registryClient, settings RegistrySettings, platform registryPlatform, platformErr error, target imageScanTarget) ImageUpdateResult {
+	result := ImageUpdateResult{Ref: target.key, ImageID: target.imageID, Status: "unknown", Error: target.err}
+	if !validSHA256(result.ImageID) {
+		result.ImageID = ""
+	}
+	if target.status == "untagged" {
+		result.Status, result.CheckedAt = "untagged", time.Now().Unix()
+		return result
+	}
+	if !validSHA256(result.ImageID) && result.Error == "" {
+		lookupCtx, cancel := context.WithTimeout(ctx, registryTimeout)
+		local, _, err := c.ImageInspectWithRaw(lookupCtx, target.ref.ref)
+		cancel()
+		if err == nil && validSHA256(local.ID) {
+			result.ImageID = local.ID // Engine resolves tags or exact RepoDigests; repository-only guesses are not used.
+		} else {
+			result.ImageID, result.Error = "", "local configured image identity is unavailable"
+		}
+	}
+	if target.ref.pinned {
+		result.Status, result.CheckedAt = "pinned", time.Now().Unix()
+		return result
+	}
+	if platformErr != nil {
+		result.Error, result.CheckedAt = "Docker Engine platform is unavailable: "+redactRegistryMessage(platformErr.Error()), time.Now().Unix()
+		return result
+	}
+	identity, err := registry.resolve(ctx, target.ref, settings, platform)
+	result.CheckedAt = time.Now().Unix()
+	if err != nil {
+		result.Error = redactRegistryMessage(err.Error())
+		return result
+	}
+	result.RemoteImageID = identity.imageID
+	if result.Error != "" || !validSHA256(result.ImageID) {
+		return result
+	}
+	changed := result.ImageID != result.RemoteImageID
+	result.UpdateAvailable, result.Status = &changed, "current"
+	if changed {
+		result.Status = "update"
+	}
+	return result
+}
+
+func (s *UpdateScanner) Scan(ctx context.Context, extraRefs []string, emit func(string)) (err error) {
+	ctx, finish, err := s.beginWork(ctx, true, false)
+	if err != nil {
+		return err
+	}
+	defer finish()
+	defer func() {
+		s.mu.Lock()
+		s.state.LastScanAt = unixTimePointer(time.Now())
+		if err != nil {
+			s.state.Error = redactRegistryMessage(err.Error())
+		}
+		s.state.Results = boundedScanResults(s.state.Results)
+		s.scheduleAfterLocked(time.Now())
+		saveCtx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+		if saveErr := s.saveStateLocked(saveCtx, s.state); saveErr != nil {
+			s.state.Error = saveErr.Error()
+			if err == nil {
+				err = saveErr
+			}
+		}
+		cancel()
+		s.mu.Unlock()
+		s.notify()
+	}()
+	if s.dm == nil {
+		return errors.New("Docker manager is unavailable")
+	}
+	c, err := s.dm.raw()
+	if err != nil {
+		return errors.New(redactRegistryMessage(err.Error()))
+	}
+	targets, inventoryErr := s.scanTargets(ctx, c, extraRefs)
+	if targets == nil && inventoryErr != nil {
+		return inventoryErr
+	}
+	settings := s.RegistrySettings()
+	registry, err := newRegistryClient(settings)
+	if err != nil {
+		return err
+	}
+	defer registry.transport.CloseIdleConnections()
+	infoCtx, cancel := context.WithTimeout(ctx, registryTimeout)
+	info, platformErr := c.Info(infoCtx)
+	cancel()
+	var platform registryPlatform
+	if platformErr == nil {
+		platform, platformErr = engineRegistryPlatform(info.OSType, info.Architecture)
+	}
+	jobs := make(chan imageScanTarget)
+	var workers sync.WaitGroup
+	var emitMu sync.Mutex
+	for i := 0; i < scanWorkers; i++ {
+		workers.Add(1)
+		go func() {
+			defer workers.Done()
+			for target := range jobs {
+				result := checkImageUpdate(ctx, c, registry, settings, platform, platformErr, target)
+				s.mu.Lock()
+				s.putResultLocked(result)
+				s.mu.Unlock()
+				if emit != nil {
+					emitMu.Lock()
+					emit(redactRegistryMessage(result.Ref + ": " + result.Status + " " + result.Error))
+					emitMu.Unlock()
+				}
+			}
+		}()
+	}
+	for _, target := range targets {
+		select {
+		case jobs <- target:
+		case <-ctx.Done():
+			close(jobs)
+			workers.Wait()
+			return ctx.Err()
+		}
+	}
+	close(jobs)
+	workers.Wait()
+	if ctx.Err() != nil {
+		return ctx.Err()
+	}
+	return inventoryErr
+}
+
+func streamScannerPull(ctx context.Context, c *client.Client, ref, platform string, emit func(string)) error {
+	r, err := c.ImagePull(ctx, ref, image.PullOptions{Platform: platform})
+	if err != nil {
+		return errors.New("daemon image pull: " + redactRegistryMessage(err.Error()))
+	}
+	defer r.Close()
+	limited := &io.LimitedReader{R: r, N: (8 << 20) + 1}
+	decoder := json.NewDecoder(limited)
+	last, emitted := "", 0
+	for {
+		var event struct {
+			Status      string `json:"status"`
+			ID          string `json:"id"`
+			Progress    string `json:"progress"`
+			Error       string `json:"error"`
+			ErrorDetail struct {
+				Message string `json:"message"`
+			} `json:"errorDetail"`
+		}
+		err := decoder.Decode(&event)
+		if limited.N <= 0 {
+			return errors.New("daemon pull progress exceeds 8 MiB")
+		}
+		if err == io.EOF {
+			return nil
+		}
+		if err != nil {
+			return errors.New("daemon pull progress: " + redactRegistryMessage(err.Error()))
+		}
+		if event.Error != "" || event.ErrorDetail.Message != "" {
+			return errors.New("daemon image pull: " + redactRegistryMessage(event.Error+" "+event.ErrorDetail.Message))
+		}
+		line := redactRegistryMessage(strings.TrimSpace(event.Status + " " + event.ID + " " + event.Progress))
+		if line != "" && line != last && emit != nil && emitted < 256 {
+			emit(line)
+			last, emitted = line, emitted+1
+		}
+	}
+}
+
+func (s *UpdateScanner) PullImage(ctx context.Context, raw string, emit func(string)) (err error) {
+	ref, err := normalizeImageReference(raw)
+	if err != nil {
+		return err
+	}
+	ctx, finish, err := s.beginWork(ctx, false, true)
+	if err != nil {
+		return err
+	}
+	defer finish()
+	ctx, cancel := context.WithTimeout(ctx, 20*time.Minute)
+	defer cancel()
+	send := func(line string) {
+		if emit != nil {
+			emit(redactRegistryMessage(line))
+		}
+	}
+	if s.dm == nil {
+		return errors.New("Docker manager is unavailable")
+	}
+	c, err := s.dm.raw()
+	if err != nil {
+		return errors.New(redactRegistryMessage(err.Error()))
+	}
+	settings := s.RegistrySettings()
+	registry, err := newRegistryClient(settings)
+	if err != nil {
+		return err
+	}
+	defer registry.transport.CloseIdleConnections()
+	infoCtx, infoCancel := context.WithTimeout(ctx, registryTimeout)
+	info, platformErr := c.Info(infoCtx)
+	infoCancel()
+	var platform registryPlatform
+	if platformErr == nil {
+		platform, platformErr = engineRegistryPlatform(info.OSType, info.Architecture)
+	}
+	routes := registryRoutes(ref, settings)
+	var origin registryIdentity
+	if platformErr == nil {
+		origin, _ = registry.resolveRoute(ctx, routes[len(routes)-1], platform)
+	}
+	var last error
+	for _, route := range routes {
+		if ctx.Err() != nil {
+			return ctx.Err()
+		}
+		identity := registryIdentity{}
+		if platformErr == nil {
+			if route.original && origin.imageID != "" {
+				identity = origin
+			} else {
+				identity, _ = registry.resolveRoute(ctx, route, platform)
+			}
+		}
+		expected := origin.imageID
+		if expected == "" {
+			expected = identity.imageID
+		}
+		if origin.imageID != "" && identity.imageID != "" && origin.imageID != identity.imageID {
+			last = errors.New("mirror config differs from verified original registry; original tag was preserved")
+			send(last.Error())
+			continue
+		}
+		pullRoute := route
+		if identity.manifestDigest != "" {
+			pullRoute.selector = identity.manifestDigest // Pull immutable metadata checked above, then tag by actual config ID.
+		}
+		pullRef := pullRoute.pullRef()
+		pullPlatform := ""
+		if platformErr == nil {
+			pullPlatform = platform.pullPlatform()
+		}
+		send("daemon pull " + pullRef + "; application HTTP proxy is only used for registry checks")
+		if err := streamScannerPull(ctx, c, pullRef, pullPlatform, send); err != nil {
+			last = err
+			send(err.Error())
+			continue
+		}
+		pulled, _, err := c.ImageInspectWithRaw(ctx, pullRef)
+		if err != nil || !validSHA256(pulled.ID) {
+			last = errors.New("pulled image config identity is unavailable; original tag was not changed by retagging")
+			send(last.Error())
+			continue
+		}
+		if expected != "" && pulled.ID != expected {
+			last = errors.New("pulled config ID differs from registry metadata; original tag was not changed by retagging")
+			send(last.Error())
+			continue
+		}
+		if !ref.pinned && pullRef != ref.ref {
+			if err := c.ImageTag(ctx, pulled.ID, ref.ref); err != nil {
+				return errors.New("restore original image tag: " + redactRegistryMessage(err.Error()))
+			}
+		}
+		result := ImageUpdateResult{Ref: ref.ref, ImageID: pulled.ID, RemoteImageID: expected, Status: "unknown", Error: "registry identity is unknown; daemon pull and local config ID were verified"}
+		if ref.pinned {
+			result.Status, result.Error = "pinned", ""
+		} else {
+			targets, associationErr := s.scanTargets(ctx, c, []string{ref.ref})
+			for _, target := range targets {
+				if target.key == ref.ref {
+					if validSHA256(target.imageID) {
+						result.ImageID = target.imageID
+					}
+					if target.err != "" {
+						associationErr = errors.New(target.err)
+						result.ImageID = ""
+					}
+					break
+				}
+			}
+			if associationErr != nil {
+				result.Error = "pulled image; current configured identity is unknown: " + redactRegistryMessage(associationErr.Error())
+			} else if expected != "" {
+				changed := result.ImageID != expected
+				result.Status, result.Error, result.UpdateAvailable = "current", "", &changed
+				if changed {
+					result.Status = "update" // Pulling a tag does not recreate containers still using the old config ID.
+				}
+			}
+		}
+		result.CheckedAt = time.Now().Unix()
+		s.mu.Lock()
+		s.putResultLocked(result)
+		s.state.Results = boundedScanResults(s.state.Results)
+		if err := s.saveStateLocked(ctx, s.state); err != nil {
+			s.state.Error = err.Error()
+			s.mu.Unlock()
+			return errors.New("image was pulled/tagged, but " + err.Error())
+		}
+		s.mu.Unlock()
+		send("pulled " + ref.ref + " config=" + pulled.ID + " status=" + result.Status)
+		return nil
+	}
+	if last == nil {
+		last = errors.New("no image source succeeded")
+	}
+	return last
+}
