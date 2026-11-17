@@ -110,8 +110,8 @@ export default function Volumes() {
     { key: 'name', title: '名称', render: (v) => <Copyable value={v.name} truncate={28} />, sortValue: (v) => v.name },
     { key: 'driver', title: '驱动', render: (v) => v.driver || '—' },
     { key: 'labels', title: '标签', render: (v) => Object.keys(v.labels ?? {}).length ? <span className="text-muted small">{Object.entries(v.labels ?? {}).map(([k, val]) => `${k}=${val}`).join(' · ')}</span> : <span className="text-muted">无</span> },
-    { key: 'created', title: '创建时间', render: (v) => fmtTime(v.created), sortValue: (v) => v.created },
-    { key: 'size', title: '大小', render: (v) => v.size_unknown ? '未知' : fmtBytes(v.size), sortValue: (v) => v.size_unknown ? -1 : v.size ?? -1 },
+    { key: 'created', title: '创建时间', render: (v) => fmtTime(v.created), sortValue: (v) => v.created > 0 ? v.created : null },
+    { key: 'size', title: '大小', render: (v) => v.size_unknown ? '未知' : fmtBytes(v.size), sortValue: (v) => v.size_unknown ? null : v.size },
     { key: 'ref', title: '引用容器', render: (v) => <div className="cell-stack"><StatusTag value={references(v) > 0} label={references(v) > 0 ? `${references(v)} 个引用` : '无引用'} />{(v.used_by ?? []).length > 0 && <span className="text-muted small">{(v.used_by ?? []).join('、')}</span>}</div> },
     { key: 'actions', title: '操作', render: (v) => <div className="row-actions wrap" onClick={(e) => e.stopPropagation()}><button type="button" className="btn btn-secondary btn-xs" onClick={() => setDetailName(v.name)}>详情</button><button type="button" className="btn btn-danger btn-xs" disabled={busy || !!confirmTarget} onClick={() => void askDelete(v)}>删除</button></div> },
   ]

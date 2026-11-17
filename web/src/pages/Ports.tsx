@@ -11,10 +11,26 @@ const KIND_LABELS: Record<string, string> = {
   config: '仅配置（config）',
 }
 
+export function visiblePortRows(rows: PortRow[]): PortRow[] {
+  return rows.filter((r) => !(r.host_ip || '').includes(':'))
+}
+
+export function validPort(port: number): number | null {
+  return Number.isInteger(port) && port >= 1 && port <= 65535 ? port : null
+}
+
+export function hostPort(r: PortRow): string {
+  const port = validPort(r.host_port)
+  return port === null ? '—' : `${r.host_ip || '—'}:${port}`
+}
+
+export function portMapping(r: PortRow): string {
+  return `${hostPort(r)} -> ${validPort(r.container_port) ?? '—'}/${r.protocol || '—'}`
+}
+
 export default function Ports() {
   const list = useLoad<PortsResp>(() => api.get<PortsResp>('/api/ports'))
   const listError = list.error ?? (list.data && (!list.data.connected || list.data.error) ? new ApiError(503, list.data.error || 'Docker 未连接') : null)
-  const host = (r: PortRow) => r.host_port > 0 ? `${r.host_ip.includes(':') ? `[${r.host_ip}]` : r.host_ip || '—'}:${r.host_port}` : '—'
 
   const filters: Array<TableFilter<PortRow>> = [
     {
@@ -45,22 +61,22 @@ export default function Ports() {
 
   const columns: Array<Column<PortRow>> = [
     {
-      key: 'host', title: '宿主机 IP / 端口',
-      render: (r) => (
-        <div className="cell-stack">
-          <span className="mono">{host(r)}</span>
-          <span className="text-muted small">{r.state === 'running' ? '容器运行中' : '容器未运行，不标为监听'}</span>
-        </div>
-      ),
-      sortValue: (r) => `${r.host_ip}:${r.host_port}`,
-    },
-    { key: 'container_port', title: '容器端口', render: (r) => <span className="mono">{r.container_port || '—'}</span>, sortValue: (r) => r.container_port },
-    { key: 'protocol', title: '协议', render: (r) => <span className="mono">{(r.protocol || '—').toUpperCase()}</span> },
-    {
       key: 'container', title: '容器',
       render: (r) => <><Link className="link-btn" to={`/containers${qs({ id: r.container_id })}`}>{r.container_name}</Link><div className="cell-sub"><Copyable value={r.container_id} truncate={12} /></div></>,
       sortValue: (r) => r.container_name,
     },
+    {
+      key: 'host', title: '宿主机 IP / 端口',
+      render: (r) => (
+        <div className="cell-stack">
+          <span className="mono">{hostPort(r)}</span>
+          <span className="text-muted small">{r.state === 'running' ? '容器运行中' : '容器未运行，不标为监听'}</span>
+        </div>
+      ),
+      sortValue: (r) => validPort(r.host_port) ?? Number.NaN,
+    },
+    { key: 'container_port', title: '容器端口', render: (r) => <span className="mono">{validPort(r.container_port) ?? '—'}</span>, sortValue: (r) => validPort(r.container_port) ?? Number.NaN },
+    { key: 'protocol', title: '协议', render: (r) => <span className="mono">{(r.protocol || '—').toUpperCase()}</span> },
     {
       key: 'project', title: 'Compose 项目 / 服务',
       render: (r) => r.project ? <Link className="link-btn" to={`/compose${qs({ project: r.project })}`}>{r.project}{r.service ? ` / ${r.service}` : ''}</Link> : <span className="text-muted">—</span>,
@@ -80,7 +96,7 @@ export default function Ports() {
       key: 'actions', title: '操作',
       render: (r) => (
         <div className="row-actions">
-          <Copyable value={`${host(r)} -> ${r.container_port || '—'}/${r.protocol || '—'}`} label="复制映射" />
+          <Copyable value={portMapping(r)} label="复制映射" />
         </div>
       ),
     },
@@ -100,20 +116,20 @@ export default function Ports() {
       </div>
 
       <div className="two-col"><div className="callout callout-warn">
-        <strong>数据边界：</strong>本表<strong>仅 Docker 容器端口视图</strong>，不覆盖宿主机上所有进程（例如 systemd、nginx、其他非 Docker 服务监听的端口）。
+        <strong>数据边界：</strong>本页<strong>仅 Docker 容器端口视图</strong>，不覆盖宿主机上所有进程（例如 systemd、nginx、其他非 Docker 服务监听的端口）。
         冲突字段只是后端基于已知信息的<strong>提示，不保证准确</strong>，也不代表实际已发生端口占用。
       </div>
       <div className="callout callout-info">
         <strong>状态语义：</strong>停止的容器其端口行 kind 为 <code>config</code>、host_port 可能为 0，<strong>不标为宿主机正在监听</strong>；
         <code>published</code> 表示已发布映射，<code>exposed</code> 仅声明容器端口。
-        使用 <strong>host 网络模式</strong>的容器没有 NAT 端口映射，本表可能不完整或不可比。
+        使用 <strong>host 网络模式</strong>的容器没有 NAT 端口映射，本页可能不完整或不可比。
         端口修改需<strong>编辑 Compose 配置并重新部署</strong>，本页仅提供配置归属跳转。
       </div></div>
 
       <section className="card-section">
         <DataTable
           columns={columns}
-          rows={list.data?.port_rows ?? null}
+          rows={list.data?.port_rows ? visiblePortRows(list.data.port_rows) : null}
           rowKey={(r) => `${r.container_id}-${r.host_ip}-${r.host_port}-${r.container_port}-${r.protocol}-${r.kind}`}
           loading={list.loading}
           error={listError}

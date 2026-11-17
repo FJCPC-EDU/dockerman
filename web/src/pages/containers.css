@@ -1,4 +1,3 @@
 .containers-page .container-actions { flex-wrap: nowrap; gap: 4px; white-space: nowrap; }
 .containers-page .container-actions > .btn { flex: 0 0 auto; padding-inline: 7px; }
-.containers-page .container-stats > p { margin: 10px 0 16px; }
-.containers-page .container-stats-value { white-space: nowrap; font-variant-numeric: tabular-nums; }
+.containers-page .container-port-mappings { display: flex; flex-wrap: wrap; gap: 4px 12px; font-variant-numeric: tabular-nums; }

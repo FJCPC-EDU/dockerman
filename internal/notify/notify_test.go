@@ -57,7 +57,7 @@ func TestDefaultConfig(t *testing.T) {
 			t.Errorf("Pref[%q] 应默认开启", k)
 		}
 	}
-	if c.Instance != "dockerman" {
+	if c.Instance != "DockerMan" {
 		t.Errorf("Instance = %q", c.Instance)
 	}
 	if c.Masked()["configured"] != false {

@@ -1,8 +1,8 @@
-<img src="web/public/dockerman-icon.svg" width="96" height="96" alt="dockerman 成年健身男人举着鲸鱼集装箱图标，八块腹肌" />
+<img src="web/public/dockerman-icon.svg" width="96" height="96" alt="DockerMan 成年健身男人举着鲸鱼集装箱图标，八块腹肌" />
 
-# dockerman
+# DockerMan
 
-**v0.4.0**：飞牛 Compose CLI 请求头适配；项目及自身更新成功后按旧 ImageID 回收无引用镜像；镜像源设置右上角逐源测试；容器单排操作与列表下默认实时统计；Compose 更新结束后重查并持久刷新更新状态。保留五套明暗主题、九个页面、缓存仪表盘和专用自身更新。
+**v0.5.0**：统一 DockerMan 品牌；主要列表改为紧凑卡片，工具栏支持排序字段、升降序及恢复原始顺序；容器直接显示端口映射，端口页隐藏 IPv6 绑定；实时资源统计移至每个 Compose 项目卡片底部，无需选择当前项目。保留五套明暗主题、九个页面、缓存仪表盘、镜像源逐源测试、飞牛 Compose CLI 适配、无引用旧镜像回收和专用自身更新。
 
 面向 Linux 单机 Docker 的中文 Web 管理器。单个 Go 进程同时提供前端静态资源与 `/api` 接口，管理**当前宿主机**的 Docker Engine；不在容器内运行 Docker daemon，也不是 Docker-in-Docker。
 
@@ -14,8 +14,8 @@
 | --- | --- |
 | 仪表盘 | 缓存快照与后台刷新、Docker 连接和镜像源/代理设置、运行容器占宿主机容量的进度条、空间占用与近期结果 |
 | 定时任务 | 五段 cron 的创建/编辑/删除/启停/立即执行、执行记录与日志 |
-| Compose 项目 | 发现、编辑 compose/.env、备份恢复、校验、部署与日志；名称旁更新标签复用镜像检查结果并一键 pull→up |
-| 容器 | 列表、详情、启停重启删除、日志、实时统计 |
+| Compose 项目 | 每项目独立卡片与单行实时资源统计；发现、编辑 compose/.env、备份恢复、校验、部署与日志；名称旁更新标签复用镜像检查结果并一键 pull→up |
+| 容器 | 资源卡片、直接端口映射、详情、启停重启删除、日志 |
 | 镜像 | 列表、真实容器引用数、详情、拉取、删除、远端更新扫描与检查周期 |
 | 数据卷 | 列表、详情、创建、删除 |
 | 端口 | Docker 容器端口映射视图与已知映射冲突提示 |
@@ -201,14 +201,14 @@ powershell -ExecutionPolicy Bypass -File scripts/verify.ps1
 
 脚本按「能跑就跑、不能跑就明确跳过」执行：`go build ./...`、`go test ./... -count=1`、`npx tsc --noEmit`、`npx vite build`（构建到 `internal/frontend/dist`）、`docker compose config -q`、`internal/frontend/dist/index.html` 非空检查，并汇总每项的 PASS/FAIL/SKIP，任一 FAIL 退出码 1。`go mod tidy` 会改 `go.mod`/`go.sum`，默认跳过并提示，只有显式加 `-AllowTidy` 才执行。
 
-## 更新 dockerman 自身
+## 更新 DockerMan 自身
 
-登录后打开右上角 **账户与关于 → 更新 dockerman**，填写目标镜像（默认 `ghcr.io/wjma-git/dockerman:latest`）。私有镜像可填写一次性仓库凭据；仅用于这次拉取，不保存到数据库或浏览器存储。
+登录后打开右上角 **账户与关于 → 检查更新**，默认检查 `ghcr.io/wjma-git/dockerman:latest`。检查只读取注册表元数据，不拉取镜像、不重建容器；比较当前运行容器的实际 ImageID 与远端对应架构的 config digest，有更新才允许确认。修改目标或凭据后必须重新检查；失败显示未知，不当作最新。私有镜像的一次性凭据只在本轮检查/更新使用，提交或关闭即清除，不保存到数据库或浏览器存储；只发给原仓库 HTTPS 与受限认证端点，不发给第三方镜像源。
 
-- 先拉取并核验新镜像，再启动独立的 `dockerman-self-update` 助手。
+- 确认时服务端再次检查目标与运行身份，变化或同镜像则拒绝执行。按核验成功镜像源的固定 manifest/index digest 拉取，并核对实际 ImageID，再启动独立的 `dockerman-self-update` 助手。
 - 助手在旧进程之外替换自身容器，保留现有真实数据挂载、端口、环境、重启策略和网络；不是重新套用示例部署文件。
 - 原容器保留为临时回滚副本；新容器健康后才删除旧容器，并检查回收无引用的旧镜像，失败则恢复旧容器。仍被其他容器引用的镜像与所有数据卷保留；清理警告不回滚已健康的新版本。
-- 界面会短暂断开；执行记录“助手已接手”不表示更新完成。界面核验应用与 Docker 就绪、助手结束以及实际构建/镜像/容器身份变化。
+- 界面会短暂断开；执行记录“助手已接手”不表示更新完成。界面核验应用与 Docker 就绪、助手结束，并要求运行的实际 ImageID 命中已检查的目标镜像；仅重建容器或版本文字变化不算成功。
 - 自动更新支持 Linux、本机 Unix socket、持久数据挂载与已启用的容器 healthcheck；其他运行方式在账户面板显示具体原因。
 - 自身更新与空间清理互斥，助手和回滚副本受保护。Docker daemon 或助手被强制终止时，保留的副本可能需要人工恢复；此回滚不撤销已经写入的数据迁移。
 
@@ -224,8 +224,9 @@ powershell -ExecutionPolicy Bypass -File scripts/verify.ps1
 - 私有注册表缺少凭据、远端访问失败或摘要异常显示未知；固定 digest 不跟踪可变 tag，无 tag 镜像单独标记。单纯 pull 不重建旧容器，仍可能提示项目待更新。
 - “Docker 连接 → 镜像源与代理”可选择 Docker Hub / GHCR 预设或自定义地址。列表参考 [Docker Hub 监控](https://status.anye.xyz/) 与 [GHCR 监控](https://status.anye.xyz/ghcr)，第三方源状态不代表长期可用保证。
 - 设置弹窗右上角“测试”使用当前草稿代理逐个检查预设、自定义和已显示的 daemon 镜像源，返回可用 / 连接失败 / 需鉴权 / 未知及耗时。最多 64 项、4 并发、每源 10 秒，不保存草稿、不下载镜像、不回退到其他源掩盖失败；测试仅证明公开 manifest HTTP 路径，不代表 daemon 实际拉取能力。
-- 这些是 **dockerman 应用配置**：HTTP 代理用于注册表元数据检查；镜像拉取由 Docker daemon 发请求，使用选定镜像源并核验后回标原引用，失败可尝试后续源。应用代理不会自动变成 daemon 全局代理；daemon 的镜像源/代理只读，此页面不改宿主机配置、不重启 Docker。
-- 容器列表下默认展示真实 CPU、内存及累计网络/IO，取消统计按钮。仅运行中容器采样，最多 4 并发，整轮结束后 3 秒继续；失败或停止保留并标注旧快照，离开页面停止续轮。现有 HTTP 请求自然收尾后才开始新列表的轮次，避免叠加请求。
+- 这些是 **DockerMan 应用配置**：HTTP 代理用于注册表元数据检查；镜像拉取由 Docker daemon 发请求，使用选定镜像源并核验后回标原引用，失败可尝试后续源。应用代理不会自动变成 daemon 全局代理；daemon 的镜像源/代理只读，此页面不改宿主机配置、不重启 Docker。
+- Compose 每个项目卡片底部直接展示一行 CPU、内存、累计网络/IO；按实际 Compose 项目标签汇总，不需点击选中项目。仅运行中容器采样，最多 4 并发，整轮结束后 3 秒继续；失败保留并标注同一容器集合的完整旧快照，容器停止或替换时不沿用不匹配的旧值。离开页面停止续轮，旧 HTTP 请求自然收尾后再开始新轮次，避免叠加请求。
+- 卡片工具栏显示排序字段与升降序，支持恢复原始顺序；数字按数值、名称按自然顺序（例如 app2 在 app10 前）排序，未知值始终排末尾。搜索、筛选、分页和危险操作确认保持可用。端口页只隐藏 IPv6 绑定，不修改 Docker 的端口配置。
 - 清理对象列表是预览快照，不是执行时冻结名单。执行时重新检查引用；类别重叠的镜像只会实际回收一次，大小可能包含共享层或未知值。
 
 ## 17. 已知边界
@@ -233,5 +234,5 @@ powershell -ExecutionPolicy Bypass -File scripts/verify.ps1
 - 容器实时日志前端采用轮询 `GET /api/containers/{id}/logs`；后端同时提供 SSE `GET /api/containers/{id}/stream`，当前界面未切到 SSE。
 - 不执行任意宿主机 Shell 命令；Compose CLI 用 `exec.CommandContext` 加独立参数数组，不拼 `sh -c`。
 - 不提供多租户、注册、复杂 RBAC、多主机管理、K8s/Swarm、插件市场、浏览器内终端。
-- 路径检查只保护 dockerman 自身的文件读写，不构成 Docker 管理权限隔离；能编辑 Compose 就能影响宿主机，请只给可信管理员使用。
+- 路径检查只保护 DockerMan 自身的文件读写，不构成 Docker 管理权限隔离；能编辑 Compose 就能影响宿主机，请只给可信管理员使用。
 - 未连接 Docker、缺少企业微信真实凭据或缺少网络时的外部集成行为，以界面显示的连接断开/模拟结果为准，不宣称已实测通过。

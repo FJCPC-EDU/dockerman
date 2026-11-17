@@ -150,6 +150,14 @@ func (f *selfUpdateFakeDocker) serve(w http.ResponseWriter, r *http.Request) {
 		w.WriteHeader(code)
 		reply(map[string]string{"message": "injected failure private-env-value TOKEN=private-env-token"})
 	}
+	if p == "/info" {
+		if f.fail == "info" {
+			fail(http.StatusInternalServerError)
+		} else {
+			reply(map[string]string{"OSType": "linux", "Architecture": "amd64"})
+		}
+		return
+	}
 	if p == "/containers/json" {
 		rows := []types.Container{}
 		for _, j := range f.containers {
@@ -571,7 +579,7 @@ func TestSelfUpdateStartPassesCredentialsOnlyToPull(t *testing.T) {
 	f, cli := newSelfUpdateDocker(t)
 	m := &Manager{cli: cli, selfID: selfUpdateOldID[:12]}
 	var logs []string
-	if err := m.StartSelfUpdate(context.Background(), selfUpdateTestRef, "registry-user", "registry-user-long-password", func(s string) { logs = append(logs, s) }); err != nil {
+	if err := m.StartSelfUpdate(context.Background(), selfUpdateTestRef, "registry-user", "registry-user-long-password", nil, func(s string) { logs = append(logs, s) }); err != nil {
 		t.Fatal(err)
 	}
 	auth, err := registry.DecodeAuthConfig(f.auth)
@@ -604,7 +612,7 @@ func TestSelfUpdateConcurrentRequestsLaunchOneHelper(t *testing.T) {
 	defer cancel()
 	results := make(chan error, 2)
 	for i := 0; i < 2; i++ {
-		go func() { results <- m.StartSelfUpdate(ctx, selfUpdateTestRef, "", "", nil) }()
+		go func() { results <- m.StartSelfUpdate(ctx, selfUpdateTestRef, "", "", nil, nil) }()
 	}
 	launched := 0
 	for i := 0; i < 2; i++ {
@@ -622,7 +630,7 @@ func TestSelfUpdatePullFailureLeavesOldService(t *testing.T) {
 	f, cli := newSelfUpdateDocker(t)
 	f.fail = "pull"
 	var logs []string
-	err := (&Manager{cli: cli, selfID: selfUpdateOldID[:12]}).StartSelfUpdate(context.Background(), selfUpdateTestRef, "registry-user", "registry-user-long-password", func(s string) { logs = append(logs, s) })
+	err := (&Manager{cli: cli, selfID: selfUpdateOldID[:12]}).StartSelfUpdate(context.Background(), selfUpdateTestRef, "registry-user", "registry-user-long-password", nil, func(s string) { logs = append(logs, s) })
 	if err == nil || !f.containers[selfUpdateOldID].State.Running || f.containers[selfUpdateHelperID] != nil {
 		t.Fatal("pull failure did not preserve the old service")
 	}
@@ -656,7 +664,7 @@ func TestSelfUpdateHelperLockAndStartUncertainty(t *testing.T) {
 			} else {
 				f.fail = mode
 			}
-			err := (&Manager{cli: cli, selfID: selfUpdateOldID[:12]}).StartSelfUpdate(context.Background(), selfUpdateTestRef, "", "", nil)
+			err := (&Manager{cli: cli, selfID: selfUpdateOldID[:12]}).StartSelfUpdate(context.Background(), selfUpdateTestRef, "", "", nil, nil)
 			wantErr := mode == "running" || mode == "foreign" || mode == "foreign-target" || mode == "helper-start-created"
 			if (err != nil) != wantErr {
 				t.Fatalf("unexpected start outcome: %v", err)

@@ -253,7 +253,7 @@ func (s *Server) dockerSettings(ctx context.Context) (map[string]any, error) {
 		return nil, err
 	}
 	return map[string]any{"config": s.updates.RegistrySettings(), "catalog": registryCatalog, "daemon": daemon,
-		"scope": "应用配置：HTTP 代理用于 dockerman 的注册表检查；拉取使用选定镜像源并回标原镜像名。Docker 守护进程的全局代理与加速源只读，此处保存不会重启或修改宿主机 Docker。"}, nil
+		"scope": "应用配置：HTTP 代理用于 DockerMan 的注册表检查；拉取使用选定镜像源并回标原镜像名。Docker 守护进程的全局代理与加速源只读，此处保存不会重启或修改宿主机 Docker。"}, nil
 }
 
 func (s *Server) handleDockerSettings(w http.ResponseWriter, r *http.Request) {
@@ -306,7 +306,7 @@ func (s *Server) protectSelfProject(ctx context.Context, files compose.Files, di
 		project = dir
 	}
 	if project == "dockerman" {
-		return fmt.Errorf("dockerman 自身请使用右上角专用更新入口，普通 Compose 操作会中断当前服务")
+		return fmt.Errorf("DockerMan 自身请使用右上角专用更新入口，普通 Compose 操作会中断当前服务")
 	}
 	rows, err := s.docker.ListContainers(ctx)
 	if err != nil {
@@ -314,7 +314,7 @@ func (s *Server) protectSelfProject(ctx context.Context, files compose.Files, di
 	}
 	for _, row := range rows {
 		if row.Project == project && row.Protected {
-			return fmt.Errorf("项目包含 dockerman 自身，请使用右上角专用更新入口")
+			return fmt.Errorf("项目包含 DockerMan 自身，请使用右上角专用更新入口")
 		}
 	}
 	return nil

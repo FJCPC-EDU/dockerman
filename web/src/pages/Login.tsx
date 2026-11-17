@@ -36,8 +36,8 @@ export default function Login({ status, onSuccess }: { status: AuthStatus | null
   return (
     <main className="login-page">
       <div className="login-layout">
-        <section className="login-overview" aria-label="dockerman 简介">
-          <div className="login-brand"><img src="/dockerman-icon.png" alt="" /><span>dockerman</span></div>
+        <section className="login-overview" aria-label="DockerMan 简介">
+          <div className="login-brand"><img src="/dockerman-icon.png" alt="" /><span>DockerMan</span></div>
           <div className="login-overview-copy"><span className="eyebrow">YOUR DOCKER WORKSPACE</span><h1>让容器管理<br />回归清晰有序。</h1><p>在一个工作区掌握容器、Compose 项目、定时任务与宿主机资源。</p></div>
           <ul className="login-feature-list"><li><Icon name="container" /><span>九个管理功能，一个轻量工作区</span></li><li><Icon name="clock" /><span>真实运行状态与任务执行记录</span></li><li><Icon name="lock" /><span>单管理员会话与 CSRF 校验</span></li></ul>
           <span className="login-overview-foot">单机 Docker 管理器</span>

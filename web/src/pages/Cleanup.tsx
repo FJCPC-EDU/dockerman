@@ -102,7 +102,7 @@ export default function Cleanup() {
   const columns: Array<Column<CleanupCategory>> = [
     { key: 'select', title: '选择', render: (c) => <label className="check-row"><input type="checkbox" checked={selected.includes(c.value)} disabled={locked || preview.loading || (!cleanupCategoryAvailable(c) && !selected.includes(c.value))} onChange={() => toggle(c.value)} aria-label={`选择 ${c.label}`} /><span>{c.default && c.value !== 'volumes' ? '默认勾选' : '默认不勾'}</span></label> },
     { key: 'label', title: '类别', render: (c) => <><strong>{c.label}</strong><div className="cell-sub mono">{c.value}</div></>, sortValue: (c) => c.label },
-    { key: 'candidates', title: '候选对象数', render: (c) => cleanupCategoryAvailable(c) ? fmtNum(c.candidates) : <span className="tag tag-warning">未知</span>, sortValue: (c) => cleanupCategoryAvailable(c) ? c.candidates : -1 },
+    { key: 'candidates', title: '候选对象数', render: (c) => cleanupCategoryAvailable(c) ? fmtNum(c.candidates) : <span className="tag tag-warning">未知</span>, sortValue: (c) => cleanupCategoryAvailable(c) ? c.candidates : null },
     { key: 'estimate', title: '预计可回收', render: (c) => estimateText(c) },
     { key: 'precise', title: '精确性', render: (c) => <span className={`tag ${cleanupCategoryAvailable(c) && c.precise ? 'tag-success' : 'tag-warning'}`}>{!cleanupCategoryAvailable(c) ? '明细未知' : c.precise ? '后端标记精确' : '仅估算'}</span> },
     { key: 'note', title: '规则说明', render: (c) => <span className="text-muted">{c.note || '—'}</span> },
@@ -112,7 +112,7 @@ export default function Cleanup() {
   const objectColumns: Array<Column<CleanupObject>> = [
     { key: 'name', title: '名称 / ID', render: (o) => <><strong>{o.name || o.id || '未知'}</strong><div className="cell-sub"><Copyable value={o.id || '未知'} /></div></>, sortValue: (o) => o.name || o.id },
     { key: 'type', title: '类型', render: (o) => o.type || '未知', sortValue: (o) => o.type },
-    { key: 'size', title: '大小', render: (o) => fmtBytes(o.size), sortValue: (o) => o.size ?? -1 },
+    { key: 'size', title: '大小', render: (o) => fmtBytes(o.size), sortValue: (o) => o.size },
     { key: 'project', title: '关联项目', render: (o) => <Copyable value={o.project || '无'} />, sortValue: (o) => o.project },
     { key: 'state', title: '状态', render: (o) => o.state || '未知', sortValue: (o) => o.state },
     { key: 'note', title: '备注', render: (o) => <span className="text-muted">{o.note || '—'}</span> },

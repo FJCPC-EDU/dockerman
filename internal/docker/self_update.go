@@ -49,6 +49,16 @@ type SelfUpdateStatus struct {
 	ContainerID    string `json:"container_id,omitempty"`
 }
 
+type SelfUpdateCheck struct {
+	Image           string `json:"image"`
+	ContainerID     string `json:"container_id"`
+	CurrentImageID  string `json:"current_image_id"`
+	RemoteImageID   string `json:"remote_image_id"`
+	UpdateAvailable bool   `json:"update_available"`
+	CheckedAt       int64  `json:"checked_at"`
+	PullRef         string `json:"-"`
+}
+
 func (m *Manager) selfUpdateID() string {
 	if id := os.Getenv("DOCKERMAN_SELF_ID"); id != "" {
 		if len(id) != 64 {
@@ -104,8 +114,63 @@ func (m *Manager) SelfUpdateInfo(ctx context.Context) SelfUpdateStatus {
 	return status
 }
 
+func (m *Manager) CheckSelfUpdate(ctx context.Context, ref, registryUsername, registryPassword string, settings RegistrySettings) (checked SelfUpdateCheck, err error) {
+	secrets := []string{registryUsername, registryPassword}
+	defer func() {
+		if err != nil {
+			err = errors.New(redactRegistryMessage(redactSelfUpdate(err.Error(), secrets)))
+		}
+	}()
+	if _, err := selfUpdateImage(ref); err != nil {
+		return SelfUpdateCheck{}, err
+	}
+	target, err := normalizeImageReference(ref)
+	if err != nil {
+		return SelfUpdateCheck{}, err
+	}
+	if (registryUsername == "") != (registryPassword == "") {
+		return SelfUpdateCheck{}, errors.New("镜像仓库用户名和密码须同时填写")
+	}
+	c, err := m.raw()
+	if err != nil {
+		return SelfUpdateCheck{}, err
+	}
+	ctx, cancel := context.WithTimeout(ctx, 2*registryTimeout)
+	defer cancel()
+	old, _, err := inspectSelfUpdateTarget(ctx, c, m.selfUpdateID())
+	secrets = append(secrets, selfUpdateSecrets(old)...)
+	if err != nil {
+		return SelfUpdateCheck{}, err
+	}
+	if !validSHA256(old.Image) {
+		return SelfUpdateCheck{}, errors.New("自身容器的实际镜像 ID 未确认")
+	}
+	info, err := c.Info(ctx)
+	if err != nil {
+		return SelfUpdateCheck{}, fmt.Errorf("检查 Docker 平台失败：%w", err)
+	}
+	platform, err := engineRegistryPlatform(info.OSType, info.Architecture)
+	if err != nil {
+		return SelfUpdateCheck{}, err
+	}
+	registry, err := newRegistryClient(settings)
+	if err != nil {
+		return SelfUpdateCheck{}, err
+	}
+	defer registry.transport.CloseIdleConnections()
+	identity, route, err := registry.resolveSelfUpdate(ctx, target, settings, platform, registryUsername, registryPassword)
+	if err != nil {
+		return SelfUpdateCheck{}, err
+	}
+	route.selector = identity.manifestDigest
+	return SelfUpdateCheck{
+		Image: target.ref, ContainerID: old.ID, CurrentImageID: old.Image, RemoteImageID: identity.imageID,
+		UpdateAvailable: old.Image != identity.imageID, CheckedAt: time.Now().Unix(), PullRef: route.pullRef(),
+	}, nil
+}
+
 // StartSelfUpdate only pulls and launches; the independent helper owns downtime and rollback.
-func (m *Manager) StartSelfUpdate(ctx context.Context, ref, registryUsername, registryPassword string, emit func(string)) (err error) {
+func (m *Manager) StartSelfUpdate(ctx context.Context, ref, registryUsername, registryPassword string, checked *SelfUpdateCheck, emit func(string)) (err error) {
 	secrets := []string{registryUsername, registryPassword}
 	defer func() {
 		if err != nil {
@@ -135,6 +200,14 @@ func (m *Manager) StartSelfUpdate(ctx context.Context, ref, registryUsername, re
 	if err != nil {
 		return err
 	}
+	if checked != nil {
+		pull, parseErr := normalizeImageReference(ref)
+		if parseErr != nil || !pull.pinned || checked.PullRef != ref || !checked.UpdateAvailable ||
+			checked.ContainerID != old.ID || checked.CurrentImageID != old.Image || !validSHA256(old.Image) ||
+			!validSHA256(checked.RemoteImageID) || checked.RemoteImageID == old.Image {
+			return errors.New("更新检查结果已变化或没有新镜像；请重新检查更新，旧服务保持运行")
+		}
+	}
 	if err := clearFinishedSelfUpdateHelper(ctx, c, old); err != nil {
 		return err
 	}
@@ -149,7 +222,7 @@ func (m *Manager) StartSelfUpdate(ctx context.Context, ref, registryUsername, re
 		}
 		secrets = append(secrets, auth)
 	}
-	send("正在拉取 dockerman 新镜像；旧服务保持运行")
+	send("正在拉取 DockerMan 新镜像；旧服务保持运行")
 	r, err := c.ImagePull(ctx, ref, image.PullOptions{RegistryAuth: auth})
 	if err != nil {
 		return fmt.Errorf("拉取镜像失败：%w", err)
@@ -187,6 +260,9 @@ func (m *Manager) StartSelfUpdate(ctx context.Context, ref, registryUsername, re
 	}
 	if err := checkSelfUpdateImage(img); err != nil {
 		return err
+	}
+	if checked != nil && (img.ID != checked.RemoteImageID || img.ID == old.Image) {
+		return errors.New("已拉取镜像与更新检查结果不同；请重新检查更新，旧服务保持运行")
 	}
 	// Another request can finish pulling while this one is in flight; Docker's unique name is the lock.
 	if err := clearFinishedSelfUpdateHelper(ctx, c, old); err != nil {
@@ -265,7 +341,7 @@ func selfUpdateImage(ref string) (reference.Named, error) {
 
 func checkSelfUpdateImage(img types.ImageInspect) error {
 	if !strings.HasPrefix(img.ID, "sha256:") || len(img.ID) != 71 || !selfUpdateContainerID.MatchString(img.ID[7:]) || img.Os != "linux" || img.Config == nil || len(img.Config.Entrypoint) != 1 || img.Config.Entrypoint[0] != selfUpdateBinary {
-		return errors.New("新镜像须为 Linux dockerman 镜像且包含固定 dockerman 入口")
+		return errors.New("新镜像须为 Linux DockerMan 镜像且包含固定 dockerman 入口")
 	}
 	return nil
 }
@@ -300,13 +376,13 @@ func inspectSelfUpdateTarget(ctx context.Context, c *client.Client, id string) (
 	isDockerman := strings.TrimPrefix(old.Name, "/") == "dockerman" || old.Config.Labels[labelService] == "dockerman" ||
 		(len(old.Config.Entrypoint) == 1 && old.Config.Entrypoint[0] == selfUpdateBinary)
 	if !isDockerman || old.Name == "" || old.Config.Labels[selfUpdateHelperLabel] == "helper" {
-		return old, "", errors.New("目标并非已确认的 dockerman 主服务")
+		return old, "", errors.New("目标并非已确认的 DockerMan 主服务")
 	}
 	if old.Platform != "linux" {
 		return old, "", errors.New("自更新目前支持 Linux 容器")
 	}
 	if old.State == nil || !old.State.Running || old.State.Paused || old.State.Restarting || old.State.Dead {
-		return old, "", errors.New("自更新目标须是正常运行的 dockerman 容器")
+		return old, "", errors.New("自更新目标须是正常运行的 DockerMan 容器")
 	}
 	if old.HostConfig.AutoRemove || old.Config.Labels["com.docker.swarm.service.id"] != "" {
 		return old, "", errors.New("自动删除容器或 Swarm 服务暂不支持可回滚自更新")
@@ -542,7 +618,7 @@ func runSelfUpdate(ctx context.Context, c *client.Client, targetID, ref, helperI
 		}
 	}()
 
-	send("正在停止旧 dockerman；旧容器保留为回滚副本")
+	send("正在停止旧 DockerMan；旧容器保留为回滚副本")
 	timeout := 20
 	if err := c.ContainerStop(ctx, old.ID, container.StopOptions{Timeout: &timeout}); err != nil {
 		return fmt.Errorf("停止原容器失败：%w", err)
@@ -573,7 +649,7 @@ func runSelfUpdate(ctx context.Context, c *client.Client, targetID, ref, helperI
 	if err := c.ContainerStart(ctx, newID, container.StartOptions{}); err != nil {
 		return fmt.Errorf("启动新容器失败：%w", err)
 	}
-	send("新 dockerman 已启动，等待 Docker healthcheck 健康确认（最长 120 秒）")
+	send("新 DockerMan 已启动，等待 Docker healthcheck 健康确认（最长 120 秒）")
 	if err := waitSelfUpdateHealthy(ctx, c, newID); err != nil {
 		return err
 	}

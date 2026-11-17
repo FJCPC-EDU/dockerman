@@ -33,7 +33,7 @@ func DefaultConfig() Config {
 	return Config{
 		Events:   map[string]bool{"task": true, "compose": true, "container": true, "cleanup": true},
 		Pref:     map[string]bool{"success": true, "failure": true},
-		Instance: "dockerman",
+		Instance: "DockerMan",
 	}
 }
 
@@ -111,7 +111,7 @@ func New(db *store.DB) *Manager {
 		m.cfg.Pref = DefaultConfig().Pref
 	}
 	if m.cfg.Instance == "" {
-		m.cfg.Instance = "dockerman"
+		m.cfg.Instance = "DockerMan"
 	}
 	m.client = &http.Client{
 		Timeout: 8 * time.Second,
@@ -155,7 +155,7 @@ func (m *Manager) SaveConfig(ctx context.Context, in Config) error {
 		in.Pref = map[string]bool{}
 	}
 	if in.Instance == "" {
-		in.Instance = "dockerman"
+		in.Instance = "DockerMan"
 	}
 	m.cfg = in
 	if err := m.db.SetJSON(ctx, settingsKey, m.cfg); err != nil {
@@ -208,7 +208,7 @@ func (m *Manager) Test(ctx context.Context) Result {
 	if cfg.URL == "" {
 		return Result{OK: false, Status: "未配置", Detail: "请先配置 Webhook 地址", At: time.Now().Unix()}
 	}
-	r := m.sendWith(ctx, cfg, "test", "连通性测试", "success", "这是一条 dockerman 测试消息。", false)
+	r := m.sendWith(ctx, cfg, "test", "连通性测试", "success", "这是一条 DockerMan 测试消息。", false)
 	m.record(r)
 	return r
 }

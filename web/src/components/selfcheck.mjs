@@ -11,7 +11,7 @@ function load(name) {
   new Function('module', 'exports', code)(module, module.exports)
   return module.exports
 }
-const { MIN_PASSWORD_LENGTH, DEFAULT_UPDATE_IMAGE, UPDATE_CHECK_WINDOW, isSystemInfo, updateOutcome, readMonitor } = load('account.ts')
+const { MIN_PASSWORD_LENGTH, DEFAULT_UPDATE_IMAGE, UPDATE_CHECK_WINDOW, isSystemInfo, isSelfUpdateCheck, canApplySelfUpdate, updateOutcome, readMonitor } = load('account.ts')
 const { copyText } = load('clipboard.ts')
 const css = readFileSync(new URL('../styles.css', import.meta.url), 'utf8')
 require('postcss').parse(css)
@@ -38,16 +38,33 @@ assert.equal(updateOutcome({ ...state, before: identified, current: { ...replace
 assert.equal(updateOutcome({ ...state, current: { ...before, self_update: { ...before.self_update, current_image: 'dockerman:2' } } }), 'waiting')
 assert.equal(updateOutcome({ ...state, current: replaced, healthy: false }), 'waiting')
 assert.equal(isSystemInfo({ ...before, self_update: { ...before.self_update, current_image_id: 7 } }), false)
+const oldImage = 'sha256:' + 'b'.repeat(64), newImage = 'sha256:' + 'c'.repeat(64), containerID = 'a'.repeat(64)
+const check = { image: DEFAULT_UPDATE_IMAGE, container_id: containerID, current_image_id: oldImage, remote_image_id: newImage, update_available: true, checked_at: 1 }
+const currentSystem = { version: '0.4.0', self_update: { available: true, current_image_id: oldImage, container_id: containerID } }
+assert.equal(isSelfUpdateCheck(check), true)
+assert.equal(isSelfUpdateCheck({ ...check, remote_image_id: oldImage, update_available: false }), true)
+for (const bad of [null, {}, { ...check, update_available: null }, { ...check, update_available: false }, { ...check, container_id: 'short' }, { ...check, current_image_id: oldImage.toUpperCase() }, { ...check, remote_image_id: '' }, { ...check, checked_at: NaN }, { ...check, checked_at: 0 }]) assert.equal(isSelfUpdateCheck(bad), false)
+assert.equal(canApplySelfUpdate(check, currentSystem), true)
+for (const system of [null, { ...currentSystem, self_update: { ...currentSystem.self_update, available: false } }, { ...currentSystem, self_update: { ...currentSystem.self_update, container_id: 'd'.repeat(64) } }, { ...currentSystem, self_update: { ...currentSystem.self_update, current_image_id: newImage } }]) assert.equal(canApplySelfUpdate(check, system), false)
+assert.equal(canApplySelfUpdate({ ...check, update_available: false }, currentSystem), false)
+const wrongReplacement = { version: '0.5.0', self_update: { ...currentSystem.self_update, container_id: 'd'.repeat(64) } }
+assert.equal(updateOutcome({ healthy: true, before: currentSystem, current: wrongReplacement, runStatus: 'success', expectedImageID: newImage }), 'waiting')
+assert.equal(updateOutcome({ healthy: true, before: currentSystem, current: wrongReplacement, runStatus: 'interrupted', expectedImageID: newImage }), 'failed')
+const checkedReplacement = { ...wrongReplacement, self_update: { ...wrongReplacement.self_update, current_image_id: newImage } }
+assert.equal(updateOutcome({ healthy: true, before: currentSystem, current: checkedReplacement, runStatus: 'interrupted', expectedImageID: newImage }), 'verified')
+assert.equal(updateOutcome({ healthy: true, before: currentSystem, current: { ...checkedReplacement, self_update: { ...checkedReplacement.self_update, available: false } }, expectedImageID: newImage }), 'waiting')
 
-const tableCode = require('esbuild').buildSync({ entryPoints: [fileURLToPath(new URL('DataTable.tsx', import.meta.url))], bundle: true, platform: 'node', format: 'cjs', write: false, external: ['react', 'react/jsx-runtime'] }).outputFiles[0].text
+const tableCode = require('esbuild').buildSync({ entryPoints: [fileURLToPath(new URL('DataTable.tsx', import.meta.url))], bundle: true, platform: 'node', format: 'cjs', write: false, loader: { '.css': 'empty' }, external: ['react', 'react/jsx-runtime'] }).outputFiles[0].text
 const tableModule = { exports: {} }
 new Function('require', 'module', 'exports', tableCode)(require, tableModule, tableModule.exports)
 const React = require('react')
 const { renderToStaticMarkup } = require('react-dom/server')
 const props = { columns: [{ key: 'name', title: '名称', render: (row) => row.name, sortValue: (row) => row.name }], rows: [{ id: 'test-record', name: 'known record' }], rowKey: (row) => row.id, defaultSort: { key: 'name', dir: 'asc' }, onRowClick: () => {} }
 const renderTable = (extra) => renderToStaticMarkup(React.createElement(tableModule.exports.default, { ...props, ...extra }))
-assert.match(renderTable({}), /aria-sort="ascending"/)
-assert.match(renderTable({}), /tabindex="0"/)
+assert.match(renderTable({}), /article[^>]*data-row-key="test-record"[^>]*class="data-card row-clickable"/)
+assert.match(renderTable({}), /共 1 条 · 名称 升序/)
+assert.match(renderTable({ layout: 'table' }), /aria-sort="ascending"/)
+assert.match(renderTable({}), /tabindex="-1"/)
 assert.match(renderTable({ loading: true }), /known record/)
 assert.match(renderTable({ loading: true }), /正在刷新/)
 assert.match(renderTable({ error: { message: 'refresh error' } }), /保留上次成功的数据/)

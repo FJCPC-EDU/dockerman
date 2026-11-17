@@ -1,6 +1,6 @@
 <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512" role="img" aria-labelledby="brand-title brand-description">
-  <title id="brand-title">dockerman</title>
-  <desc id="brand-description">成年健身男人露出八块腹肌，双手高举原来的蓝色鲸鱼集装箱图标。深蓝圆角背景，象征强健可靠的 Docker 管理。</desc>
+  <title id="brand-title">DockerMan</title>
+  <desc id="brand-description">DockerMan 图标：成年健身男人露出八块腹肌，双手高举原来的蓝色鲸鱼集装箱图标。深蓝圆角背景，象征强健可靠的 Docker 管理。</desc>
   <defs>
     <linearGradient id="brand-bg" x2="1" y2="1"><stop stop-color="#163657"/><stop offset="1" stop-color="#071426"/></linearGradient>
     <linearGradient id="skin" x1="0" y1="0" x2=".9" y2="1"><stop stop-color="#ffd39a"/><stop offset=".5" stop-color="#dfa16b"/><stop offset="1" stop-color="#ad664b"/></linearGradient>

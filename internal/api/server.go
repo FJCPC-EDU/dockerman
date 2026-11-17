@@ -104,6 +104,7 @@ func (s *Server) Routes(mux *http.ServeMux) {
 
 	mux.HandleFunc("GET /api/dashboard", g(s.handleDashboard))
 	mux.HandleFunc("GET /api/system", g(s.handleSystem))
+	mux.HandleFunc("POST /api/system/update/check", g(s.handleSystemUpdateCheck))
 	mux.HandleFunc("POST /api/system/update", g(s.handleSystemUpdate))
 
 	mux.HandleFunc("GET /api/tasks", g(s.handleTasksList))

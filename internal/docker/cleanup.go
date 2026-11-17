@@ -273,7 +273,7 @@ func (m *Manager) CleanupRun(ctx context.Context, cats []string, emit func(strin
 	if updating, err := m.SelfUpdateInProgress(ctx); err != nil {
 		return fmt.Errorf("读取更新助手状态失败：%w", err)
 	} else if updating {
-		return errors.New("dockerman 正在自身更新，请在助手结束后执行清理")
+		return errors.New("DockerMan 正在自身更新，请在助手结束后执行清理")
 	}
 	selected := make(map[string]bool, len(cats))
 	for _, v := range cats {
@@ -310,7 +310,7 @@ func (m *Manager) CleanupRun(ctx context.Context, cats []string, emit func(strin
 					emit("已删除停止的容器：" + row.Name)
 				}
 			}
-			emit(fmt.Sprintf("已删除 %d 个停止的容器；保留 dockerman、更新助手及其回滚副本", deleted))
+			emit(fmt.Sprintf("已删除 %d 个停止的容器；保留 DockerMan、更新助手及其回滚副本", deleted))
 		case "dangling_images":
 			rep, e := c.ImagesPrune(ctx, filters.NewArgs(filters.Arg("dangling", "true")))
 			if e != nil {

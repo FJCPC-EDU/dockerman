@@ -3,12 +3,12 @@ import { useSearchParams } from 'react-router-dom'
 import {
   api, qs, seg, ApiError, type BackupsResp, type ComposeFileMeta, type ComposeFiles,
   type ComposeLogsResp, type ComposeProject, type ComposePsResp, type FileView, type FilesResp,
-  type ContainersResp, type OkResp, type ProjectDetailResp, type ProjectsResp, type Run, type RunIdResp, type SaveFileResp, type SystemResp,
+  type ContainerStatsResp, type ContainersResp, type OkResp, type ProjectDetailResp, type ProjectsResp, type Run, type RunIdResp, type SaveFileResp, type SystemResp,
   type ComposeUpdatesResp as ComposeUpdates,
 } from '../api'
-import { fmtBytes, fmtNum, fmtTime, notify, useInterval, useLoad } from '../lib'
+import { fmtBytes, fmtNum, fmtPercent, fmtTime, notify, useInterval, useLoad } from '../lib'
 import './enhancements.css'
-import '../components/registry-probe.css'
+import './compose-cards.css'
 import DataTable, { type Column } from '../components/DataTable'
 import StatusTag from '../components/StatusTag'
 import Copyable from '../components/Copyable'
@@ -29,9 +29,39 @@ type ProjectUpdate = ComposeUpdates['projects'][number]
 export function hasComposeUpdate(update?: ProjectUpdate): boolean {
   return update?.update_available === true || (update?.images ?? []).some((i) => i.status === 'update' || i.update_available === true)
 }
+export function composeProjectContainers(project: ComposeProject, containers: ContainersResp['containers']): ContainersResp['containers'] {
+  return containers.filter((c) => c.project === (project.files?.project || project.dir))
+}
 export function isSelfProject(project: ComposeProject, containers: ContainersResp['containers'], selfContainerId = ''): boolean {
-  const name = project.files?.project || project.dir
-  return containers.some((c) => c.project === name && (c.protected || (selfContainerId !== '' && c.id === selfContainerId)))
+  return composeProjectContainers(project, containers).some((c) => c.protected || (selfContainerId !== '' && c.id === selfContainerId))
+}
+export function composeStatsKey(project: ComposeProject, containers: ContainersResp['containers']): string {
+  return JSON.stringify([project.files?.project || project.dir, composeProjectContainers(project, containers).map((c) => [c.id, c.state]).sort((a, b) => a[0].localeCompare(b[0]))])
+}
+export function sumComposeStats(samples: ContainerStatsResp[]): ContainerStatsResp | null {
+  if (!samples.length || samples.some((s) => s?.available !== true || s.error)) return null
+  const sum = (field: 'cpu_percent' | 'mem_bytes' | 'mem_limit' | 'net_rx' | 'net_tx' | 'io_read' | 'io_write') => {
+    let total = 0
+    for (const sample of samples) {
+      const value = sample[field]
+      if (typeof value !== 'number' || !Number.isFinite(value) || value < 0) return null
+      total += value
+    }
+    return Number.isFinite(total) ? total : null
+  }
+  return { available: true, cpu_percent: sum('cpu_percent'), mem_bytes: sum('mem_bytes'), mem_limit: sum('mem_limit'), net_rx: sum('net_rx'), net_tx: sum('net_tx'), io_read: sum('io_read'), io_write: sum('io_write') }
+}
+export interface ComposeResourceSnapshot {
+  key: string; sample: ContainerStatsResp | null; sampledAt: number | null; completed: number; error: string; stale: boolean
+}
+type ComposeStatsResult = { sample: ContainerStatsResp | null; error: string }
+export function composeResourceSnapshot(project: ComposeProject, containers: ContainersResp['containers'], results: Record<string, ComposeStatsResult>, sampledAt: number, previous?: ComposeResourceSnapshot): ComposeResourceSnapshot {
+  const key = composeStatsKey(project, containers)
+  const running = composeProjectContainers(project, containers).filter((c) => c.state === 'running')
+  const successful = running.flatMap((c) => results[c.id]?.sample?.available === true && !results[c.id].error ? [results[c.id].sample!] : [])
+  const sample = successful.length === running.length ? sumComposeStats(successful) : null
+  const retained = previous?.key === key ? previous : undefined
+  return { key, sample: sample ?? retained?.sample ?? null, sampledAt: sample ? sampledAt : retained?.sampledAt ?? null, completed: successful.length, error: running.map((c) => results[c.id]?.error).filter(Boolean).join('；'), stale: sample === null }
 }
 
 export interface ComposeRunContext { id: number; dir: string; op: string }
@@ -42,14 +72,20 @@ export function isComposeRunTerminal(run: Run, context: ComposeRunContext | null
 
 export default function Compose() {
   const list = useLoad<ProjectsResp>(() => api.get<ProjectsResp>('/api/compose/projects'))
+  const [containerList, setContainerList] = useState<ContainersResp | null>(null)
+  const [containerError, setContainerError] = useState<ApiError | null>(null)
+  const [resources, setResources] = useState<Record<string, ComposeResourceSnapshot>>({})
+  const [statsTick, setStatsTick] = useState(0)
+  const statsRound = useRef<Promise<void> | null>(null)
   const updates = useLoad<ComposeUpdates>(() => api.get<ComposeUpdates>('/api/compose/updates'))
   useInterval(() => { if (!updates.loading) updates.reload() }, updates.data?.scanning ? 2000 : 20000)
   const [updateCheckDir, setUpdateCheckDir] = useState<string | null>(null)
   const [selfUpdateDir, setSelfUpdateDir] = useState<string | null>(null)
   const updateRequest = useRef(0)
-  const [params, setParams] = useSearchParams()
+  const [params] = useSearchParams()
   const requestedProject = params.get('project')
-  const [activeDir, setActiveDir] = useState<string | null>(null)
+  const requestedHandled = useRef<string | null>(null)
+  const [selectedOps, setSelectedOps] = useState<Record<string, string>>({})
   const [scanBusy, setScanBusy] = useState(false)
   const [detailDir, setDetailDir] = useState<string | null>(null)
   const detail = useLoad<ProjectDetailResp | null>(() => detailDir ? api.get<ProjectDetailResp>(`/api/compose/projects/${seg(detailDir)}`) : Promise.resolve(null), [detailDir])
@@ -78,38 +114,76 @@ export default function Compose() {
   const runContext = useRef<ComposeRunContext | null>(null)
   const opPending = useRef(false), opRequest = useRef(0), alive = useRef(true)
   const [quick, setQuick] = useState<{ dir: string; op: 'ps' | 'logs'; text: string; services: ComposePsResp['services'] } | null>(null)
+  const [quickTarget, setQuickTarget] = useState<{ dir: string; op: 'ps' | 'logs' } | null>(null)
   const [quickBusy, setQuickBusy] = useState(false)
   const [quickError, setQuickError] = useState('')
-  const quickRequest = useRef(0)
+  const quickRequest = useRef(0), quickPending = useRef(false)
   const projects = list.data?.projects ?? []
-  const activeProject = projects.find((p) => p.dir === activeDir)
+  const projectsRef = useRef(projects)
+  projectsRef.current = projects
   const dirty = fileView !== null && content !== fileView.content
   const canSave = !!fileView && (!fileView.sensitive || reveal) && !!baseHash && dirty && !fileBusy && !conflict
 
   useEffect(() => {
-    if (!requestedProject) return
+    if (!requestedProject) { requestedHandled.current = null; return }
     const p = projects.find((p) => p.dir === requestedProject || p.files?.project === requestedProject)
-    if (p && p.dir !== activeDir) {
-      quickRequest.current += 1; setQuick(null); setQuickError(''); setQuickBusy(false)
-      setActiveDir(p.dir)
+    if (p && requestedHandled.current !== requestedProject) { requestedHandled.current = requestedProject; setDetailDir(p.dir) }
+  }, [requestedProject, list.data])
+
+  useEffect(() => {
+    let live = true
+    let timer = 0
+    setResources((prev) => Object.fromEntries(Object.entries(prev).map(([dir, value]) => [dir, { ...value, stale: true }])))
+    const poll = async () => {
+      try {
+        const response = await api.get<ContainersResp>('/api/containers')
+        if (!live) return
+        if (response?.connected !== true || response.error || !Array.isArray(response.containers)) throw new Error(response?.error || 'Docker 未连接，容器归属列表尚未就绪')
+        const rows = response.containers
+        if (rows.some((c) => !c || typeof c.id !== 'string' || !c.id || typeof c.state !== 'string' || typeof c.project !== 'string') || new Set(rows.map((c) => c.id)).size !== rows.length) throw new Error('容器归属列表格式错误，等待重新读取')
+        setContainerList(response); setContainerError(null)
+        const names = new Set(projectsRef.current.map((p) => p.files?.project || p.dir))
+        const ids = rows.filter((c) => c.state === 'running' && names.has(c.project)).map((c) => c.id)
+        const results: Record<string, ComposeStatsResult> = {}
+        let next = 0
+        await Promise.all(Array.from({ length: Math.min(4, ids.length) }, async () => {
+          while (live && next < ids.length) {
+            const id = ids[next++]
+            try {
+              const sample = await api.get<ContainerStatsResp>(`/api/containers/${seg(id)}/stats`)
+              if (sample?.available !== true || sample.error) throw new Error(sample?.error || '统计暂不可用')
+              results[id] = { sample, error: '' }
+            } catch (e) { results[id] = { sample: null, error: e instanceof Error ? e.message : String(e) } }
+          }
+        }))
+        // Publish one complete round, never a mixture of old and new service values.
+        if (live) setResources((prev) => Object.fromEntries(projectsRef.current.map((p) => [p.dir, composeResourceSnapshot(p, rows, results, Date.now() / 1000, prev[p.dir])])))
+      } catch (e) {
+        if (live) {
+          setContainerError(e instanceof ApiError ? e : new ApiError(503, e instanceof Error ? e.message : String(e)))
+          setResources((prev) => Object.fromEntries(Object.entries(prev).map(([dir, value]) => [dir, { ...value, stale: true }])))
+        }
+      } finally { if (live) timer = window.setTimeout(start, 3000) }
     }
-  }, [requestedProject, list.data, activeDir])
+    const start = async () => {
+      // api.get has no abort option; replacement/unmount waits for the cancelled round.
+      await statsRound.current
+      if (live) statsRound.current = poll()
+    }
+    // StrictMode replay clears this timer before the first shared list request.
+    timer = window.setTimeout(start, 0)
+    return () => { live = false; window.clearTimeout(timer) }
+  }, [statsTick])
   useEffect(() => () => { fileRequest.current += 1 }, [filesDir])
   useEffect(() => {
     alive.current = true
     return () => { alive.current = false; quickRequest.current += 1; updateRequest.current += 1; opRequest.current += 1; runContext.current = null }
   }, [])
 
-  function selectProject(dir: string) {
-    if (activeDir !== dir) {
-      quickRequest.current += 1; setQuick(null); setQuickError(''); setQuickBusy(false)
-    }
-    setActiveDir(dir)
-    const next = new URLSearchParams(params); next.set('project', dir); setParams(next, { replace: true })
-  }
-  function openFiles(dir: string) { selectProject(dir); setDetailDir(null); setFilesDir(dir) }
+  function refreshProjects() { list.reload(); setStatsTick((t) => t + 1) }
+  function openFiles(dir: string) { setDetailDir(null); setFilesDir(dir) }
   function openConfigure(p: ComposeProject) {
-    selectProject(p.dir); setDetailDir(null); setCfgDir(p.dir)
+    setDetailDir(null); setCfgDir(p.dir)
     setCfgFiles({ ...p.files, mains: p.files?.mains ?? [], overrides: p.files?.overrides ?? [], selected: p.files?.selected ?? [], profile: p.files?.profile ?? [], project: p.files?.project ?? '' })
   }
   function clearEditor() {
@@ -211,7 +285,7 @@ export default function Compose() {
     if (!containers.connected || containers.error) throw new Error(containers.error || 'Docker 未连接，项目归属尚未确认')
     if (isSelfProject(latest.project, containers.containers ?? [], system.self_update?.container_id ?? '')) {
       setSelfUpdateDir(dir)
-      notify('此项目包含 dockerman 自身，请使用右上角账户面板的「更新 dockerman」；该入口通过 /api/system/update 交接助手与核验重连。其它项目仍可一键更新。', 'warning')
+      notify('此项目包含 DockerMan 自身，请使用右上角账户面板的「更新 DockerMan」；该入口通过 /api/system/update 交接助手与核验重连。其它项目仍可一键更新。', 'warning')
       return null
     }
     return latest.project
@@ -220,7 +294,7 @@ export default function Compose() {
     if (opBusy || runActive || scanBusy || updateCheckDir !== null || confirm !== null) return
     if (dirty) { notify('存在未保存编辑；请先保存或关闭编辑，再更新磁盘上的 Compose 配置。当前输入已保留。', 'warning'); return }
     const id = ++updateRequest.current
-    setUpdateCheckDir(dir); selectProject(dir)
+    setUpdateCheckDir(dir)
     try {
       const project = await readUpdateTarget(dir)
       if (id !== updateRequest.current || !project) return
@@ -257,9 +331,9 @@ export default function Compose() {
     const context = runContext.current
     if (!alive.current || !context || !isComposeRunTerminal(run, context)) return
     runContext.current = null; setRunActive(false)
-    list.reload(); updates.reload()
+    refreshProjects(); updates.reload()
     if (detailDir === context.dir) detail.reload()
-    if (activeDir === context.dir) { quickRequest.current += 1; setQuick(null); setQuickError(''); setQuickBusy(false) }
+    if (quickTarget?.dir === context.dir) closeQuick()
     notify(`${context.dir} 操作结束：${run.status === 'success' ? '成功' : run.status}${run.error ? ` · ${run.error}` : ''}`, run.status === 'success' ? 'success' : 'error')
   }
   function askOp(dir: string, operation: string, label: string) {
@@ -269,39 +343,71 @@ export default function Compose() {
     setConfirmAction(() => () => void op(dir, operation, label))
   }
 
+  function closeQuick() { quickRequest.current += 1; quickPending.current = false; setQuickTarget(null); setQuick(null); setQuickError(''); setQuickBusy(false) }
   async function quickView(dir: string, operation: 'ps' | 'logs') {
-    if (quickBusy) return
+    if (quickPending.current) return
     const id = ++quickRequest.current
-    setQuickBusy(true); setQuickError(''); setQuick(null)
+    quickPending.current = true; setQuickTarget({ dir, op: operation }); setQuickBusy(true); setQuickError(''); setQuick(null)
     try {
       if (operation === 'ps') {
         const r = await api.get<ComposePsResp>(`/api/compose/projects/${seg(dir)}/ps`)
-        if (id === quickRequest.current) setQuick({ dir, op: 'ps', text: r.text ?? '', services: r.services ?? [] })
+        if (alive.current && id === quickRequest.current) setQuick({ dir, op: 'ps', text: r.text ?? '', services: r.services ?? [] })
       } else {
         const r = await api.get<ComposeLogsResp>(`/api/compose/projects/${seg(dir)}/logs${qs({ tail: 200 })}`)
-        if (id === quickRequest.current) setQuick({ dir, op: 'logs', text: r.text ?? '', services: [] })
+        if (alive.current && id === quickRequest.current) setQuick({ dir, op: 'logs', text: r.text ?? '', services: [] })
       }
-    } catch (e) { if (id === quickRequest.current) setQuickError(e instanceof Error ? e.message : '读取失败') }
-    finally { if (id === quickRequest.current) setQuickBusy(false) }
+    } catch (e) { if (alive.current && id === quickRequest.current) setQuickError(e instanceof Error ? e.message : '读取失败') }
+    finally { if (alive.current && id === quickRequest.current) { quickPending.current = false; setQuickBusy(false) } }
+  }
+
+  function executeProject(p: ComposeProject, action: string) {
+    const operation = OPS.find((o) => o.op === action)
+    if (operation) { askOp(p.dir, operation.op, operation.label); return }
+    if (action === 'ps' || action === 'logs') { void quickView(p.dir, action); return }
+    if (action === 'detail') setDetailDir(p.dir)
+    if (action === 'files') openFiles(p.dir)
+    if (action === 'configure') openConfigure(p)
+  }
+  function projectFooter(p: ComposeProject) {
+    const rows = composeProjectContainers(p, containerList?.containers ?? [])
+    const running = rows.filter((c) => c.state === 'running').length
+    const snapshot = resources[p.dir]?.key === composeStatsKey(p, containerList?.containers ?? []) ? resources[p.dir] : null
+    const sample = snapshot?.sample
+    const stale = !!sample && (!!containerError || snapshot?.stale)
+    const unknown = sample && Object.values(sample).some((value) => value === null)
+    const state = containerError ? `归属列表读取失败：${containerError.message}` : !containerList ? '等待归属列表' : !rows.length ? '未发现归属容器' : !running ? '非运行中 · 暂不可用' : snapshot?.error ? `${snapshot.completed ? '采样部分成功' : '采样失败'} ${snapshot.completed}/${running}：${snapshot.error}` : !sample || snapshot?.stale ? '等待采样' : unknown ? '部分指标未知' : '最新快照'
+    const selection = Object.prototype.hasOwnProperty.call(selectedOps, p.dir) ? selectedOps[p.dir] : 'config'
+    const isRun = OPS.some((o) => o.op === selection)
+    const self = isSelfProject(p, containerList?.containers ?? [])
+    const protectedOp = self && isRun && !['config', 'pull'].includes(selection)
+    const disabled = protectedOp || (isRun ? opBusy || runActive || scanBusy || updateCheckDir !== null || confirm !== null : (selection === 'ps' || selection === 'logs') && quickBusy)
+    return <div className="compose-card-stack" onClick={(e) => e.stopPropagation()}><div className="compose-card-line" role="region" tabIndex={0} aria-label={`${p.files?.project || p.dir} 资源统计，可横向滚动`}>
+      <span className="compose-resource-field" title="运行中容器 CPU 使用率合计，多核可超过 100%">CPU <strong>{fmtPercent(sample?.cpu_percent, 2)}</strong></span>
+      <span className="compose-resource-field" title="运行中容器内存用量合计">内存 <strong>{fmtBytes(sample?.mem_bytes)}</strong></span>
+      <span className="compose-resource-field" title="运行中容器网络累计接收 / 发送字节，不是速率或百分比">网络 ↓ / ↑ <strong>{fmtBytes(sample?.net_rx)} / {fmtBytes(sample?.net_tx)}</strong></span>
+      <span className="compose-resource-field" title="运行中容器磁盘累计读取 / 写入字节">I/O 读 / 写 <strong>{fmtBytes(sample?.io_read)} / {fmtBytes(sample?.io_write)}</strong></span>
+      <span className={`compose-resource-state ${containerError || snapshot?.error ? 'text-danger' : 'text-muted'}`} title={`${stale ? '旧快照 · ' : ''}${state}${snapshot?.sampledAt ? ` · ${fmtTime(snapshot.sampledAt)}` : ''}`}>{stale ? '旧快照 · ' : ''}{!containerError && containerList ? `运行 ${running}/${rows.length} · ` : ''}{snapshot?.error ? `采样${snapshot.completed ? '部分成功' : '失败'} ${snapshot.completed}/${running}` : containerError ? '归属暂不可用' : state}</span>
+      </div><div className="compose-card-actions" role="group" aria-label={`${p.files?.project || p.dir} 操作`}>
+        <select className="input" value={selection} aria-label={`${p.files?.project || p.dir} 操作选择`} onChange={(e) => setSelectedOps((prev) => ({ ...prev, [p.dir]: e.target.value }))}>
+          {OPS.map((o) => <option key={o.op} value={o.op} disabled={self && !['config', 'pull'].includes(o.op)}>{o.label}</option>)}
+          <option value="ps">查看服务（ps）</option><option value="logs">查看日志（logs）</option><option value="detail">项目详情</option><option value="files">文件 / 备份</option><option value="configure">文件组合</option>
+        </select>
+        <button type="button" className={`btn ${selection === 'down' ? 'btn-danger' : 'btn-primary'} btn-xs`} disabled={disabled} title={protectedOp ? 'DockerMan 自身项目请使用账户面板的自更新入口' : undefined} onClick={() => executeProject(p, selection)}>执行</button>
+      </div></div>
   }
 
   const columns: Array<Column<ComposeProject>> = [
     { key: 'dir', title: '项目', render: (p) => {
       const update = updates.data?.projects.find((u) => u.dir === p.dir)
       const unknown = update?.error || update?.update_available === null || update?.images?.some((i) => i.status === 'unknown')
-      return <><div className="project-name-line"><strong>{p.files?.project || p.dir}</strong>{hasComposeUpdate(update) ? <button type="button" className="tag tag-warning update-tag" disabled={opBusy || runActive || scanBusy || updateCheckDir !== null || confirm !== null} onClick={(e) => { e.stopPropagation(); void prepareUpdate(p.dir) }} aria-label={`更新项目 ${p.files?.project || p.dir}`} title="重新读取项目状态后确认更新">{updateCheckDir === p.dir ? '核对中…' : '有更新 · 点击更新'}</button> : <span className={`tag tag-${unknown ? 'warning' : 'muted'}`} title={update?.error || undefined}>{!update ? '未扫描' : unknown ? '检查未知' : update.images?.length ? '暂无更新' : '无可比较镜像'}</span>}</div><div className="cell-sub"><Copyable value={p.dir} truncate={24} /></div>{activeDir === p.dir && <span className="tag tag-info">当前项目</span>}</>
-    }, sortValue: (p) => p.dir },
+      return <><div className="project-name-line"><strong>{p.files?.project || p.dir}</strong>{hasComposeUpdate(update) ? <button type="button" className="tag tag-warning update-tag" disabled={opBusy || runActive || scanBusy || updateCheckDir !== null || confirm !== null} onClick={(e) => { e.stopPropagation(); void prepareUpdate(p.dir) }} aria-label={`更新项目 ${p.files?.project || p.dir}`} title="重新读取项目状态后确认更新">{updateCheckDir === p.dir ? '核对中…' : '有更新 · 点击更新'}</button> : <span className={`tag tag-${unknown ? 'warning' : 'muted'}`} title={update?.error || undefined}>{!update ? '未扫描' : unknown ? '检查未知' : update.images?.length ? '暂无更新' : '无可比较镜像'}</span>}</div><div className="cell-sub"><Copyable value={p.dir} truncate={24} /></div>{isSelfProject(p, containerList?.containers ?? []) && <span className="tag tag-warning">DockerMan 自身 · 受保护</span>}</>
+    }, sortValue: (p) => p.files?.project || p.dir },
     { key: 'files', title: '文件组合', render: (p) => <div className="cell-stack"><span>主文件：{p.files?.mains?.join(', ') || '—'}</span><span className="text-muted small">已选：{p.files?.selected?.join(', ') || '未确认'}</span>{(p.files?.mains?.length ?? 0) > 1 && <span className="tag tag-warning">多主文件</span>}</div> },
-    { key: 'services', title: '服务', render: (p) => <span>{fmtNum(p.running)}/{fmtNum(p.total)} 运行 · 定义 {fmtNum(p.services)}</span>, sortValue: (p) => p.services },
-    { key: 'status', title: '状态', render: (p) => <StatusTag value={p.status} /> },
-    { key: 'last_op', title: '最近操作', render: (p) => p.last_op || '—' },
+    { key: 'services', title: '定义服务', render: (p) => fmtNum(p.services), sortValue: (p) => p.services },
+    { key: 'running', title: '运行', render: (p) => <span>{fmtNum(p.running)}/{fmtNum(p.total)}</span>, sortValue: (p) => p.running },
+    { key: 'status', title: '状态', render: (p) => <StatusTag value={p.status} />, sortValue: (p) => p.status },
+    { key: 'last_op', title: '最近操作', render: (p) => p.last_op || '—', sortValue: (p) => p.last_op },
     { key: 'issue', title: '问题', render: (p) => <span className={p.issue ? 'text-danger' : 'text-muted'}>{p.issue || '无'}</span> },
-    { key: 'actions', title: '操作', render: (p) => <div className="row-actions compose-row-actions" onClick={(e) => e.stopPropagation()}>
-      <button type="button" className="btn btn-primary btn-xs" onClick={() => selectProject(p.dir)}>操作</button>
-      <button type="button" className="btn btn-secondary btn-xs" onClick={() => { selectProject(p.dir); setDetailDir(p.dir) }}>详情</button>
-      <button type="button" className="btn btn-secondary btn-xs" onClick={() => openFiles(p.dir)}>文件 / 备份</button>
-      <button type="button" className="btn btn-secondary btn-xs" onClick={() => openConfigure(p)}>文件组合</button>
-    </div> },
   ]
   const fileColumns: Array<Column<ComposeFileMeta>> = [
     { key: 'name', title: '文件名', render: (f) => <Copyable value={f.name} />, sortValue: (f) => f.name },
@@ -318,44 +424,33 @@ export default function Compose() {
       <div className="page-head">
         <div><h1>Compose 项目</h1><p className="text-muted">项目根目录：<Copyable value={list.data?.root ?? '—'} />。保存配置 ≠ 部署；down 默认保留卷与项目目录。</p></div>
         <div className="head-actions">
-          <button type="button" className="btn btn-secondary btn-sm" disabled={list.loading || scanBusy} onClick={list.reload}>刷新列表</button>
+          <button type="button" className="btn btn-secondary btn-sm" disabled={list.loading || scanBusy} onClick={refreshProjects}>刷新列表</button>
           <button type="button" className="btn btn-primary btn-sm" disabled={scanBusy || list.loading} onClick={() => void scan()}>{scanBusy ? '扫描中…' : '重新扫描'}</button>
         </div>
       </div>
       <div className="callout callout-info scan-summary" role="status"><span>{updates.data?.scanning ? '镜像检查进行中…' : '更新提示来自镜像检查'} · 上次 {fmtTime(updates.data?.last_scan_at)} · 下次 {fmtTime(updates.data?.next_scan_at)}</span><button type="button" className="link-btn" disabled={updates.loading} onClick={updates.reload}>刷新更新状态</button></div>
       {updates.error && <div className="callout callout-warn">更新提示读取失败：{updates.error.message}；已有标签为上次快照，不代表当前检查结果。</div>}
-      {selfUpdateDir && <div className="callout callout-warn" role="status">项目「{selfUpdateDir}」包含 dockerman 自身。请点击右上角账户 →「更新 dockerman」，专用入口通过 /api/system/update 核验助手交接与服务重连；其它项目仍使用本页的一键更新。</div>}
+      {selfUpdateDir && <div className="callout callout-warn" role="status">项目「{selfUpdateDir}」包含 DockerMan 自身。请点击右上角账户 →「更新 DockerMan」，专用入口通过 /api/system/update 核验助手交接与服务重连；其它项目仍使用本页的一键更新。</div>}
       {updateCheckDir && <div className="callout callout-info" role="status">正在核对项目「{updateCheckDir}」的最新状态与自身归属…</div>}
       {requestedProject && !list.loading && !list.error && !projects.some((p) => p.dir === requestedProject || p.files?.project === requestedProject) && <div className="callout callout-warn">未找到归属项目「{requestedProject}」，可重新扫描或选择下方实际项目。</div>}
+      {containerError && <div className="callout callout-warn" role="status">资源统计归属列表读取失败：{containerError.message}；各项目保留并标记完整旧快照，自动重试。</div>}
       <section className="card-section">
         <h2>项目列表</h2>
-        <DataTable columns={columns} rows={list.data?.projects ?? null} rowKey={(p) => p.dir} loading={list.loading} error={list.error} onRetry={list.reload}
+        <p className="text-muted small">每卡片直接操作，无需先选项目。运行容器每轮完成 3 秒后采样；CPU 为多核使用率合计，网络 / I/O 为累计字节。保存 / 恢复仅配置，部署才生效。</p>
+        <DataTable columns={columns} rows={list.data?.projects ?? null} rowKey={(p) => p.dir} loading={list.loading} error={list.error} onRetry={refreshProjects} cardFooter={projectFooter}
           searchText={(p) => `${p.dir} ${p.path} ${p.files?.project ?? ''} ${p.status} ${p.issue} ${p.last_op} ${(p.files?.selected ?? []).join(' ')}`}
-          searchPlaceholder="搜索项目 / 文件 / 状态 / 问题" onRowClick={(p) => selectProject(p.dir)} emptyText="未发现 Compose 项目，可重新扫描" />
+          searchPlaceholder="搜索项目 / 文件 / 状态 / 问题" emptyText="未发现 Compose 项目，可重新扫描" />
       </section>
-      {activeProject && <section className="card-section compose-workspace">
-        <div className="page-head">
-          <div><h2>项目工作区 · {activeProject.files?.project || activeProject.dir}</h2><p className="text-muted">{activeProject.path} · 已选组合：{activeProject.files?.selected?.join(' + ') || '未确认'}</p></div>
-          <div className="head-actions"><button type="button" className="btn btn-secondary btn-sm" onClick={() => openFiles(activeProject.dir)}>编辑配置 / 备份</button><button type="button" className="btn btn-secondary btn-sm" onClick={() => openConfigure(activeProject)}>文件组合</button></div>
-        </div>
-        <div className="callout callout-info">保存与恢复只改配置；点击「部署」才重建容器。执行按钮返回 run_id，日志在关闭详情或切换项目后仍持续跟踪。</div>
-        {activeProject.issue && <div className="callout callout-warn">{activeProject.issue}</div>}
-        <div className="compose-operation-row" role="group" aria-label="当前项目操作与查询">
-          {OPS.map((o) => <button key={o.op} type="button" className={`btn ${o.op === 'down' ? 'btn-danger' : o.op === 'up' ? 'btn-primary' : 'btn-secondary'} btn-sm`} disabled={opBusy || runActive || scanBusy || updateCheckDir !== null || confirm !== null} onClick={() => askOp(activeProject.dir, o.op, o.label)}>{o.label}</button>)}
-          <button type="button" className="btn btn-secondary btn-sm" disabled={quickBusy} onClick={() => void quickView(activeProject.dir, 'ps')}>查看服务（ps）</button>
-          <button type="button" className="btn btn-secondary btn-sm" disabled={quickBusy} onClick={() => void quickView(activeProject.dir, 'logs')}>查看日志（logs）</button>
-        </div>
-        {runActive && <p className="text-muted small">当前执行尚未结束，完成后可再次提交；下方展示真实状态与错误。</p>}
-        {quickBusy && <StateBlock kind="loading" message="正在执行真实 Compose 查询…" />}
-        {quickError && <div className="callout callout-danger">{quickError}</div>}
-        {quick?.dir === activeDir && <DetailSection title={quick.op === 'ps' ? '服务状态（ps）' : '项目日志（logs）'}>
+      {runActive && <p className="text-muted small">当前执行尚未结束，完成后可再次提交；日志独立跟踪，不受详情 / 查询面板关闭影响。</p>}
+      <Drawer open={quickTarget !== null} title={`${quickTarget?.op === 'ps' ? '服务状态（ps）' : '项目日志（logs）'} · ${quickTarget?.dir ?? ''}`} onClose={closeQuick} wide>
+        {quickBusy ? <StateBlock kind="loading" message="正在执行真实 Compose 查询…" /> : quickError ? <StateBlock kind="error" message={quickError} onRetry={() => quickTarget && void quickView(quickTarget.dir, quickTarget.op)} /> : quick && <>
           {quick.services.length > 0 && <ul className="timeline-list">{quick.services.map((s, i) => <li key={`${s.name}-${i}`}><strong>{s.name}</strong><span className="mono text-muted">{s.image || '—'}</span><span>{s.status || s.state || '—'}</span></li>)}</ul>}
           <pre className="log-body static-log">{quick.text || (quick.op === 'ps' ? '（无服务记录）' : '（无日志内容）')}</pre>
-        </DetailSection>}
-      </section>}
+        </>}
+      </Drawer>
       <LogPanel runId={runId} title={runTitle} onDone={finishRun} />
 
-      <Drawer open={detailDir !== null} title="项目详情" onClose={() => setDetailDir(null)} footer={<button type="button" className="btn btn-primary btn-sm" onClick={() => setDetailDir(null)}>返回项目操作</button>}>
+      <Drawer open={detailDir !== null} title="项目详情" onClose={() => setDetailDir(null)} footer={<button type="button" className="btn btn-primary btn-sm" onClick={() => setDetailDir(null)}>返回项目卡片</button>}>
         {detail.loading ? <StateBlock kind="loading" /> : detail.error ? <StateBlock kind={classifyError(detail.error) ?? 'error'} message={detail.error.message} onRetry={detail.reload} /> : detail.data ? <>
           <DetailSection title="项目信息"><dl>
             <DetailRow label="目录"><Copyable value={detail.data.project.dir} /></DetailRow><DetailRow label="路径"><Copyable value={detail.data.project.path} truncate={30} /></DetailRow>
@@ -367,7 +462,7 @@ export default function Compose() {
             <DetailRow label="主文件">{detail.data.project.files?.mains?.join(', ') || '—'}</DetailRow><DetailRow label="override">{detail.data.project.files?.overrides?.join(', ') || '无'}</DetailRow>
             <DetailRow label="已选组合">{detail.data.project.files?.selected?.join(', ') || '未确认'}</DetailRow><DetailRow label="profiles">{detail.data.project.files?.profile?.join(', ') || '（未指定）'}</DetailRow>
           </dl></DetailSection>
-          <DetailSection title="服务列表">{serviceRows.length ? <ul className="timeline-list">{serviceRows.map((s, i) => <li key={`${s.name}-${i}`}><strong>{s.name}</strong><span>{s.image || '—'}</span><span>{s.status || s.state || '—'}</span></li>)}</ul> : <StateBlock kind="empty" message="暂无服务信息，可在项目工作区执行 ps 查询" />}</DetailSection>
+          <DetailSection title="服务列表">{serviceRows.length ? <ul className="timeline-list">{serviceRows.map((s, i) => <li key={`${s.name}-${i}`}><strong>{s.name}</strong><span>{s.image || '—'}</span><span>{s.status || s.state || '—'}</span></li>)}</ul> : <StateBlock kind="empty" message="暂无服务信息，可从该项目卡片操作下拉中执行 ps 查询" />}</DetailSection>
         </> : <StateBlock kind="empty" />}
       </Drawer>
       <Drawer open={filesDir !== null} title={`配置与 .env · ${filesDir ?? ''}`} onClose={() => { if (!fileBusy && !restoreBusy) discardDraft(() => { clearEditor(); setFilesDir(null) }) }} wide>

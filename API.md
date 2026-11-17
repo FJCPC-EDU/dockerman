@@ -139,6 +139,7 @@ status 取值：`running|success|failure|canceled|interrupted`。
 
 ## 账户面板 / 自身更新
 - `GET /api/system` → `{version:string,commit:string,self_update:{available:bool,current_image:string,current_image_id?:string,container_id?:string,container_name:string,reason:string}}`。该查询不修改容器；活动助手返回 available=false，已退出助手保留日志。
-- `POST /api/system/update` body `{image:string,registry_username?:string,registry_password?:string}` → HTTP202 `{run_id:number,restarting:true}`。只替换已确认的 dockerman 自身；凭据仅传给本次镜像拉取，不写入执行参数或数据库。
-- 前端持续读取 `/api/health`、`/api/health/ready`、`/api/system` 和对应执行记录。只有服务与 Docker 就绪、助手已结束且实际版本/提交/镜像ID/容器ID变化，才确认完成；回执缺失与短暂断线保持待核验，不重复提交。
+- `POST /api/system/update/check` body `{image:string,registry_username?:string,registry_password?:string}` → `{image:string,container_id:string,current_image_id:string,remote_image_id:string,update_available:bool,checked_at:number}`。只检查自身与对应架构的注册表元数据，不拉取、不启动任务、不修改容器。检查失败返回非200错误，不能解释为无更新；available 表示安全更新能力，不表示有新镜像。原源不可达时仅能证明实际读取镜像源的内容，不能宣称原仓库已是最新。
+- `POST /api/system/update` body `{image:string,registry_username?:string,registry_password?:string,expected_container_id?:string,expected_current_image_id?:string,expected_remote_image_id?:string}` → HTTP202 `{run_id:number,restarting:true}`。服务端始终再次检查，只替换已确认的 DockerMan 自身；同镜像或检查身份变化返回409，检查失败返回502，不拉取或重建。前端携带三项检查ID；省略期望ID的旧调用仍会执行服务端检查。拉取固定镜像源摘要并核验实际 ImageID；一次性凭据不写入执行参数或数据库，仅发送原仓库HTTPS与受限认证域，不转发给第三方源。
+- 前端持续读取 `/api/health`、`/api/health/ready`、`/api/system` 和对应执行记录。只有服务与 Docker 就绪、助手已结束且实际 ImageID 命中已检查的目标，才确认完成；仅版本文字或容器ID变化不够。回执缺失与短暂断线保持待核验，不重复提交。
 

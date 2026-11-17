@@ -182,7 +182,7 @@ func (m *Manager) ContainerOp(ctx context.Context, id, op string, force bool) er
 	self := m.selfID
 	m.mu.RUnlock()
 	if project == "dockerman" || name == "dockerman" || (self != "" && strings.HasPrefix(id, self)) {
-		return errors.New("dockerman 自身或其所属项目受保护，已拒绝该操作")
+		return errors.New("DockerMan 自身或其所属项目受保护，已拒绝该操作")
 	}
 	running := j.State != nil && j.State.Running
 	switch op {

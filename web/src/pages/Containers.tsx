@@ -2,9 +2,9 @@ import { useEffect, useRef, useState } from 'react'
 import { Link, useSearchParams } from 'react-router-dom'
 import {
   api, qs, seg, ApiError, type ContainerDetailResp, type ContainerLogsResp,
-  type ContainerOpResp, type ContainerRow, type ContainerStatsResp, type ContainersResp,
+  type ContainerOpResp, type ContainerRow, type ContainersResp, type PortRow,
 } from '../api'
-import { fmtBytes, fmtPercent, fmtTime, jsonText, notify, useLoad } from '../lib'
+import { fmtTime, jsonText, notify, useLoad } from '../lib'
 import DataTable, { type Column, type TableFilter } from '../components/DataTable'
 import StatusTag from '../components/StatusTag'
 import Copyable from '../components/Copyable'
@@ -19,7 +19,17 @@ const STATES = [
   { value: 'restarting', label: '重启中' }, { value: 'dead', label: '异常' },
 ]
 
-type StatsSnapshot = { sample: ContainerStatsResp | null; sampledAt: number | null; error: string; stale: boolean }
+export function containerPortMappings(ports: PortRow[] = []): string[] {
+  const mappings = new Set<string>()
+  for (const p of ports) {
+    if (!Number.isInteger(p.container_port) || p.container_port < 1 || p.container_port > 65535) continue
+    const protocol = p.protocol?.toLowerCase() || ''
+    const suffix = protocol && protocol !== 'tcp' ? `/${protocol}` : ''
+    if (Number.isInteger(p.host_port) && p.host_port > 0 && p.host_port <= 65535) mappings.add(`${p.host_port}:${p.container_port}${suffix}`)
+    else if (p.host_port === 0) mappings.add(`${p.container_port}/${protocol || '未知协议'}（未发布）`)
+  }
+  return [...mappings]
+}
 
 export default function Containers() {
   const list = useLoad<ContainersResp>(() => api.get<ContainersResp>('/api/containers'))
@@ -41,10 +51,6 @@ export default function Containers() {
   const [pauseScroll, setPauseScroll] = useState(false)
   const [follow, setFollow] = useState(false)
   const logRef = useRef<HTMLPreElement>(null)
-  const [stats, setStats] = useState<Record<string, StatsSnapshot>>({})
-  const statsRound = useRef<Promise<void> | null>(null)
-  const statsKey = JSON.stringify((list.data?.containers ?? []).map((c) => [c.id, c.state]).sort((a, b) => a[0].localeCompare(b[0])))
-  const canSample = !!list.data?.connected && !listError
   const [confirm, setConfirm] = useState<ConfirmSpec | null>(null)
   const [confirmAction, setConfirmAction] = useState<(() => void) | null>(null)
   const [busy, setBusy] = useState(false)
@@ -86,39 +92,6 @@ export default function Containers() {
     if (!pauseScroll && logRef.current) logRef.current.scrollTop = logRef.current.scrollHeight
   }, [logLines, pauseScroll])
 
-  useEffect(() => {
-    const rows = list.data?.containers ?? []
-    const ids = rows.filter((c) => c.state === 'running').map((c) => c.id)
-    setStats((prev) => Object.fromEntries(rows.filter((c) => prev[c.id]).map((c) => [c.id, { ...prev[c.id], stale: true }])))
-    let alive = true
-    let timer = 0
-    const poll = async () => {
-      let next = 0
-      await Promise.all(Array.from({ length: Math.min(4, ids.length) }, async () => {
-        while (alive && next < ids.length) {
-          const id = ids[next++]
-          try {
-            const sample = await api.get<ContainerStatsResp>(`/api/containers/${seg(id)}/stats`)
-            if (sample.available !== true || sample.error) throw new Error(sample.error || '统计暂不可用')
-            if (alive) setStats((prev) => ({ ...prev, [id]: { sample, sampledAt: Date.now() / 1000, error: '', stale: false } }))
-          } catch (e) {
-            if (alive) setStats((prev) => ({ ...prev, [id]: { sample: prev[id]?.sample ?? null, sampledAt: prev[id]?.sampledAt ?? null, error: e instanceof Error ? e.message : String(e), stale: true } }))
-          }
-        }
-      }))
-      if (alive) timer = window.setTimeout(start, 3000)
-    }
-    const start = async () => {
-      // api.get has no abort option; let a cancelled round settle before starting another.
-      await statsRound.current
-      if (alive) statsRound.current = poll()
-    }
-    // StrictMode's setup/cleanup replay cancels this timer before any request starts.
-    if (canSample && ids.length) timer = window.setTimeout(start, 0)
-    return () => { alive = false; window.clearTimeout(timer) }
-    // Only ids/state and connection changes restart polling, not array identity or renders.
-  }, [statsKey, canSample])
-
   function openLogs(c: ContainerRow) {
     setLogLines([]); setLogError(null); setLogLoading(true)
     setLogId(c.id); setFollow(true); setLogTick((t) => t + 1)
@@ -156,7 +129,7 @@ export default function Containers() {
 
   const stateFilters: Array<TableFilter<ContainerRow>> = [
     { key: 'state', label: '状态', options: STATES, apply: (c, v) => c.state === v },
-    { key: 'protected', label: '保护', options: [{ value: 'yes', label: 'dockerman 自身' }, { value: 'no', label: '普通容器' }], apply: (c, v) => v === 'yes' ? c.protected : !c.protected },
+    { key: 'protected', label: '保护', options: [{ value: 'yes', label: 'DockerMan 自身' }, { value: 'no', label: '普通容器' }], apply: (c, v) => v === 'yes' ? c.protected : !c.protected },
   ]
   const columns: Array<Column<ContainerRow>> = [
     { key: 'name', title: '名称', render: (c) => <><strong>{c.name}</strong><div className="cell-sub"><Copyable value={c.short_id || c.id} truncate={12} /></div></>, sortValue: (c) => c.name },
@@ -164,9 +137,9 @@ export default function Containers() {
     { key: 'state', title: '状态', render: (c) => <div className="cell-stack"><StatusTag value={c.state} /><span className="text-muted small">{c.status || '—'}</span></div>, sortValue: (c) => c.state },
     { key: 'health', title: '健康', render: (c) => c.health ? <StatusTag value={c.health} label={c.health} /> : <span className="text-muted">—</span> },
     { key: 'project', title: 'Compose', render: (c) => c.project ? <Link className="link-btn" to={`/compose${qs({ project: c.project })}`} onClick={(e) => e.stopPropagation()}>{c.project}{c.service ? ` / ${c.service}` : ''}</Link> : <span className="text-muted">—</span> },
-    { key: 'ports', title: '端口', render: (c) => c.ports?.length ? <span>{c.ports.length} 条映射</span> : <span className="text-muted">—</span> },
+    { key: 'ports', title: '端口映射', render: (c) => { const ports = containerPortMappings(c.ports); return ports.length ? <div className="container-port-mappings mono">{ports.map((port) => <span key={port}>{port}</span>)}</div> : <span className="text-muted">—</span> } },
     { key: 'created', title: '创建时间', render: (c) => fmtTime(c.created), sortValue: (c) => c.created },
-    { key: 'protected', title: '保护', render: (c) => c.protected ? <span className="tag tag-warning">dockerman 自身</span> : <span className="text-muted">否</span> },
+    { key: 'protected', title: '保护', render: (c) => c.protected ? <span className="tag tag-warning">DockerMan 自身</span> : <span className="text-muted">否</span> },
     { key: 'actions', title: '操作', render: (c) => (
       <div className="row-actions container-actions" onClick={(e) => e.stopPropagation()}>
         <button type="button" className="btn btn-secondary btn-xs" onClick={() => setDetailId(c.id)}>详情</button>
@@ -181,28 +154,10 @@ export default function Containers() {
     ) },
   ]
 
-  const statsColumns: Array<Column<ContainerRow>> = [
-    { key: 'name', title: '容器', render: (c) => <strong>{c.name}</strong>, sortValue: (c) => c.name },
-    { key: 'cpu', title: 'CPU', render: (c) => fmtPercent(stats[c.id]?.sample?.cpu_percent, 2) },
-    { key: 'memory', title: '内存 / 上限', render: (c) => {
-      const s = stats[c.id]?.sample
-      return <><span className="container-stats-value">{fmtBytes(s?.mem_bytes)} / {fmtBytes(s?.mem_limit)}</span><div className="cell-sub">{fmtPercent(s && s.mem_bytes !== null && s.mem_limit !== null && s.mem_limit > 0 ? s.mem_bytes / s.mem_limit * 100 : null)}</div></>
-    } },
-    { key: 'network', title: '网络 ↓ 接收 / ↑ 发送', render: (c) => <span className="container-stats-value">{fmtBytes(stats[c.id]?.sample?.net_rx)} / {fmtBytes(stats[c.id]?.sample?.net_tx)}</span> },
-    { key: 'io', title: '磁盘读取 / 写入', render: (c) => <span className="container-stats-value">{fmtBytes(stats[c.id]?.sample?.io_read)} / {fmtBytes(stats[c.id]?.sample?.io_write)}</span> },
-    { key: 'sample', title: '采样状态', render: (c) => {
-      const s = stats[c.id]
-      const unavailable = !canSample || c.state !== 'running'
-      const stale = s?.sample && (unavailable || s.stale || s.error)
-      const message = !canSample ? '暂不可用：容器列表未就绪' : c.state !== 'running' ? '暂不可用（非运行中）' : s?.error ? `读取失败：${s.error}` : s?.stale || !s?.sample ? '等待采样' : '最新快照'
-      return <div className="cell-stack"><span className={s?.error && !unavailable ? 'text-danger small' : 'text-muted small'}>{stale ? '旧快照 · ' : ''}{message}</span>{s?.sampledAt && <span className="text-muted small">{fmtTime(s.sampledAt)}</span>}</div>
-    } },
-  ]
-
   return (
     <div className="page-body containers-page">
       <div className="page-head">
-        <div><h1>容器</h1><p className="text-muted">{list.loading && !list.data ? '正在读取 Docker…' : list.data?.connected ? 'Docker 已连接' : 'Docker 未连接'}。dockerman 自身容器受保护；Compose 容器的端口请在所属项目配置中修改。</p></div>
+        <div><h1>容器</h1><p className="text-muted">{list.loading && !list.data ? '正在读取 Docker…' : list.data?.connected ? 'Docker 已连接' : 'Docker 未连接'}。DockerMan 自身容器受保护；Compose 容器的端口请在所属项目配置中修改。</p></div>
         <button type="button" className="btn btn-secondary btn-sm" disabled={list.loading} onClick={list.reload}>{list.loading ? '刷新中…' : '刷新'}</button>
       </div>
       <section className="card-section">
@@ -210,16 +165,10 @@ export default function Containers() {
         <DataTable columns={columns} rows={list.data?.containers ?? null} rowKey={(c) => c.id} loading={list.loading} error={listError} onRetry={list.reload}
           searchText={(c) => `${c.name} ${c.id} ${c.image} ${c.state} ${c.status} ${c.project} ${c.service}`} searchPlaceholder="搜索名称 / ID / 镜像 / 项目" filters={stateFilters} onRowClick={(c) => setDetailId(c.id)} emptyText="暂无容器" />
       </section>
-      <section className="card-section container-stats" aria-labelledby="container-stats-heading">
-        <h2 id="container-stats-heading">实时资源统计</h2>
-        <p className="text-muted small">自动采样运行中容器（含受保护容器），每轮完成 3 秒后刷新；网络与磁盘是累计字节。读取失败或停止运行时保留并标记旧快照。</p>
-        <DataTable columns={statsColumns} rows={list.data?.containers ?? null} rowKey={(c) => c.id} loading={list.loading} error={listError} onRetry={list.reload}
-          caption="各容器真实资源统计，网络及磁盘为累计字节" emptyText="暂无容器统计" />
-      </section>
 
       <Drawer open={detailId !== null} title="容器详情" onClose={() => setDetailId(null)} wide>
         {detailLoading ? <StateBlock kind="loading" /> : detailError ? <StateBlock kind={classifyError(detailError) ?? 'error'} message={detailError.message} onRetry={() => setDetailTick((t) => t + 1)} /> : detail ? <>
-          {detail.protected && <div className="callout callout-warn">这是 dockerman 自身容器，操作已禁用。</div>}
+          {detail.protected && <div className="callout callout-warn">这是 DockerMan 自身容器，操作已禁用。</div>}
           <DetailSection title="基本信息"><dl>
             <DetailRow label="ID"><Copyable value={detail.detail.id} /></DetailRow>
             <DetailRow label="名称"><Copyable value={detail.detail.name} /></DetailRow>

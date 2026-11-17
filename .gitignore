@@ -1,5 +1,8 @@
 /data/
 /toolchain/
+/.toolchain/
+.env
+.env.*
 *.db
 *.db-shm
 *.db-wal

@@ -155,7 +155,7 @@ export default function Tasks() {
     { key: 'cron', title: 'Cron（五段）', render: (t) => <code className="mono">{t.cron}</code> },
     { key: 'tz', title: '时区', render: (t) => <span className="mono">{t.tz || tzDefault}</span> },
     { key: 'describe', title: '可读说明', render: (t) => t.describe || '—' },
-    { key: 'next', title: '下次执行（任务时区）', render: (t) => t.enabled ? fmtTime(t.next_run, t.tz || tzDefault) : '—（已停用）', sortValue: (t) => t.enabled ? t.next_run ?? 0 : 0 },
+    { key: 'next', title: '下次执行（任务时区）', render: (t) => t.enabled ? fmtTime(t.next_run, t.tz || tzDefault) : '—（已停用）', sortValue: (t) => t.enabled && (t.next_run ?? 0) > 0 ? t.next_run : null },
     { key: 'enabled', title: '状态', render: (t) => <StatusTag value={t.enabled ? 'running' : 'stopped'} label={t.enabled ? '已启用' : '已停用'} /> },
     { key: 'actions', title: '操作', render: (t) => <div className="row-actions wrap" onClick={(e) => e.stopPropagation()}>
       <button type="button" className="btn btn-secondary btn-xs" disabled={busy} onClick={() => openEdit(t)}>编辑</button><button type="button" className="btn btn-secondary btn-xs" disabled={busy} onClick={() => void toggle(t)}>{t.enabled ? '停用' : '启用'}</button>

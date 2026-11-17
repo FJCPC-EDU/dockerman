@@ -25,7 +25,7 @@ const DEFAULT: Record<BlockKind, { icon: IconName; title: string; hint: string }
   error: { icon: 'alert', title: '加载失败', hint: '请求未成功，可重试' },
   unauthorized: { icon: 'lock', title: '登录状态失效', hint: '请重新登录后继续（401）' },
   forbidden: { icon: 'lock', title: '无权限', hint: '当前账号没有执行此操作的权限（403）' },
-  disconnected: { icon: 'alert', title: '连接断开', hint: '后端服务连接中断，请检查 dockerman 是否运行' },
+  disconnected: { icon: 'alert', title: '连接断开', hint: '后端服务连接中断，请检查 DockerMan 是否运行' },
 }
 
 export default function StateBlock({ kind, message, onRetry, children }: Props) {

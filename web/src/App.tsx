@@ -157,18 +157,17 @@ export default function App() {
   }
 
   const toastStack = <ToastStack toasts={toasts} onDismiss={(id) => setToasts((prev) => prev.filter((t) => t.id !== id))} />
-  if (authLoading && !status) return <div className="app-boot"><div className="public-appearance"><ThemePicker /></div><img src="/dockerman-icon.png" className="boot-icon" alt="" /><div className="boot-mark">dockerman</div><Icon name="loader" className="is-spinning" /><p className="text-muted" role="status">正在连接后端服务…</p>{toastStack}</div>
-  if (authError) return <div className="app-boot"><div className="public-appearance"><ThemePicker /></div><img src="/dockerman-icon.png" className="boot-icon" alt="" /><div className="boot-mark">dockerman</div><h1>连接暂时中断</h1><p className="text-muted">后端服务连接未成功，请检查 dockerman 进程与 /api 接口。</p><button type="button" className="btn btn-primary" disabled={authLoading} aria-busy={authLoading} onClick={() => void refresh()}><Icon name="refresh" size={16} />{authLoading ? '连接中…' : '重试连接'}</button>{toastStack}</div>
+  if (authLoading && !status) return <div className="app-boot"><div className="public-appearance"><ThemePicker /></div><img src="/dockerman-icon.png" className="boot-icon" alt="" /><div className="boot-mark">DockerMan</div><Icon name="loader" className="is-spinning" /><p className="text-muted" role="status">正在连接后端服务…</p>{toastStack}</div>
+  if (authError) return <div className="app-boot"><div className="public-appearance"><ThemePicker /></div><img src="/dockerman-icon.png" className="boot-icon" alt="" /><div className="boot-mark">DockerMan</div><h1>连接暂时中断</h1><p className="text-muted">后端服务连接未成功，请检查 DockerMan 进程与 /api 接口。</p><button type="button" className="btn btn-primary" disabled={authLoading} aria-busy={authLoading} onClick={() => void refresh()}><Icon name="refresh" size={16} />{authLoading ? '连接中…' : '重试连接'}</button>{toastStack}</div>
   if (!status?.authenticated) return <><div className="public-appearance"><ThemePicker /></div><Login status={status} onSuccess={refresh} />{toastStack}</>
 
   return (
     <div className="app-shell">
       <a className="skip-link" href="#main">跳转到工作区</a>
       <aside className="sidebar" aria-label="桌面主导航">
-        <NavLink to="/" className="brand"><img src="/dockerman-icon.png" alt="" className="brand-mark" /><span><strong className="brand-name">dockerman</strong><span className="brand-caption">DOCKER WORKSPACE</span></span></NavLink>
-        <div className="nav-caption">工作区</div>
+        <NavLink to="/" className="brand"><img src="/dockerman-icon.png" alt="" className="brand-mark" /><span><strong className="brand-name">DockerMan</strong></span></NavLink>
         <Navigation />
-        <div className="sidebar-foot"><span>单机 Docker 管理器</span><button type="button" className="sidebar-version" onClick={() => setAccountOpen(true)} aria-label="查看 dockerman 版本与关于"><Icon name="info" size={14} /><span>{system?.version || '版本待获取'}</span><Icon name="chevronRight" size={13} /></button></div>
+        <div className="sidebar-foot"><span>单机 Docker 管理器</span><button type="button" className="sidebar-version" onClick={() => setAccountOpen(true)} aria-label="查看 DockerMan 版本与关于"><Icon name="info" size={14} /><span>{system?.version || '版本待获取'}</span><Icon name="chevronRight" size={13} /></button></div>
       </aside>
       <div className="main-area">
         <header className="topbar">
@@ -177,7 +176,7 @@ export default function App() {
           <div className="topbar-actions">
             {updating && <button type="button" className="btn btn-secondary btn-sm update-indicator" onClick={() => setAccountOpen(true)}><Icon name="loader" size={15} className="is-spinning" /><span>更新检查中</span></button>}
             <ThemePicker />
-            <span className="version-chip" title="最近读取的 dockerman 运行版本">{system?.version || '版本待获取'}</span>
+            <span className="version-chip" title="最近读取的 DockerMan 运行版本">{system?.version || '版本待获取'}</span>
             <button type="button" className="account-chip" onClick={() => setAccountOpen(true)} aria-label={`打开账户与关于：${accountName}`}><span className="avatar-small"><Icon name="user" size={17} /></span><span className="account-name">{accountName}</span><Icon name="chevronRight" size={15} /></button>
           </div>
         </header>
@@ -197,7 +196,7 @@ export default function App() {
           </Routes>
         </main>
       </div>
-      <Dialog open={navOpen} title="主导航" onClose={() => setNavOpen(false)} variant="nav" id="mobile-navigation" footer={<span className="text-muted small">dockerman · {system?.version || '版本待获取'}</span>}><div className="mobile-brand"><img src="/dockerman-icon.png" alt="" /><strong>dockerman</strong></div><Navigation onNavigate={() => setNavOpen(false)} /></Dialog>
+      <Dialog open={navOpen} title="主导航" onClose={() => setNavOpen(false)} variant="nav" id="mobile-navigation" footer={<span className="text-muted small">DockerMan · {system?.version || '版本待获取'}</span>}><div className="mobile-brand"><img src="/dockerman-icon.png" alt="" /><strong>DockerMan</strong></div><Navigation onNavigate={() => setNavOpen(false)} /></Dialog>
       <AccountPanel open={accountOpen} onClose={() => setAccountOpen(false)} username={accountName} system={system} systemBusy={systemBusy} systemError={systemError} onRefresh={() => void refreshSystem()} onSystem={onSystem} onPassword={() => setPwdOpen(true)} onLogout={() => void logout()} logoutBusy={logoutBusy} onUpdateBusy={onUpdateBusy} />
       <Modal open={pwdOpen} title="修改密码" onClose={closePassword} closeDisabled={pwdBusy} footer={<><button type="button" className="btn btn-secondary" onClick={closePassword} disabled={pwdBusy}>取消</button><button type="submit" form="password-form" className="btn btn-primary" disabled={pwdBusy} aria-busy={pwdBusy}>{pwdBusy && <Icon name="loader" size={16} className="is-spinning" />}{pwdBusy ? '提交中…' : '确认修改'}</button></>}>
         <p className="text-muted modal-intro">为当前账号 <strong>{accountName}</strong> 设置新密码。</p>

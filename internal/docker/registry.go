@@ -431,9 +431,10 @@ type registryIdentity struct {
 }
 
 type registrySession struct {
-	client *registryClient
-	route  registryRoute
-	token  string
+	client             *registryClient
+	route              registryRoute
+	token              string
+	username, password string
 }
 
 func sameRegistryOrigin(a, b *url.URL) bool {
@@ -456,6 +457,9 @@ func registryReadBody(resp *http.Response) ([]byte, error) {
 }
 
 func (s *registrySession) get(ctx context.Context, kind, selector string) ([]byte, http.Header, error) {
+	if (s.username == "") != (s.password == "") || s.username != "" && (!s.route.original || s.route.base.Scheme != "https") {
+		return nil, nil, errors.New("private registry credentials require the original HTTPS registry")
+	}
 	u := *s.route.base
 	u.Path = "/v2/" + s.route.repository + "/" + kind + "/" + selector
 	for attempt := 0; attempt < 2; attempt++ {
@@ -466,6 +470,8 @@ func (s *registrySession) get(ctx context.Context, kind, selector string) ([]byt
 		req.Header.Set("Accept", ociIndex+", "+dockerIndex+", "+ociManifest+", "+dockerManifest)
 		if s.token != "" {
 			req.Header.Set("Authorization", "Bearer "+s.token)
+		} else if s.username != "" {
+			req.SetBasicAuth(s.username, s.password)
 		}
 		resp, err := s.client.http.Do(req)
 		if err != nil {
@@ -487,14 +493,14 @@ func (s *registrySession) get(ctx context.Context, kind, selector string) ([]byt
 		if resp.StatusCode != http.StatusOK {
 			resp.Body.Close()
 			if resp.StatusCode == http.StatusUnauthorized || resp.StatusCode == http.StatusForbidden {
-				return nil, nil, errors.New("private registry: anonymous authentication denied")
+				return nil, nil, errors.New("private registry: authentication denied")
 			}
 			return nil, nil, fmt.Errorf("registry HTTP %d", resp.StatusCode)
 		}
 		body, err := registryReadBody(resp)
 		return body, resp.Header, err
 	}
-	return nil, nil, errors.New("private registry: anonymous authentication denied")
+	return nil, nil, errors.New("private registry: authentication denied")
 }
 
 func parseBearerChallenge(headers []string) (map[string]string, error) {
@@ -579,7 +585,7 @@ func parseBearerChallenge(headers []string) (map[string]string, error) {
 		}
 		return values, nil
 	}
-	return nil, errors.New("private registry: anonymous Bearer authentication unavailable")
+	return nil, errors.New("private registry: Bearer authentication unavailable")
 }
 
 func (s *registrySession) bearerToken(ctx context.Context, headers []string) (string, error) {
@@ -591,6 +597,11 @@ func (s *registrySession) bearerToken(ctx context.Context, headers []string) (st
 	if err != nil || u == nil || u.Opaque != "" || (u.Scheme != "http" && u.Scheme != "https") || u.User != nil || u.Fragment != "" || !validRegistryHost(u.Hostname()) {
 		return "", errors.New("invalid registry token realm")
 	}
+	// shortcut: private cross-origin auth supports only Docker Hub, add reviewed hosts when another provider requires it.
+	if s.username != "" && (!s.route.original || s.route.base.Scheme != "https" || u.Scheme != "https" ||
+		(!sameRegistryOrigin(s.route.base, u) && !(s.route.base.Host == "registry-1.docker.io" && u.Host == "auth.docker.io"))) {
+		return "", errors.New("private registry token realm is not trusted for credentials")
+	}
 	scope := "repository:" + s.route.repository + ":pull"
 	if challenge["scope"] != "" && challenge["scope"] != scope {
 		return "", errors.New("registry token scope does not match repository pull")
@@ -601,10 +612,13 @@ func (s *registrySession) bearerToken(ctx context.Context, headers []string) (st
 		q.Set("service", service)
 	}
 	u.RawQuery = q.Encode()
-	// A token realm can be cross-origin; it always starts as a fresh anonymous request.
+	// Never forward credentials to arbitrary token realms; public checks remain anonymous.
 	req, err := http.NewRequestWithContext(ctx, http.MethodGet, u.String(), nil)
 	if err != nil {
 		return "", errors.New("invalid registry token request")
+	}
+	if s.username != "" {
+		req.SetBasicAuth(s.username, s.password)
 	}
 	resp, err := s.client.http.Do(req)
 	if err != nil {
@@ -615,7 +629,7 @@ func (s *registrySession) bearerToken(ctx context.Context, headers []string) (st
 	}
 	if resp.StatusCode != http.StatusOK {
 		resp.Body.Close()
-		return "", errors.New("private registry: anonymous token request denied")
+		return "", errors.New("private registry: token request denied")
 	}
 	body, err := registryReadBody(resp)
 	if err != nil {
@@ -633,7 +647,7 @@ func (s *registrySession) bearerToken(ctx context.Context, headers []string) (st
 		token = reply.AccessToken
 	}
 	if token == "" || len(token) > 16384 || strings.ContainsAny(token, " \r\n\t") {
-		return "", errors.New("private registry: anonymous token is missing or invalid")
+		return "", errors.New("private registry: token is missing or invalid")
 	}
 	return token, nil
 }
@@ -732,14 +746,18 @@ func (s *registrySession) manifest(ctx context.Context, selector string, platfor
 	}
 }
 
-func (c *registryClient) resolveRoute(ctx context.Context, route registryRoute, platform registryPlatform) (registryIdentity, error) {
+func (s *registrySession) resolve(ctx context.Context, platform registryPlatform) (registryIdentity, error) {
 	ctx, cancel := context.WithTimeout(ctx, registryTimeout)
 	defer cancel()
 	expected := ""
-	if strings.HasPrefix(route.selector, "sha256:") {
-		expected = route.selector
+	if strings.HasPrefix(s.route.selector, "sha256:") {
+		expected = s.route.selector
 	}
-	return (&registrySession{client: c, route: route}).manifest(ctx, route.selector, platform, expected, 0, 0)
+	return s.manifest(ctx, s.route.selector, platform, expected, 0, 0)
+}
+
+func (c *registryClient) resolveRoute(ctx context.Context, route registryRoute, platform registryPlatform) (registryIdentity, error) {
+	return (&registrySession{client: c, route: route}).resolve(ctx, platform)
 }
 
 func (c *registryClient) resolve(ctx context.Context, ref imageReference, settings RegistrySettings, platform registryPlatform) (registryIdentity, error) {
@@ -757,6 +775,39 @@ func (c *registryClient) resolve(ctx context.Context, ref imageReference, settin
 		}
 	}
 	return registryIdentity{}, last
+}
+
+func (c *registryClient) resolveSelfUpdate(ctx context.Context, ref imageReference, settings RegistrySettings, platform registryPlatform, username, password string) (registryIdentity, registryRoute, error) {
+	routes := registryRoutes(ref, settings)
+	if username != "" || password != "" {
+		routes = routes[len(routes)-1:] // Credentials never go to third-party mirrors.
+	}
+	resolve := func(route registryRoute) (registryIdentity, error) {
+		return (&registrySession{client: c, route: route, username: username, password: password}).resolve(ctx, platform)
+	}
+	origin, originErr := resolve(routes[len(routes)-1])
+	if originErr != nil && (username != "" || password != "" || ctx.Err() != nil) {
+		return registryIdentity{}, registryRoute{}, originErr
+	}
+	last := originErr
+	for _, route := range routes {
+		identity, err := origin, originErr
+		if !route.original {
+			identity, err = resolve(route)
+		}
+		if ctx.Err() != nil {
+			return registryIdentity{}, registryRoute{}, ctx.Err()
+		}
+		if err != nil {
+			last = err
+			continue
+		}
+		if originErr == nil && identity.imageID != origin.imageID {
+			continue
+		}
+		return identity, route, nil
+	}
+	return registryIdentity{}, registryRoute{}, last
 }
 
 func redactRegistryMessage(value string) string {
