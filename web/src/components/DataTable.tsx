@@ -15,6 +15,7 @@ export interface Column<T> {
   render: (row: T) => ReactNode
   sortValue?: (row: T) => string | number | null | undefined
   width?: string
+  hideCardLabel?: boolean
 }
 
 export interface TableFilter<T> {
@@ -193,7 +194,7 @@ export default function DataTable<T>(props: Props<T>) {
                   <article key={rowKey(row)} data-row-key={rowKey(row)} className={`data-card${onRowClick ? ' row-clickable' : ''}`} tabIndex={onRowClick ? -1 : undefined} onClick={rowInteraction(row).onClick}>
                     {titleColumn && (
                       <header className="data-card-header">
-                        <span className="data-card-label">{titleColumn.title}</span>
+                        {!titleColumn.hideCardLabel && <span className="data-card-label">{titleColumn.title}</span>}
                         <div className="data-card-title" role="heading" aria-level={3} aria-label={typeof titleValue === 'string' && titleValue.trim() ? titleValue : undefined}>{titleColumn.render(row)}</div>
                       </header>
                     )}

@@ -51,7 +51,7 @@ jobs:
           file: ./Dockerfile
           push: true
           build-args: |
-            VERSION=0.5.0
+            VERSION=0.6.0
             GIT_COMMIT=${{ github.sha }}
           platforms: linux/amd64,linux/arm64
           tags: ${{ steps.meta.outputs.tags }}

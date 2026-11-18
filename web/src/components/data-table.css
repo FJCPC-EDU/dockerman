@@ -3,7 +3,7 @@
 .list-sort-field .input { flex: 1; width: auto; min-width: 100px; max-width: 200px; }
 .list-sort .list-sort-direction { flex: 0 0 auto; width: auto; max-width: 100%; }
 .table-wrap .table-count { max-width: 100%; white-space: normal; overflow-wrap: anywhere; }
-.data-cards { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(100%, 280px), 1fr)); align-items: start; gap: 12px; padding: 12px; min-width: 0; }
+.data-cards { display: grid; grid-template-columns: minmax(0, 1fr); align-items: start; gap: 12px; padding: 12px; min-width: 0; }
 .data-cards-caption { grid-column: 1 / -1; margin: 0; color: var(--muted); font-size: 13px; overflow-wrap: anywhere; }
 .data-card { display: flex; flex-direction: column; gap: 12px; min-width: 0; max-width: 100%; padding: 14px; border: 1px solid var(--border); border-radius: var(--radius-sm); background: var(--surface); overflow-wrap: anywhere; }
 .data-card.row-clickable { cursor: pointer; }
@@ -14,7 +14,7 @@
 .data-card-title { margin-top: 4px; font-size: 17px; line-height: 1.45; font-weight: 650; }
 .data-card-title .small, .data-card-title .copyable { font-weight: 400; }
 .data-card .cell-stack { max-width: none; }
-.data-card-fields { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 10px 14px; margin: 0; }
+.data-card-fields { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 120px), 1fr)); gap: 10px 14px; margin: 0; }
 .data-card-field dd { margin: 4px 0 0; min-width: 0; max-width: 100%; font-size: 15px; }
 .data-card-field .row-actions { flex-wrap: wrap; }
 .data-card-footer { display: grid; gap: 8px; margin-top: auto; padding-top: 12px; width: 100%; min-width: 0; max-width: 100%; border-top: 1px solid var(--border); }

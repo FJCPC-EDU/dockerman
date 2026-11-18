@@ -47,6 +47,9 @@ assert.equal((selection.match(/查看详情/g) ?? []).length, 1, 'Action nodes a
 assert.match(render({ rows: [rows[0]], columns: selectionColumns.slice(0, 3), cardFooter: () => '仅底部操作' }), /<footer class="data-card-footer">[\s\S]*?仅底部操作/)
 assert.doesNotMatch(render({ rows: [rows[0]], columns: selectionColumns.slice(0, 3), cardFooter: () => null }), /data-card-footer/)
 assert.match(selection, /aria-label="候选对象"/)
+const hiddenLabel = render({ columns: [{ key: 'name', title: '项目', hideCardLabel: true, sortValue: () => 'alpha', render: () => 'alpha' }], rows: [rows[0]] })
+assert.doesNotMatch(hiddenLabel, /data-card-label/)
+assert.match(hiddenLabel, /value="name">项目<\/option>/, 'Hiding only the card label keeps the sorting label accessible')
 assert.match(render({ columns: [{ key: 'first', title: '首列', render: () => '首列标题' }], rows: [rows[0]] }), /data-card-title[^>]*>首列标题/)
 assert.doesNotMatch(render({ columns: [], rows: [rows[0]] }), /list-sort|data-card-title/)
 assert.doesNotMatch(render({ columns: [{ key: 'time', title: '时间', sortValue: () => 1763395200, render: () => '2026-11-18 00:00' }], rows: [rows[0]] }), /aria-label="1763395200"/, 'Numeric sort keys never replace a formatted title with Unix seconds')
@@ -107,11 +110,12 @@ try {
     const count = page.locator('.table-count'), pager = page.locator('.pager')
     async function expectKeys(expected) { await page.waitForFunction((keys) => JSON.stringify([...document.querySelectorAll('article.data-card')].map((el) => el.dataset.rowKey)) === JSON.stringify(keys), expected); assert.deepEqual(await getKeys(), expected) }
     async function geometry(label) {
-      const result = await page.evaluate(() => ({ document: document.documentElement.scrollWidth, body: document.body.scrollWidth, grid: getComputedStyle(document.querySelector('.data-cards')).gridTemplateColumns.split(' ').length, cards: [...document.querySelectorAll('.data-card')].map((el) => ({ left: el.getBoundingClientRect().left, right: el.getBoundingClientRect().right, width: el.clientWidth, scroll: el.scrollWidth })), footers: [...document.querySelectorAll('.data-card-footer')].map((el) => ({ left: el.getBoundingClientRect().left, right: el.getBoundingClientRect().right, minWidth: getComputedStyle(el).minWidth })) }))
+      const result = await page.evaluate(() => ({ document: document.documentElement.scrollWidth, body: document.body.scrollWidth, grid: getComputedStyle(document.querySelector('.data-cards')).gridTemplateColumns.split(' ').length, list: (() => { const el = document.querySelector('.data-cards'), rect = el.getBoundingClientRect(), style = getComputedStyle(el); return { left: rect.left + parseFloat(style.paddingLeft), right: rect.right - parseFloat(style.paddingRight) } })(), cards: [...document.querySelectorAll('.data-card')].map((el) => ({ left: el.getBoundingClientRect().left, right: el.getBoundingClientRect().right, width: el.clientWidth, scroll: el.scrollWidth })), footers: [...document.querySelectorAll('.data-card-footer')].map((el) => ({ left: el.getBoundingClientRect().left, right: el.getBoundingClientRect().right, minWidth: getComputedStyle(el).minWidth })) }))
       assert.ok(result.document <= width && result.body <= width, `${label}/${width}: document overflow ${JSON.stringify(result)}`)
       for (const card of result.cards) assert.ok(card.left >= 0 && card.right <= width && card.scroll <= card.width, `${label}/${width}: card overflow ${JSON.stringify(card)}`)
       for (const footer of result.footers) { assert.equal(footer.minWidth, '0px'); assert.ok(footer.left >= 0 && footer.right <= width) }
-      assert.equal(result.grid, width < 400 ? 1 : 3)
+      assert.equal(result.grid, 1, 'Every viewport uses a Compose-style single-column list')
+      for (const card of result.cards) { assert.ok(Math.abs(card.left - result.list.left) < 1); assert.ok(Math.abs(card.right - result.list.right) < 1, 'Cards fill the list width') }
       return result
     }
     await expectKeys(['row/10:[x]', 'row2', 'row1'])

@@ -1,14 +1,16 @@
 import { useEffect, useRef, useState } from 'react'
+import { createPortal } from 'react-dom'
 import { api, ApiError, type Run } from '../api'
 import { fmtDuration, fmtTime, notify } from '../lib'
 import StateBlock, { classifyError } from './StateBlock'
 import StatusTag from './StatusTag'
 
-export default function LogPanel({ runId, title = '执行日志', onDone, onCancel }: {
+export default function LogPanel({ runId, title = '执行日志', onDone, onCancel, mount }: {
   runId: number | null
   title?: string
   onDone?: (run: Run) => void
   onCancel?: () => void
+  mount?: HTMLElement | null
 }) {
   const [run, setRun] = useState<Run | null>(null)
   const [error, setError] = useState<ApiError | null>(null)
@@ -62,9 +64,10 @@ export default function LogPanel({ runId, title = '执行日志', onDone, onCanc
     finally { setCancelBusy(false) }
   }
 
-  if (runId === null) return null
+  // Keep polling even when the owning card is collapsed, filtered or paged away.
+  if (runId === null || mount === null) return null
   const kind = run === null && loading ? 'loading' : classifyError(error)
-  return (
+  const panel = (
     <section className="log-panel" aria-label={title}>
       <div className="log-head">
         <h4>{title}</h4>
@@ -94,4 +97,5 @@ export default function LogPanel({ runId, title = '执行日志', onDone, onCanc
       <div className="log-note">日志来自后端真实记录；敏感值由后端脱敏后展示。</div>
     </section>
   )
+  return mount ? createPortal(panel, mount) : panel
 }
