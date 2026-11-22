@@ -23,6 +23,8 @@ const paths = {
   loader: 'M21 12a9 9 0 1 1-9-9',
   download: 'M12 3v12 M7 10l5 5 5-5 M4 16v5h16v-5',
   lock: 'M5 10h14v11H5z M8 10V6a4 4 0 0 1 8 0v4 M12 14v3',
+  folder: 'M3 6h6l2 2h10v11H3z M3 6V4h6l2 2',
+  terminal: 'M4 5h16v14H4z M8 9l3 3-3 3 M13 15h4',
 } as const
 
 export type IconName = keyof typeof paths

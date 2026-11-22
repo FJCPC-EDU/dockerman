@@ -235,6 +235,16 @@ export interface ContainerStatsResp {
   net_rx: number | null; net_tx: number | null; io_read: number | null; io_write: number | null
   available: boolean; error?: string
 }
+export interface ContainerFileEntry {
+  name: string; path: string; kind: 'dir' | 'file' | 'symlink' | 'link' | 'other'
+  size: number; mode: string; modified: number; link_target?: string
+}
+export interface ContainerFilesResp { path: string; entries: ContainerFileEntry[] }
+export interface ContainerFileResp {
+  path: string; name: string; content_base64: string; size: number
+  mode: string; modified: number; binary: boolean; truncated: boolean
+}
+export interface ContainerExecResp { output: string; exit_code: number; timed_out: boolean }
 
 // ── 镜像 ────────────────────────────────────────────────────────────
 export interface ImageRow {

@@ -139,6 +139,12 @@ func (s *Server) Routes(mux *http.ServeMux) {
 	mux.HandleFunc("GET /api/containers/{id}/logs", g(s.handleContainerLogs))
 	mux.HandleFunc("GET /api/containers/{id}/stream", g(s.handleContainerStream))
 	mux.HandleFunc("GET /api/containers/{id}/stats", g(s.handleContainerStats))
+	mux.HandleFunc("GET /api/containers/{id}/files", g(s.handleContainerFiles))
+	mux.HandleFunc("GET /api/containers/{id}/file", g(s.handleContainerFileGet))
+	mux.HandleFunc("PUT /api/containers/{id}/file", g(s.handleContainerFilePut))
+	mux.HandleFunc("DELETE /api/containers/{id}/file", g(s.handleContainerFileDelete))
+	mux.HandleFunc("POST /api/containers/{id}/files/mkdir", g(s.handleContainerMkdir))
+	mux.HandleFunc("POST /api/containers/{id}/exec", g(s.handleContainerExec))
 
 	mux.HandleFunc("GET /api/images/updates", g(s.handleImageUpdates))
 	mux.HandleFunc("POST /api/images/scan", g(s.handleImageScan))

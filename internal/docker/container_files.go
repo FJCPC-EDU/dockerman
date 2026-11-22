@@ -1,0 +1,321 @@
+package docker
+
+import (
+	"archive/tar"
+	"bytes"
+	"compress/gzip"
+	"context"
+	"encoding/base64"
+	"errors"
+	"fmt"
+	"io"
+	"path"
+	"sort"
+	"strings"
+	"time"
+	"unicode/utf8"
+
+	"github.com/docker/docker/api/types/container"
+)
+
+const (
+	// ContainerFileMaxBytes is also enforced by the HTTP layer. Base64 expands
+	// the request, so keep the decoded ceiling explicit and modest.
+	ContainerFileMaxBytes = 4 << 20
+	containerPathTimeout  = 30 * time.Second
+)
+
+type ContainerFileEntry struct {
+	Name       string `json:"name"`
+	Path       string `json:"path"`
+	Kind       string `json:"kind"`
+	Size       int64  `json:"size"`
+	Mode       string `json:"mode"`
+	Modified   int64  `json:"modified"`
+	LinkTarget string `json:"link_target,omitempty"`
+}
+
+type ContainerFile struct {
+	Path          string `json:"path"`
+	Name          string `json:"name"`
+	ContentBase64 string `json:"content_base64"`
+	Size          int64  `json:"size"`
+	Mode          string `json:"mode"`
+	Modified      int64  `json:"modified"`
+	Binary        bool   `json:"binary"`
+	Truncated     bool   `json:"truncated"`
+}
+
+func containerPath(p string) string {
+	p = strings.TrimSpace(p)
+	if p == "" {
+		return "/"
+	}
+	if !strings.HasPrefix(p, "/") {
+		p = "/" + p
+	}
+	return path.Clean(p)
+}
+
+func containerMode(mode uint32) string { return fmt.Sprintf("%04o", mode&0777) }
+
+func looksBinary(b []byte) bool {
+	if !utf8.Valid(b) {
+		return true
+	}
+	for _, c := range b {
+		if c == 0 {
+			return true
+		}
+	}
+	return false
+}
+
+func stripArchivePrefix(name, root string) (string, bool) {
+	name = strings.TrimPrefix(path.Clean("/"+name), "/")
+	if name == "" || name == "." {
+		return "", false
+	}
+	if root == "/" {
+		return name, true
+	}
+	prefix := strings.TrimPrefix(root, "/")
+	if name == prefix {
+		return "", false
+	}
+	if strings.HasPrefix(name, prefix+"/") {
+		return strings.TrimPrefix(name, prefix+"/"), true
+	}
+	// Some daemons already hand back entries relative to the requested path.
+	return name, true
+}
+
+// EnsureContainerWritable refuses mutating operations on DockerMan's own
+// container or project. Reading files and logs stays available.
+func (m *Manager) EnsureContainerWritable(ctx context.Context, id string) error {
+	d, err := m.ContainerDetail(ctx, id)
+	if err != nil {
+		return err
+	}
+	if d.Protected {
+		return errors.New("DockerMan 自身容器受保护，已拒绝写文件或执行命令")
+	}
+	return nil
+}
+
+func (m *Manager) ListContainerFiles(ctx context.Context, id, p string) ([]ContainerFileEntry, error) {
+	c, err := m.raw()
+	if err != nil {
+		return nil, err
+	}
+	p = containerPath(p)
+	ctx, cancel := context.WithTimeout(ctx, containerPathTimeout)
+	defer cancel()
+	stat, err := c.ContainerStatPath(ctx, id, p)
+	if err != nil {
+		return nil, err
+	}
+	if !stat.Mode.IsDir() {
+		return nil, errors.New("目标不是目录")
+	}
+	rd, _, err := c.CopyFromContainer(ctx, id, p)
+	if err != nil {
+		return nil, err
+	}
+	defer rd.Close()
+	gz, err := gzip.NewReader(rd)
+	if err != nil {
+		return nil, err
+	}
+	defer gz.Close()
+	tr := tar.NewReader(gz)
+	entries := make([]ContainerFileEntry, 0, 32)
+	for {
+		h, err := tr.Next()
+		if err == io.EOF {
+			break
+		}
+		if err != nil {
+			return nil, err
+		}
+		rel, ok := stripArchivePrefix(h.Name, p)
+		if !ok || strings.Contains(rel, "/") {
+			continue
+		}
+		kind := "file"
+		switch h.Typeflag {
+		case tar.TypeDir:
+			kind = "dir"
+		case tar.TypeSymlink:
+			kind = "symlink"
+		case tar.TypeLink:
+			kind = "link"
+		case tar.TypeReg, tar.TypeRegA:
+			kind = "file"
+		default:
+			kind = "other"
+		}
+		name := path.Base(rel)
+		if name == "." || name == "/" {
+			continue
+		}
+		entries = append(entries, ContainerFileEntry{
+			Name:       name,
+			Path:       path.Join(p, name),
+			Kind:       kind,
+			Size:       h.Size,
+			Mode:       containerMode(uint32(h.Mode)),
+			Modified:   h.ModTime.Unix(),
+			LinkTarget: h.Linkname,
+		})
+	}
+	sort.Slice(entries, func(i, j int) bool {
+		if entries[i].Kind == "dir" && entries[j].Kind != "dir" {
+			return true
+		}
+		if entries[i].Kind != "dir" && entries[j].Kind == "dir" {
+			return false
+		}
+		return strings.ToLower(entries[i].Name) < strings.ToLower(entries[j].Name)
+	})
+	return entries, nil
+}
+
+func (m *Manager) ReadContainerFile(ctx context.Context, id, p string) (ContainerFile, error) {
+	c, err := m.raw()
+	if err != nil {
+		return ContainerFile{}, err
+	}
+	p = containerPath(p)
+	ctx, cancel := context.WithTimeout(ctx, containerPathTimeout)
+	defer cancel()
+	stat, err := c.ContainerStatPath(ctx, id, p)
+	if err != nil {
+		return ContainerFile{}, err
+	}
+	if stat.Mode.IsDir() {
+		return ContainerFile{}, errors.New("目标是目录，不能按文件读取")
+	}
+	rd, _, err := c.CopyFromContainer(ctx, id, p)
+	if err != nil {
+		return ContainerFile{}, err
+	}
+	defer rd.Close()
+	gz, err := gzip.NewReader(rd)
+	if err != nil {
+		return ContainerFile{}, err
+	}
+	defer gz.Close()
+	tr := tar.NewReader(gz)
+	for {
+		h, nextErr := tr.Next()
+		if nextErr != nil {
+			return ContainerFile{}, nextErr
+		}
+		if h.Typeflag == tar.TypeDir {
+			continue
+		}
+		break
+	}
+	limited := io.LimitReader(tr, ContainerFileMaxBytes+1)
+	data, err := io.ReadAll(limited)
+	if err != nil {
+		return ContainerFile{}, err
+	}
+	truncated := len(data) > ContainerFileMaxBytes
+	if truncated {
+		data = data[:ContainerFileMaxBytes]
+	}
+	return ContainerFile{
+		Path:          p,
+		Name:          path.Base(p),
+		ContentBase64: base64.StdEncoding.EncodeToString(data),
+		Size:          stat.Size,
+		Mode:          containerMode(uint32(stat.Mode)),
+		Modified:      stat.Mtime.Unix(),
+		Binary:        looksBinary(data),
+		Truncated:     truncated,
+	}, nil
+}
+
+func (m *Manager) WriteContainerFile(ctx context.Context, id, p string, data []byte) error {
+	c, err := m.raw()
+	if err != nil {
+		return err
+	}
+	if len(data) > ContainerFileMaxBytes {
+		return fmt.Errorf("文件超过 %d MiB 上限", ContainerFileMaxBytes>>20)
+	}
+	p = containerPath(p)
+	if p == "/" {
+		return errors.New("路径不能是根目录")
+	}
+	var buf bytes.Buffer
+	tw := tar.NewWriter(&buf)
+	hdr := &tar.Header{
+		Typeflag: tar.TypeReg,
+		Name:     path.Base(p),
+		Mode:     0644,
+		Size:     int64(len(data)),
+		ModTime:  time.Now(),
+	}
+	if err := tw.WriteHeader(hdr); err != nil {
+		return err
+	}
+	if _, err := tw.Write(data); err != nil {
+		return err
+	}
+	if err := tw.Close(); err != nil {
+		return err
+	}
+	ctx, cancel := context.WithTimeout(ctx, containerPathTimeout)
+	defer cancel()
+	return c.CopyToContainer(ctx, id, path.Dir(p), &buf, container.CopyToContainerOptions{})
+}
+
+func (m *Manager) MakeContainerDir(ctx context.Context, id, p string) error {
+	c, err := m.raw()
+	if err != nil {
+		return err
+	}
+	p = containerPath(p)
+	if p == "/" {
+		return errors.New("路径不能是根目录")
+	}
+	var buf bytes.Buffer
+	tw := tar.NewWriter(&buf)
+	hdr := &tar.Header{
+		Typeflag: tar.TypeDir,
+		Name:     path.Base(p) + "/",
+		Mode:     0755,
+		ModTime:  time.Now(),
+	}
+	if err := tw.WriteHeader(hdr); err != nil {
+		return err
+	}
+	if err := tw.Close(); err != nil {
+		return err
+	}
+	ctx, cancel := context.WithTimeout(ctx, containerPathTimeout)
+	defer cancel()
+	return c.CopyToContainer(ctx, id, path.Dir(p), &buf, container.CopyToContainerOptions{})
+}
+
+func shellQuote(s string) string {
+	return "'" + strings.ReplaceAll(s, "'", "'\\''") + "'"
+}
+
+func (m *Manager) DeleteContainerPath(ctx context.Context, id, p string) error {
+	p = containerPath(p)
+	if p == "/" {
+		return errors.New("不能删除容器根目录")
+	}
+	res, err := m.RunContainerExec(ctx, id, "rm -rf -- "+shellQuote(p), 30)
+	if err != nil {
+		return err
+	}
+	if res.ExitCode != 0 {
+		return fmt.Errorf("删除失败（退出码 %d）：%s", res.ExitCode, strings.TrimSpace(res.Output))
+	}
+	return nil
+}

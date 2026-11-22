@@ -16,6 +16,8 @@ import Dashboard from './pages/Dashboard'
 import Tasks from './pages/Tasks'
 import Compose from './pages/Compose'
 import Containers from './pages/Containers'
+import ContainerFiles from './pages/ContainerFiles'
+import ContainerTerminal from './pages/ContainerTerminal'
 import Images from './pages/Images'
 import Volumes from './pages/Volumes'
 import Ports from './pages/Ports'
@@ -27,6 +29,8 @@ const NAV: Array<{ to: string; label: string; icon: IconName; end?: boolean }> =
   { to: '/tasks', label: '定时任务', icon: 'clock' },
   { to: '/compose', label: 'Compose 项目', icon: 'compose' },
   { to: '/containers', label: '容器', icon: 'container' },
+  { to: '/container-files', label: '文件管理', icon: 'folder' },
+  { to: '/container-terminal', label: '终端', icon: 'terminal' },
   { to: '/images', label: '镜像', icon: 'image' },
   { to: '/volumes', label: '数据卷', icon: 'volume' },
   { to: '/ports', label: '端口', icon: 'ports' },
@@ -38,7 +42,7 @@ interface Toast { id: number; message: string; tone: Tone }
 type SessionStatus = AuthStatus & { username?: string }
 
 function Navigation({ onNavigate }: { onNavigate?: () => void }) {
-  return <nav className="nav-list" aria-label="九个管理功能">{NAV.map((n) => <NavLink key={n.to} to={n.to} end={n.end} onClick={onNavigate} className={({ isActive }) => `nav-item ${isActive ? 'active' : ''}`}><Icon name={n.icon} /><span>{n.label}</span></NavLink>)}</nav>
+  return <nav className="nav-list" aria-label="管理功能">{NAV.map((n) => <NavLink key={n.to} to={n.to} end={n.end} onClick={onNavigate} className={({ isActive }) => `nav-item ${isActive ? 'active' : ''}`}><Icon name={n.icon} /><span>{n.label}</span></NavLink>)}</nav>
 }
 
 export default function App() {
@@ -186,6 +190,8 @@ export default function App() {
             <Route path="/tasks" element={<Tasks />} />
             <Route path="/compose" element={<Compose />} />
             <Route path="/containers" element={<Containers />} />
+            <Route path="/container-files" element={<ContainerFiles />} />
+            <Route path="/container-terminal" element={<ContainerTerminal />} />
             <Route path="/images" element={<Images />} />
             <Route path="/volumes" element={<Volumes />} />
             <Route path="/ports" element={<Ports />} />
