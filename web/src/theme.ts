@@ -1,11 +1,11 @@
 export const APPEARANCE_KEY = 'dockerman.appearance'
 export const DARK_QUERY = '(prefers-color-scheme: dark)'
 export const THEMES = [
-  { id: 'ocean', label: 'Ocean' },
-  { id: 'github', label: 'GitHub' },
-  { id: 'nord', label: 'Nord' },
-  { id: 'dracula', label: 'Dracula' },
-  { id: 'solarized', label: 'Solarized' },
+  { id: 'ocean', label: '海洋' },
+  { id: 'github', label: '石墨' },
+  { id: 'nord', label: '北境' },
+  { id: 'dracula', label: '暗夜紫' },
+  { id: 'solarized', label: '暖沙' },
 ] as const
 export const MODES = [
   { id: 'light', label: '浅色（日间）' },

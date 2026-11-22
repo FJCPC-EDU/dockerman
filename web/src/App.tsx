@@ -9,7 +9,7 @@ import Icon, { type IconName } from './components/Icon'
 import AccountPanel from './components/AccountPanel'
 import ThemePicker from './components/ThemePicker'
 import { clearDashboardCache } from './dashboard-cache'
-import { MIN_PASSWORD_LENGTH, isSystemInfo, type SystemInfo } from './components/account'
+import { DEFAULT_UPDATE_IMAGE, MIN_PASSWORD_LENGTH, isSelfUpdateCheck, isSystemInfo, type SystemInfo } from './components/account'
 import Login from './pages/Login'
 import NotFound, { Forbidden } from './pages/NotFound'
 import Dashboard from './pages/Dashboard'
@@ -61,6 +61,9 @@ export default function App() {
   const [systemBusy, setSystemBusy] = useState(false)
   const [systemError, setSystemError] = useState('')
   const [updating, setUpdating] = useState(false)
+  const [updateNotice, setUpdateNotice] = useState(false)
+  const [updateNoticeClosed, setUpdateNoticeClosed] = useState(false)
+  const [autoCheck, setAutoCheck] = useState(false)
   const updatingRef = useRef(false)
   const authRequest = useRef(0)
   const location = useLocation()
@@ -114,6 +117,22 @@ export default function App() {
     if (status?.authenticated) void refreshSystem()
     else { setSystem(null); setAccountOpen(false); setPwdOpen(false); setNavOpen(false) }
   }, [status?.authenticated, refreshSystem])
+
+  useEffect(() => {
+    if (!status?.authenticated) { setUpdateNotice(false); return }
+    if (!system?.self_update?.available || updating) { setUpdateNotice(false); return }
+    let alive = true
+    let timer = 0
+    const check = async () => {
+      try {
+        const raw = await api.post<unknown>('/api/system/update/check', { image: DEFAULT_UPDATE_IMAGE })
+        if (alive) setUpdateNotice(isSelfUpdateCheck(raw) && raw.update_available === true)
+      } catch { if (alive) setUpdateNotice(false) }
+      if (alive) timer = window.setTimeout(() => void check(), 15 * 60 * 1000)
+    }
+    timer = window.setTimeout(() => void check(), 2000)
+    return () => { alive = false; window.clearTimeout(timer) }
+  }, [status?.authenticated, system?.self_update?.available, system?.self_update?.current_image_id, updating])
 
   useEffect(() => {
     let id = 0
@@ -170,6 +189,11 @@ export default function App() {
       <a className="skip-link" href="#main">跳转到工作区</a>
       <aside className="sidebar" aria-label="桌面主导航">
         <NavLink to="/" className="brand"><img src="/dockerman-icon.png" alt="" className="brand-mark" /><span><strong className="brand-name">DockerMan</strong></span></NavLink>
+        {updateNotice && !updateNoticeClosed && <aside className="self-update-card" aria-label="DockerMan 更新提醒">
+          <div className="self-update-card-head"><Icon name="download" size={17} /><strong>DockerMan 有更新</strong><button type="button" className="icon-btn" aria-label="关闭更新提醒" onClick={() => setUpdateNoticeClosed(true)}><Icon name="close" size={14} /></button></div>
+          <p>远端镜像已发布新版本，当前运行版本可以更新。</p>
+          <button type="button" className="btn btn-primary btn-sm" onClick={() => { setAutoCheck(true); setAccountOpen(true) }}>查看并更新</button>
+        </aside>}
         <Navigation />
         <div className="sidebar-foot"><span>单机 Docker 管理器</span><button type="button" className="sidebar-version" onClick={() => setAccountOpen(true)} aria-label="查看 DockerMan 版本与关于"><Icon name="info" size={14} /><span>{system?.version || '版本待获取'}</span><Icon name="chevronRight" size={13} /></button></div>
       </aside>
@@ -203,7 +227,7 @@ export default function App() {
         </main>
       </div>
       <Dialog open={navOpen} title="主导航" onClose={() => setNavOpen(false)} variant="nav" id="mobile-navigation" footer={<span className="text-muted small">DockerMan · {system?.version || '版本待获取'}</span>}><div className="mobile-brand"><img src="/dockerman-icon.png" alt="" /><strong>DockerMan</strong></div><Navigation onNavigate={() => setNavOpen(false)} /></Dialog>
-      <AccountPanel open={accountOpen} onClose={() => setAccountOpen(false)} username={accountName} system={system} systemBusy={systemBusy} systemError={systemError} onRefresh={() => void refreshSystem()} onSystem={onSystem} onPassword={() => setPwdOpen(true)} onLogout={() => void logout()} logoutBusy={logoutBusy} onUpdateBusy={onUpdateBusy} />
+      <AccountPanel open={accountOpen} onClose={() => { setAccountOpen(false); setAutoCheck(false) }} username={accountName} system={system} systemBusy={systemBusy} systemError={systemError} onRefresh={() => void refreshSystem()} onSystem={onSystem} onPassword={() => setPwdOpen(true)} onLogout={() => void logout()} logoutBusy={logoutBusy} onUpdateBusy={onUpdateBusy} autoCheck={autoCheck} />
       <Modal open={pwdOpen} title="修改密码" onClose={closePassword} closeDisabled={pwdBusy} footer={<><button type="button" className="btn btn-secondary" onClick={closePassword} disabled={pwdBusy}>取消</button><button type="submit" form="password-form" className="btn btn-primary" disabled={pwdBusy} aria-busy={pwdBusy}>{pwdBusy && <Icon name="loader" size={16} className="is-spinning" />}{pwdBusy ? '提交中…' : '确认修改'}</button></>}>
         <p className="text-muted modal-intro">为当前账号 <strong>{accountName}</strong> 设置新密码。</p>
         <form id="password-form" onSubmit={(e) => { e.preventDefault(); void changePassword() }}><fieldset className="plain-fieldset" disabled={pwdBusy}>

@@ -19,7 +19,7 @@ interface Monitor {
   started: number
 }
 
-export default function AccountPanel({ open, onClose, username, system, systemBusy, systemError, onRefresh, onSystem, onPassword, onLogout, logoutBusy, onUpdateBusy }: {
+export default function AccountPanel({ open, onClose, username, system, systemBusy, systemError, onRefresh, onSystem, onPassword, onLogout, logoutBusy, onUpdateBusy, autoCheck = false }: {
   open: boolean
   onClose: () => void
   username: string
@@ -32,6 +32,7 @@ export default function AccountPanel({ open, onClose, username, system, systemBu
   onLogout: () => void
   logoutBusy: boolean
   onUpdateBusy: (busy: boolean) => void
+  autoCheck?: boolean
 }) {
   const [updateOpen, setUpdateOpen] = useState(false)
   const [image, setImage] = useState(DEFAULT_UPDATE_IMAGE)
@@ -43,6 +44,7 @@ export default function AccountPanel({ open, onClose, username, system, systemBu
   const [checked, setChecked] = useState<{ target: string; result: SelfUpdateCheck } | null>(null)
   const checkGeneration = useRef(0)
   const submissionPending = useRef(false)
+  const autoRan = useRef(false)
   const [submitError, setSubmitError] = useState('')
   const [monitor, setMonitor] = useState<Monitor | null>(null)
   const [attempt, setAttempt] = useState(0)
@@ -135,6 +137,14 @@ export default function AccountPanel({ open, onClose, username, system, systemBu
     setMonitor(null); setImage(DEFAULT_UPDATE_IMAGE); invalidateCheck(); clearCredentials()
     void checkForUpdate(DEFAULT_UPDATE_IMAGE, '', '')
   }
+  useEffect(() => {
+    if (!open) { autoRan.current = false; return }
+    if (!autoCheck || autoRan.current) return
+    autoRan.current = true
+    openUpdate()
+    // Opening from the sidebar notice should check exactly once per open.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [open, autoCheck])
   async function submitUpdate() {
     if (submissionPending.current || checkBusy || checking || !system || !checked) return
     if (!canUpdate) { setSubmitError('请先重新读取运行信息并检查更新'); return }

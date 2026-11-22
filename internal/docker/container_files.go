@@ -2,6 +2,7 @@ package docker
 
 import (
 	"archive/tar"
+	"bufio"
 	"bytes"
 	"compress/gzip"
 	"context"
@@ -58,6 +59,20 @@ func containerPath(p string) string {
 }
 
 func containerMode(mode uint32) string { return fmt.Sprintf("%04o", mode&0777) }
+
+// containerArchiveReader accepts both plain tar (what CopyFromContainer
+// returns on current engines) and gzip-wrapped tar from older daemons.
+func containerArchiveReader(rd io.Reader) (io.ReadCloser, error) {
+	br := bufio.NewReader(rd)
+	magic, err := br.Peek(2)
+	if err != nil && err != io.EOF {
+		return nil, err
+	}
+	if len(magic) == 2 && magic[0] == 0x1f && magic[1] == 0x8b {
+		return gzip.NewReader(br)
+	}
+	return io.NopCloser(br), nil
+}
 
 func looksBinary(b []byte) bool {
 	if !utf8.Valid(b) {
@@ -123,12 +138,12 @@ func (m *Manager) ListContainerFiles(ctx context.Context, id, p string) ([]Conta
 		return nil, err
 	}
 	defer rd.Close()
-	gz, err := gzip.NewReader(rd)
+	archive, err := containerArchiveReader(rd)
 	if err != nil {
 		return nil, err
 	}
-	defer gz.Close()
-	tr := tar.NewReader(gz)
+	defer archive.Close()
+	tr := tar.NewReader(archive)
 	entries := make([]ContainerFileEntry, 0, 32)
 	for {
 		h, err := tr.Next()
@@ -201,12 +216,12 @@ func (m *Manager) ReadContainerFile(ctx context.Context, id, p string) (Containe
 		return ContainerFile{}, err
 	}
 	defer rd.Close()
-	gz, err := gzip.NewReader(rd)
+	archive, err := containerArchiveReader(rd)
 	if err != nil {
 		return ContainerFile{}, err
 	}
-	defer gz.Close()
-	tr := tar.NewReader(gz)
+	defer archive.Close()
+	tr := tar.NewReader(archive)
 	for {
 		h, nextErr := tr.Next()
 		if nextErr != nil {

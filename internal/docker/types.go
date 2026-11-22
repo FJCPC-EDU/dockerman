@@ -77,14 +77,15 @@ type StatsView struct {
 }
 
 type ImageRow struct {
-	ID         string   `json:"id"`
-	ShortID    string   `json:"short_id"`
-	RepoTags   []string `json:"repo_tags"`
-	Size       int64    `json:"size"`
-	Created    int64    `json:"created"`
-	Dangling   bool     `json:"dangling"`
-	Used       bool     `json:"used"`
-	Containers int64    `json:"containers"`
+	ID             string   `json:"id"`
+	ShortID        string   `json:"short_id"`
+	RepoTags       []string `json:"repo_tags"`
+	Size           int64    `json:"size"`
+	Created        int64    `json:"created"`
+	Dangling       bool     `json:"dangling"`
+	Used           bool     `json:"used"`
+	Containers     int64    `json:"containers"`
+	ContainerNames []string `json:"container_names"`
 }
 
 type VolumeRow struct {

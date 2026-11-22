@@ -131,6 +131,11 @@ export default function Compose() {
   }, [statsTick])
 
   function refreshProjects() { list.reload(); setStatsTick((t) => t + 1); lastRuns.reload() }
+  async function finishProject() {
+    setStatsTick((t) => t + 1)
+    lastRuns.reload()
+    try { list.setData(await api.get<ProjectsResp>('/api/compose/projects')) } catch { /* keep last snapshot */ }
+  }
   function clearEditor() {
     fileRequest.current += 1; setEditingFile(null); setFileView(null); setContent(''); setBaseHash(''); setReveal(false); setConflict(null); setFileError('')
   }
@@ -296,7 +301,7 @@ export default function Compose() {
         </details>
       </div>
       <div className="compose-console-grid">
-        <ProjectConsole dir={p.dir} title={p.files?.project || p.dir} lastRunId={lastRunId} onFinish={() => { refreshProjects(); lastRuns.reload() }} />
+        <ProjectConsole dir={p.dir} title={p.files?.project || p.dir} lastRunId={lastRunId} onFinish={() => void finishProject()} />
         <ProjectLogs dir={p.dir} title={p.files?.project || p.dir} />
       </div>
     </article>
@@ -317,7 +322,7 @@ export default function Compose() {
       {containerError && <div className="callout callout-warn" role="status">容器列表读取失败：{containerError.message}；保留上次归属及各容器旧快照，自动重试。</div>}
       <section className="card-section">
         <h2>项目列表</h2>
-        {list.error ? <StateBlock kind={classifyError(list.error) ?? 'error'} message={list.error.message} onRetry={refreshProjects} /> : list.loading ? <StateBlock kind="loading" /> : projects.length ? <div className="compose-project-list">{projects.map(projectCard)}</div> : <StateBlock kind="empty" message="未发现 Compose 项目，可重新扫描" />}
+        {list.error ? <StateBlock kind={classifyError(list.error) ?? 'error'} message={list.error.message} onRetry={refreshProjects} /> : list.loading && !list.data ? <StateBlock kind="loading" /> : projects.length ? <div className="compose-project-list">{projects.map(projectCard)}</div> : <StateBlock kind="empty" message="未发现 Compose 项目，可重新扫描" />}
       </section>
       <Modal open={editingFile !== null} title={`编辑文件 · ${editingFile ?? ''}`} onClose={closeEditor} wide footer={<>
         <button type="button" className="btn btn-secondary" disabled={fileBusy} onClick={closeEditor}>关闭</button>

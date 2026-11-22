@@ -5,6 +5,10 @@ import { fmtDuration, fmtTime, notify } from '../lib'
 import StateBlock, { classifyError } from './StateBlock'
 import StatusTag from './StatusTag'
 
+// Terminal runs must notify their owner once per session, even if the panel
+// remounts after a list refresh. Keyed by run id, surviving unmounts.
+const reportedRuns = new Set<number>()
+
 export default function LogPanel({ runId, title = '执行日志', onDone, onCancel, mount }: {
   runId: number | null
   title?: string
@@ -26,19 +30,20 @@ export default function LogPanel({ runId, title = '执行日志', onDone, onCanc
     setLoading(runId !== null)
     setCancelBusy(false)
     if (runId === null) return
+    const id = runId
     let alive = true
-    let doneCalled = false
+    let doneCalled = reportedRuns.has(id)
     let timer = 0
     const poll = async () => {
       setLoading(true)
       try {
-        const r = await api.get<Run>(`/api/runs/${encodeURIComponent(runId)}`)
+        const r = await api.get<Run>(`/api/runs/${encodeURIComponent(id)}`)
         if (!alive) return
         setRun(r)
         setError(null)
         setLoading(false)
         if (r.status !== 'running') {
-          if (!doneCalled) { doneCalled = true; doneRef.current?.(r) }
+          if (!doneCalled) { doneCalled = true; reportedRuns.add(id); doneRef.current?.(r) }
           return
         }
       } catch (e: unknown) {

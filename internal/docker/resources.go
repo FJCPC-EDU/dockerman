@@ -463,15 +463,16 @@ func (m *Manager) ListImages(ctx context.Context) ([]ImageRow, error) {
 	if err != nil {
 		return nil, fmt.Errorf("读取镜像关联容器失败：%w", err)
 	}
-	usage := make(map[string]int64)
+	usage := make(map[string][]string)
 	for _, ctr := range containers {
-		usage[ctr.ImageID]++
+		usage[ctr.ImageID] = append(usage[ctr.ImageID], ctr.Name)
 	}
 	out := make([]ImageRow, 0, len(list))
 	for _, x := range list {
 		dangling := len(x.RepoTags) == 0 || (len(x.RepoTags) == 1 && x.RepoTags[0] == "<none>:<none>")
-		count := usage[x.ID]
-		out = append(out, ImageRow{ID: x.ID, ShortID: common.ShortID(x.ID), RepoTags: x.RepoTags, Size: x.Size, Created: x.Created, Dangling: dangling, Used: count > 0, Containers: count})
+		names := usage[x.ID]
+		sort.Strings(names)
+		out = append(out, ImageRow{ID: x.ID, ShortID: common.ShortID(x.ID), RepoTags: x.RepoTags, Size: x.Size, Created: x.Created, Dangling: dangling, Used: len(names) > 0, Containers: int64(len(names)), ContainerNames: names})
 	}
 	return out, nil
 }

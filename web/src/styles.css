@@ -176,6 +176,12 @@ button { touch-action: manipulation; }
 .brand { display: flex; align-items: center; gap: 10px; padding: 26px 17px 24px; color: var(--on-sidebar); text-decoration: none; }
 .brand-mark { width: 36px; height: 36px; object-fit: contain; }
 .brand-name { display: block; font-size: 20px; font-weight: 700; letter-spacing: -.45px; line-height: 1.35; }
+.self-update-card { display: flex; flex-direction: column; gap: 8px; margin: 0 12px 16px; padding: 12px; border: 1px solid var(--sidebar-border); border-radius: var(--radius-sm); background: var(--sidebar-active); color: var(--on-sidebar); }
+.self-update-card-head { display: flex; align-items: center; gap: 8px; }
+.self-update-card-head strong { flex: 1; min-width: 0; font-size: 14px; }
+.self-update-card-head .icon-btn { color: var(--sidebar-muted); padding: 2px; }
+.self-update-card p { margin: 0; color: var(--sidebar-muted); font-size: 12.5px; line-height: 1.5; }
+.self-update-card .btn { align-self: flex-start; }
 .nav-list { padding: 0 12px 20px; display: flex; flex-direction: column; gap: 5px; flex: 1; min-height: 0; overflow-y: auto; }
 .nav-item { display: flex; align-items: center; gap: 12px; min-height: 48px; padding: 10px 12px; border: 1px solid transparent; border-radius: var(--radius-sm); color: var(--sidebar-text); text-decoration: none; font-size: 16px; font-weight: 500; transition: background .15s, color .15s; }
 .nav-item .icon { width: 18px; height: 18px; opacity: .83; }
@@ -192,7 +198,7 @@ button { touch-action: manipulation; }
 .topbar-title strong { font-weight: 650;  font-size: 17px; }
 .topbar-actions { margin-left: auto; display: flex; align-items: center; gap: 12px; min-width: 0; }
 .version-chip { font-family: var(--mono); font-size: 13px; color: var(--muted); max-width: 150px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-.account-chip { display: inline-flex; gap: 10px; align-items: center; min-height: 38px; min-width: 0; max-width: 240px; background: var(--surface); border: 0; border-left: 1px solid var(--border); padding: 0 0 0 16px; font: inherit; font-size: 15px; color: var(--text); cursor: pointer;  border-radius: var(--radius-sm); }
+.account-chip { display: inline-flex; gap: 10px; align-items: center; min-height: 38px; min-width: 0; max-width: 240px; background: var(--surface); border: 1px solid var(--border); padding: 0 12px; font: inherit; font-size: 15px; color: var(--text); cursor: pointer;  border-radius: var(--radius-sm); }
 .account-name { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .avatar-small { width: 32px; height: 32px; border-radius: var(--radius-sm); display: inline-flex; justify-content: center; align-items: center; color: var(--accent); background: var(--accent-soft); }
 .account-chip > .icon { color: var(--muted); }
@@ -463,7 +469,7 @@ select.input { cursor: pointer; }
   .topbar-title strong { font-size: 16px; white-space: nowrap; }
   .topbar-actions { gap: 8px; }
   .version-chip { display: none; }
-  .account-chip { padding-left: 10px; border-left: 0; gap: 7px; max-width: 148px; }
+  .account-chip { padding: 0 10px; border-left: 1px solid var(--border); gap: 7px; max-width: 148px; }
   .account-chip > .icon { display: none; }
   .update-indicator { padding: 6px; min-height: 30px; }
   .update-indicator span { display: none; }

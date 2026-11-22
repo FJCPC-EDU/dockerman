@@ -249,7 +249,7 @@ export interface ContainerExecResp { output: string; exit_code: number; timed_ou
 // ── 镜像 ────────────────────────────────────────────────────────────
 export interface ImageRow {
   id: string; short_id: string; repo_tags: string[] | null; size: number; created: number
-  dangling: boolean; used: boolean; containers: number
+  dangling: boolean; used: boolean; containers: number; container_names: string[]
 }
 export interface ImagesResp { connected: boolean; error: string; images: ImageRow[] }
 export interface NamedContainer { id: string; name: string }

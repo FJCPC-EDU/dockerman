@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from 'react'
 import { api, seg, ApiError, type ContainerExecResp, type ContainersResp } from '../api'
-import { notify, useLoad } from '../lib'
+import { useLoad } from '../lib'
 import StateBlock, { classifyError } from '../components/StateBlock'
 import './container-tools.css'
 
@@ -13,6 +13,7 @@ export default function ContainerTerminal() {
   const current = containers.find((c) => c.id === selected) ?? containers[0]
   const [sessions, setSessions] = useState<Record<string, Entry[]>>({})
   const [command, setCommand] = useState('')
+  const [hist, setHist] = useState(-1)
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState('')
   const seq = useRef(0)
@@ -22,7 +23,7 @@ export default function ContainerTerminal() {
   const entries = sessions[activeId] ?? []
 
   useEffect(() => { scrollRef.current?.scrollTo({ top: scrollRef.current.scrollHeight }) }, [entries])
-  useEffect(() => { setError('') }, [activeId])
+  useEffect(() => { setError(''); setHist(-1); if (activeId) inputRef.current?.focus() }, [activeId])
 
   async function run(text: string) {
     const cmd = text.trim()
@@ -30,7 +31,7 @@ export default function ContainerTerminal() {
     const id = ++seq.current
     const entry: Entry = { id, command: cmd, output: '', exit: null, timedOut: false, running: true, at: Date.now() }
     setSessions((prev) => ({ ...prev, [activeId]: [...(prev[activeId] ?? []), entry] }))
-    setCommand(''); setBusy(true); setError('')
+    setCommand(''); setHist(-1); setBusy(true); setError('')
     try {
       const r = await api.post<ContainerExecResp>(`/api/containers/${seg(activeId)}/exec`, { command: cmd, timeout_seconds: 60 })
       setSessions((prev) => ({ ...prev, [activeId]: (prev[activeId] ?? []).map((e) => e.id === id ? { ...e, output: r.output || '', exit: r.exit_code, timedOut: r.timed_out === true, running: false } : e) }))
@@ -41,7 +42,19 @@ export default function ContainerTerminal() {
     } finally { setBusy(false); inputRef.current?.focus() }
   }
 
-  function clear() { if (activeId) setSessions((prev) => ({ ...prev, [activeId]: [] })); notify('已清空当前容器终端记录', 'info') }
+  function clear() { if (activeId) setSessions((prev) => ({ ...prev, [activeId]: [] })) }
+  function recall(delta: number) {
+    const history = entries.map((e) => e.command)
+    if (!history.length) return
+    if (hist < 0) {
+      if (delta > 0) return
+      setHist(history.length - 1); setCommand(history[history.length - 1]); return
+    }
+    const next = hist + delta
+    if (next < 0) { setHist(0); setCommand(history[0]); return }
+    if (next >= history.length) { setHist(-1); setCommand(''); return }
+    setHist(next); setCommand(history[next])
+  }
   const listError = list.error ?? (list.data && (!list.data.connected || list.data.error) ? new ApiError(503, list.data.error || 'Docker 未连接') : null)
 
   return <div className="page-body container-tools">
@@ -61,18 +74,25 @@ export default function ContainerTerminal() {
         <div className="container-tool-bar"><span className="text-muted small">{current ? `${current.name} · ${current.state}` : '未选择容器'}</span><button type="button" className="btn btn-secondary btn-sm" disabled={!entries.length} onClick={clear}>清空</button><span className="text-muted small">共 {entries.length} 次执行</span></div>
         {current?.protected && <div className="callout callout-warn">DockerMan 自身容器受保护，终端命令执行已禁用。</div>}
         {error && <div className="callout callout-danger">{error}</div>}
-        {!current ? <StateBlock kind="empty" message="从左侧选择一个容器" /> : <div className="container-terminal" ref={scrollRef}>
-          {entries.length === 0 && <p className="text-muted small">输入命令并回车执行，例如 <code>ls -la /</code>。</p>}
-          {entries.map((e) => <div className="terminal-entry" key={e.id}>
-            <div className="terminal-cmd"><span className="terminal-prompt">$</span> {e.command}<span className={`terminal-exit ${e.running ? 'text-muted' : e.exit === 0 ? 'text-success' : 'text-danger'}`}>{e.running ? '运行中…' : e.timedOut ? '超时' : `exit ${e.exit}`}</span></div>
-            {e.output && <pre className="terminal-output">{e.output}</pre>}
-          </div>)}
+        {!current ? <StateBlock kind="empty" message="从左侧选择一个容器" /> : <div className="container-terminal">
+          <div className="terminal-scroll" ref={scrollRef} onClick={() => inputRef.current?.focus()}>
+            {entries.length === 0 && <p className="terminal-hint">输入命令并回车执行，例如 <code>ls -la /</code>。↑/↓ 调历史，Ctrl+L 清屏。</p>}
+            {entries.map((e) => <div className="terminal-entry" key={e.id}>
+              <div className="terminal-cmd"><span className="terminal-prompt">$</span> {e.command}<span className={`terminal-exit ${e.running ? 'text-muted' : e.exit === 0 ? 'text-success' : 'text-danger'}`}>{e.running ? '运行中…' : e.timedOut ? '超时' : `exit ${e.exit}`}</span></div>
+              {e.output && <pre className="terminal-output">{e.output}</pre>}
+            </div>)}
+          </div>
+          <form className="terminal-input-row" onSubmit={(e) => { e.preventDefault(); void run(command) }}>
+            <span className="terminal-prompt">{current.name} $</span>
+            <input ref={inputRef} className="terminal-input" value={command} onChange={(e) => { setCommand(e.target.value); setHist(-1) }}
+              onKeyDown={(e) => {
+                if (e.key === 'ArrowUp') { e.preventDefault(); recall(-1) }
+                else if (e.key === 'ArrowDown') { e.preventDefault(); recall(1) }
+                else if (e.key.toLowerCase() === 'l' && e.ctrlKey) { e.preventDefault(); clear() }
+              }}
+              placeholder="输入命令，回车执行" aria-label="终端命令输入" disabled={busy || current.protected} spellCheck={false} autoComplete="off" autoFocus />
+          </form>
         </div>}
-        <form className="terminal-input-row" onSubmit={(e) => { e.preventDefault(); void run(command) }}>
-          <span className="terminal-prompt">{current?.name ?? 'container'} $</span>
-          <input ref={inputRef} className="input mono terminal-input" value={command} onChange={(e) => setCommand(e.target.value)} placeholder="输入命令，回车执行" disabled={!current || busy || current?.protected} spellCheck={false} autoFocus />
-          <button type="submit" className="btn btn-primary btn-sm" disabled={!current || busy || current?.protected || !command.trim()}>{busy ? '执行中…' : '执行'}</button>
-        </form>
         <div className="terminal-quick">
           {['ls -la /', 'pwd', 'ps aux', 'cat /etc/os-release', 'df -h'].map((c) => <button key={c} type="button" className="btn btn-xs btn-secondary" disabled={!current || busy || current?.protected} onClick={() => void run(c)}>{c}</button>)}
         </div>
