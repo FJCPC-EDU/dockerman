@@ -281,8 +281,8 @@ export default function Compose() {
         <div className="compose-project-title">
           <strong>{p.files?.project || p.dir}</strong>
           <StatusTag value={p.status} />
-          {self && <span className="tag tag-warning">DockerMan 自身</span>}
           <button type="button" className={`tag ${updateAvailable ? 'tag-warning' : unknown ? 'tag-warning' : 'tag-muted'} update-tag`} disabled={busy || self} title={typeof update?.error === 'string' ? update.error : '重新读取项目状态后更新'} onClick={() => void askOp(p, 'update')}>{updateLabel(update, unknown)}</button>
+          {self && <span className="tag tag-warning">DockerMan 自身</span>}
         </div>
         <div className="compose-card-actions" role="group" aria-label={`${p.files?.project || p.dir} 操作`}>
           {QUICK_OPS.map((o) => <button key={o.op} type="button" className={`btn btn-xs ${o.op === 'down' ? 'btn-danger' : o.op === 'update' ? 'btn-primary' : 'btn-secondary'}`} disabled={busy || (o.op !== 'edit' && self)} title={self && o.op !== 'edit' ? 'DockerMan 自身项目已禁用' : undefined} onClick={() => askOp(p, o.op)}>{o.label}</button>)}
