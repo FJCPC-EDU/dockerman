@@ -127,6 +127,15 @@
 
 .compose-resource-state { font-size: 11px; }
 
+.compose-port-list {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  white-space: normal;
+  overflow: visible;
+  text-overflow: clip;
+}
+
 .compose-console-grid {
   display: grid;
   grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
@@ -153,6 +162,12 @@
 .compose-log-details { min-width: 0; }
 .compose-project-logs { max-height: 320px; overflow: auto; }
 .compose-project-logs .log-body { margin: 0; }
+
+.compose-run-details .log-panel { margin-top: 0; border: 0; border-radius: 0; background: transparent; }
+.compose-run-details .log-head { padding: 8px 0; }
+.compose-run-details .log-meta { padding: 8px 0; background: transparent; border-bottom: 1px solid var(--border); }
+.compose-run-details .log-body { padding: 12px; }
+.compose-run-details .log-note { padding: 6px 0; }
 
 @media (max-width: 900px) {
   .compose-console-grid { grid-template-columns: 1fr; }

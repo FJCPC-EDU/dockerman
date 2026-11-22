@@ -4,6 +4,7 @@ import (
 	"archive/tar"
 	"bytes"
 	"compress/gzip"
+	"errors"
 	"io"
 	"testing"
 )
@@ -74,5 +75,13 @@ func TestContainerFilePathHelpers(t *testing.T) {
 	}
 	if !looksBinary([]byte{0x00, 0x01}) || looksBinary([]byte("plain text")) {
 		t.Fatal("binary detection mismatch")
+	}
+	for raw, want := range map[uint64]string{0040755: "dir", 0120777: "symlink", 0100644: "file", 0010600: "link", 0140000: "other"} {
+		if got := containerKindFromMode(raw); got != want {
+			t.Fatalf("containerKindFromMode(%o) = %q, want %q", raw, got, want)
+		}
+	}
+	if got := containerFileError(errors.New("request returned Not Found")); got == nil || got.Error() != "目录或文件不存在，请返回上一级刷新" {
+		t.Fatalf("not found mapping = %v", got)
 	}
 }

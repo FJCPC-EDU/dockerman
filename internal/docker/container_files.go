@@ -12,6 +12,7 @@ import (
 	"io"
 	"path"
 	"sort"
+	"strconv"
 	"strings"
 	"time"
 	"unicode/utf8"
@@ -105,6 +106,81 @@ func stripArchivePrefix(name, root string) (string, bool) {
 	return name, true
 }
 
+func containerFileError(err error) error {
+	if err == nil {
+		return nil
+	}
+	msg := strings.ToLower(err.Error())
+	switch {
+	case strings.Contains(msg, "not found") || strings.Contains(msg, "no such file"):
+		return errors.New("目录或文件不存在，请返回上一级刷新")
+	case strings.Contains(msg, "is not running") || strings.Contains(msg, "container is not running"):
+		return errors.New("容器未运行，无法读取文件")
+	}
+	return err
+}
+
+func containerKindFromMode(raw uint64) string {
+	switch raw & 0170000 {
+	case 0040000:
+		return "dir"
+	case 0120000:
+		return "symlink"
+	case 0100000:
+		return "file"
+	case 0010000:
+		return "link"
+	default:
+		return "other"
+	}
+}
+
+// listContainerFilesExec asks the container's own find/stat for one directory.
+// It avoids downloading the directory as a tar archive and is fast for large
+// trees. Containers without a shell or BusyBox fall back to the archive path.
+func (m *Manager) listContainerFilesExec(ctx context.Context, id, p string) ([]ContainerFileEntry, error) {
+	cmd := fmt.Sprintf("find %s -mindepth 1 -maxdepth 1 -exec stat -c '%%n|%%f|%%s|%%a|%%Y|%%N' {} \\; 2>/dev/null", shellQuote(p))
+	r, err := m.RunContainerExec(ctx, id, cmd, 20)
+	if err != nil || r.TimedOut || r.ExitCode != 0 {
+		return nil, errors.New("容器目录列举不可用")
+	}
+	entries := make([]ContainerFileEntry, 0, 32)
+	for _, line := range strings.Split(strings.TrimSpace(r.Output), "\n") {
+		fields := strings.SplitN(line, "|", 6)
+		if len(fields) != 6 || fields[0] == "" {
+			continue
+		}
+		full := containerPath(fields[0])
+		raw, err := strconv.ParseUint(fields[1], 16, 32)
+		if err != nil {
+			continue
+		}
+		kind := containerKindFromMode(raw)
+		size, _ := strconv.ParseInt(fields[2], 10, 64)
+		modified, _ := strconv.ParseInt(fields[4], 10, 64)
+		link := ""
+		if kind == "symlink" {
+			if i := strings.Index(fields[5], " -> "); i >= 0 {
+				link = strings.Trim(fields[5][i+4:], "'")
+			}
+		}
+		name := path.Base(full)
+		if name == "." || name == "/" {
+			continue
+		}
+		entries = append(entries, ContainerFileEntry{
+			Name: name, Path: full, Kind: kind, Size: size, Mode: fields[3], Modified: modified, LinkTarget: link,
+		})
+	}
+	sort.Slice(entries, func(i, j int) bool {
+		if (entries[i].Kind == "dir") != (entries[j].Kind == "dir") {
+			return entries[i].Kind == "dir"
+		}
+		return entries[i].Name < entries[j].Name
+	})
+	return entries, nil
+}
+
 // EnsureContainerWritable refuses mutating operations on DockerMan's own
 // container or project. Reading files and logs stays available.
 func (m *Manager) EnsureContainerWritable(ctx context.Context, id string) error {
@@ -128,14 +204,17 @@ func (m *Manager) ListContainerFiles(ctx context.Context, id, p string) ([]Conta
 	defer cancel()
 	stat, err := c.ContainerStatPath(ctx, id, p)
 	if err != nil {
-		return nil, err
+		return nil, containerFileError(err)
 	}
 	if !stat.Mode.IsDir() {
 		return nil, errors.New("目标不是目录")
 	}
+	if entries, listErr := m.listContainerFilesExec(ctx, id, p); listErr == nil {
+		return entries, nil
+	}
 	rd, _, err := c.CopyFromContainer(ctx, id, p)
 	if err != nil {
-		return nil, err
+		return nil, containerFileError(err)
 	}
 	defer rd.Close()
 	archive, err := containerArchiveReader(rd)
@@ -206,14 +285,14 @@ func (m *Manager) ReadContainerFile(ctx context.Context, id, p string) (Containe
 	defer cancel()
 	stat, err := c.ContainerStatPath(ctx, id, p)
 	if err != nil {
-		return ContainerFile{}, err
+		return ContainerFile{}, containerFileError(err)
 	}
 	if stat.Mode.IsDir() {
 		return ContainerFile{}, errors.New("目标是目录，不能按文件读取")
 	}
 	rd, _, err := c.CopyFromContainer(ctx, id, p)
 	if err != nil {
-		return ContainerFile{}, err
+		return ContainerFile{}, containerFileError(err)
 	}
 	defer rd.Close()
 	archive, err := containerArchiveReader(rd)

@@ -9,12 +9,13 @@ import StatusTag from './StatusTag'
 // remounts after a list refresh. Keyed by run id, surviving unmounts.
 const reportedRuns = new Set<number>()
 
-export default function LogPanel({ runId, title = '执行日志', onDone, onCancel, mount }: {
+export default function LogPanel({ runId, title = '执行日志', onDone, onCancel, mount, compact = false }: {
   runId: number | null
   title?: string
   onDone?: (run: Run) => void
   onCancel?: () => void
   mount?: HTMLElement | null
+  compact?: boolean
 }) {
   const [run, setRun] = useState<Run | null>(null)
   const [error, setError] = useState<ApiError | null>(null)
@@ -87,12 +88,12 @@ export default function LogPanel({ runId, title = '执行日志', onDone, onCanc
       </div>
       {run && (
         <dl className="log-meta">
-          <div><dt>来源</dt><dd>{run.source || '—'}</dd></div>
-          <div><dt>类型 / 目标</dt><dd>{run.kind || '—'} / {run.target || '—'}</dd></div>
+          {!compact && <div><dt>来源</dt><dd>{run.source || '—'}</dd></div>}
+          {!compact && <div><dt>类型 / 目标</dt><dd>{run.kind || '—'} / {run.target || '—'}</dd></div>}
           <div><dt>开始</dt><dd>{fmtTime(run.started)}</dd></div>
           <div><dt>结束</dt><dd>{fmtTime(run.finished)}</dd></div>
           <div><dt>耗时</dt><dd>{fmtDuration(run.started, run.finished)}</dd></div>
-          <div><dt>结果</dt><dd>{run.error || (run.status === 'running' ? '执行中…' : '—')}</dd></div>
+          {!compact && <div><dt>结果</dt><dd>{run.error || (run.status === 'running' ? '执行中…' : '—')}</dd></div>}
         </dl>
       )}
       {kind && <StateBlock kind={kind} message={error?.message} />}

@@ -135,7 +135,7 @@ export default function Containers() {
     { key: 'name', title: '名称', render: (c) => <><strong>{c.name}</strong><div className="cell-sub"><Copyable value={c.short_id || c.id} truncate={12} /></div></>, sortValue: (c) => c.name },
     { key: 'image', title: '镜像', render: (c) => <Copyable value={c.image} truncate={30} /> },
     { key: 'state', title: '状态', render: (c) => <div className="cell-stack"><StatusTag value={c.state} /><span className="text-muted small">{c.status || '—'}</span></div>, sortValue: (c) => c.state },
-    { key: 'health', title: '健康', render: (c) => c.health ? <StatusTag value={c.health} label={c.health} /> : <span className="text-muted">—</span> },
+    { key: 'health', title: '健康', render: (c) => c.health ? <StatusTag value={c.health} /> : <span className="text-muted">—</span> },
     { key: 'project', title: 'Compose', render: (c) => c.project ? <Link className="link-btn" to={`/compose${qs({ project: c.project })}`} onClick={(e) => e.stopPropagation()}>{c.project}{c.service ? ` / ${c.service}` : ''}</Link> : <span className="text-muted">—</span> },
     { key: 'ports', title: '端口映射', render: (c) => { const ports = containerPortMappings(c.ports); return ports.length ? <div className="container-port-mappings mono">{ports.map((port) => <span key={port}>{port}</span>)}</div> : <span className="text-muted">—</span> } },
     { key: 'created', title: '创建时间', render: (c) => fmtTime(c.created), sortValue: (c) => c.created },
@@ -174,7 +174,7 @@ export default function Containers() {
             <DetailRow label="名称"><Copyable value={detail.detail.name} /></DetailRow>
             <DetailRow label="镜像">{detail.detail.image}</DetailRow>
             <DetailRow label="状态"><StatusTag value={detail.detail.state} /> {detail.detail.status}</DetailRow>
-            <DetailRow label="健康">{detail.detail.health || '—'}</DetailRow>
+            <DetailRow label="健康">{detail.detail.health ? <StatusTag value={detail.detail.health} /> : '—'}</DetailRow>
             <DetailRow label="创建时间">{fmtTime(detail.detail.created)}</DetailRow>
             <DetailRow label="启动命令"><Copyable value={detail.detail.command || '—'} truncate={40} /></DetailRow>
             <DetailRow label="Compose 归属">{detail.compose_project ? <Link className="link-btn" to={`/compose${qs({ project: detail.compose_project })}`}>打开项目 {detail.compose_project} →</Link> : <span className="text-muted">非 Compose 管理</span>}</DetailRow>

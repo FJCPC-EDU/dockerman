@@ -255,21 +255,21 @@ export default function Compose() {
     const sample = snapshot?.sample
     const stale = !!sample && (!!containerError || snapshot?.stale)
     const unknown = sample && Object.entries(sample).some(([key, value]) => key !== 'available' && key !== 'error' && (typeof value !== 'number' || !Number.isFinite(value) || value < 0))
-    const state = containerError ? '归属暂不可用' : c.state !== 'running' ? '非运行中 · 暂不可用' : snapshot?.error ? `采样失败：${snapshot.error}` : !sample || snapshot?.stale ? '等待采样' : unknown ? '部分指标未知' : '最新快照'
+    const state = containerError ? '归属暂不可用' : c.state !== 'running' ? '非运行中 · 暂不可用' : snapshot?.error ? `采样失败：${snapshot.error}` : !sample || snapshot?.stale ? '等待采样' : unknown ? '部分指标未知' : ''
     const ports = containerPortMappings(c.ports ?? [])
     return <div key={c.id} className="compose-container" data-container-id={c.id}>
       <div className="compose-container-head"><strong>{c.name}</strong><span className="text-muted">{c.service || '未标注服务'}</span>{c.protected && <span className="tag tag-warning">DockerMan 自身 · 受保护</span>}</div>
       <dl className="compose-container-info">
         <div><dt>镜像</dt><dd className="mono">{c.image || '—'}</dd></div>
         <div><dt>容器 ID</dt><dd className="mono" title={c.id}>{c.short_id || c.id}</dd></div>
-        <div><dt>端口映射</dt><dd className="mono">{ports.join(' · ') || '—'}</dd></div>
+        <div><dt>端口映射</dt><dd className="mono compose-port-list">{ports.length ? ports.map((port) => <span key={port}>{port}</span>) : '—'}</dd></div>
         <div className="compose-resource-pair">
           <span className="compose-resource-pill" title="CPU 使用率，多核可超过 100%">CPU <strong>{fmtPercent(sample?.cpu_percent, 2)}</strong></span>
           <span className="compose-resource-pill" title="内存用量 / 限额">内存 <strong>{fmtBytes(sample?.mem_bytes)} / {fmtBytes(sample?.mem_limit)}</strong></span>
         </div>
         <div><dt>创建时间</dt><dd>{fmtTime(c.created)}</dd></div>
       </dl>
-      <div className={`compose-resource-state ${containerError || snapshot?.error ? 'text-danger' : 'text-muted'}`} title={`${containerError?.message || state}${snapshot?.sampledAt ? ` · ${fmtTime(snapshot.sampledAt)}` : ''}`}>{stale ? '旧快照 · ' : ''}{state}</div>
+      <div className={`compose-resource-state ${containerError || snapshot?.error ? 'text-danger' : 'text-muted'}`} title={`${containerError?.message || state}${snapshot?.sampledAt ? ` · ${fmtTime(snapshot.sampledAt)}` : ''}`}>{stale ? '旧快照' : ''}{stale && state ? ' · ' : ''}{state}</div>
     </div>
   }
 
@@ -286,7 +286,7 @@ export default function Compose() {
         <div className="compose-project-title">
           <strong>{p.files?.project || p.dir}</strong>
           <StatusTag value={p.status} />
-          <button type="button" className={`tag ${updateAvailable ? 'tag-warning' : unknown ? 'tag-warning' : 'tag-muted'} update-tag`} disabled={busy || self} title={typeof update?.error === 'string' ? update.error : '重新读取项目状态后更新'} onClick={() => void askOp(p, 'update')}>{updateLabel(update, unknown)}</button>
+          {updateAvailable ? <button type="button" className="tag tag-warning update-tag" disabled={busy || self} title={typeof update?.error === 'string' ? update.error : '更新到镜像检查发现的新版本'} onClick={() => void askOp(p, 'update')}>有更新 · 点击更新</button> : !update ? <span className="tag tag-muted update-tag">未扫描</span> : unknown ? <span className="tag tag-warning update-tag" title={typeof update?.error === 'string' ? update.error : '更新检查结果未知，不能据此判断有更新'}>检查未知</span> : <button type="button" className="tag tag-muted update-tag" disabled={busy || self} title="重新拉取并重建该项目" onClick={() => void askOp(p, 'update')}>强制更新</button>}
           {self && <span className="tag tag-warning">DockerMan 自身</span>}
         </div>
         <div className="compose-card-actions" role="group" aria-label={`${p.files?.project || p.dir} 操作`}>
@@ -341,18 +341,16 @@ export default function Compose() {
   )
 }
 
-function updateLabel(update: ProjectUpdate | undefined, unknown: boolean): string {
-  if (hasComposeUpdate(update)) return '有更新 · 点击更新'
-  if (!update) return '未扫描 · 点击更新'
-  return unknown ? '检查未知 · 点击更新' : '强制更新'
-}
+
 
 function ProjectConsole({ dir, title, lastRunId, onFinish }: { dir: string; title: string; lastRunId: number | null; onFinish: () => void }) {
   const [mount, setMount] = useState<HTMLDivElement | null>(null)
   return <section className="compose-console-column" aria-label={`${dir} 执行窗`}>
-    <div className="compose-console-head"><h4>执行窗</h4>{lastRunId ? <span className="text-muted small">执行 ID {lastRunId}</span> : <span className="text-muted small">暂无执行记录</span>}</div>
-    <div className="compose-run-slot" ref={setMount} />
-    {lastRunId !== null && mount && <LogPanel runId={lastRunId} title={`执行 · ${title}`} onDone={onFinish} mount={mount} />}
+    <details className="compose-log-details compose-run-details">
+      <summary className="compose-console-head"><span>执行窗</span>{lastRunId ? <span className="text-muted small">执行 ID {lastRunId}</span> : <span className="text-muted small">暂无执行记录</span>}</summary>
+      <div className="compose-run-slot" ref={setMount} />
+      {lastRunId !== null && mount && <LogPanel runId={lastRunId} title={`执行 · ${title}`} compact onDone={onFinish} mount={mount} />}
+    </details>
   </section>
 }
 
@@ -371,7 +369,7 @@ function ProjectLogs({ dir, title }: { dir: string; title: string }) {
   }
   return <section className="compose-console-column" aria-label={`${title} 日志窗`}>
     <details className="compose-log-details" open={open} onToggle={(e) => { const next = (e.currentTarget as HTMLDetailsElement).open; setOpen(next); if (next && !text) void load() }}>
-      <summary className="compose-console-head">日志窗</summary>
+      <summary className="compose-console-head"><span>日志窗</span><span className="text-muted small">最近 200 行</span></summary>
       <div className="compose-project-logs">{busy ? <StateBlock kind="loading" message="正在读取真实 Compose 日志…" /> : error ? <StateBlock kind="error" message={error} onRetry={() => void load()} /> : <pre className="log-body">{text || '（展开以读取日志）'}</pre>}</div>
     </details>
   </section>

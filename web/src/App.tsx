@@ -204,7 +204,6 @@ export default function App() {
           <div className="topbar-actions">
             {updating && <button type="button" className="btn btn-secondary btn-sm update-indicator" onClick={() => setAccountOpen(true)}><Icon name="loader" size={15} className="is-spinning" /><span>更新检查中</span></button>}
             <ThemePicker />
-            <span className="version-chip" title="最近读取的 DockerMan 运行版本">{system?.version || '版本待获取'}</span>
             <button type="button" className="account-chip" onClick={() => setAccountOpen(true)} aria-label={`打开账户与关于：${accountName}`}><span className="avatar-small"><Icon name="user" size={17} /></span><span className="account-name">{accountName}</span><Icon name="chevronRight" size={15} /></button>
           </div>
         </header>

@@ -24,7 +24,7 @@ import (
 
 const (
 	registryBodyLimit = 4 << 20
-	registryTimeout   = 15 * time.Second
+	registryTimeout   = 30 * time.Second
 	ociIndex          = "application/vnd.oci.image.index.v1+json"
 	ociManifest       = "application/vnd.oci.image.manifest.v1+json"
 	ociConfig         = "application/vnd.oci.image.config.v1+json"
@@ -812,6 +812,20 @@ func (c *registryClient) resolveSelfUpdate(ctx context.Context, ref imageReferen
 
 func redactRegistryMessage(value string) string {
 	value = common.Redact(value)
+	lower := strings.ToLower(value)
+	for _, item := range []struct{ needle, text string }{
+		{"context deadline exceeded", "连接镜像注册表超时（请检查代理或镜像源）"},
+		{"i/o timeout", "连接镜像注册表超时（请检查代理或镜像源）"},
+		{"tls handshake timeout", "镜像注册表 TLS 握手超时"},
+		{"connection refused", "镜像注册表拒绝连接"},
+		{"no such host", "镜像注册表域名解析失败"},
+		{"registry connection/tls/timeout error", "镜像注册表连接失败或超时"},
+		{"private registry: authentication denied", "私有镜像认证失败"},
+	} {
+		if strings.Contains(lower, item.needle) {
+			return item.text
+		}
+	}
 	for _, prefix := range []string{"http://", "https://", "bearer ", "basic "} {
 		for {
 			i := strings.Index(strings.ToLower(value), prefix)

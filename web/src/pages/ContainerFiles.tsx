@@ -7,6 +7,7 @@ import { fmtBytes, fmtTime, notify, useLoad } from '../lib'
 import StateBlock, { classifyError } from '../components/StateBlock'
 import ConfirmDialog, { type ConfirmSpec } from '../components/ConfirmDialog'
 import { Field, Modal } from '../components/Modal'
+import { containerStateLabel } from './container-state'
 import './container-tools.css'
 
 function joinPath(base: string, name: string): string {
@@ -142,7 +143,7 @@ export default function ContainerFiles() {
           <button type="button" className={`container-sidebar-item ${current?.id === c.id ? 'active' : ''}`} onClick={() => choose(c.id)}>
             <span className={`state-dot state-${c.state}`} aria-hidden="true" />
             <span className="container-sidebar-name"><strong>{c.name}</strong><span className="text-muted small">{c.image}</span></span>
-            <span className="tag tag-muted">{c.state}</span>
+            <span className="tag tag-muted">{containerStateLabel(c.state)}</span>
           </button>
         </li>)}</ul>}
       </aside>

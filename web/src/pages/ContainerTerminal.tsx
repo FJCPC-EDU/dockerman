@@ -2,6 +2,7 @@ import { useEffect, useRef, useState } from 'react'
 import { api, seg, ApiError, type ContainerExecResp, type ContainersResp } from '../api'
 import { useLoad } from '../lib'
 import StateBlock, { classifyError } from '../components/StateBlock'
+import { containerStateLabel } from './container-state'
 import './container-tools.css'
 
 interface Entry { id: number; command: string; output: string; exit: number | null; timedOut: boolean; running: boolean; at: number }
@@ -23,7 +24,8 @@ export default function ContainerTerminal() {
   const entries = sessions[activeId] ?? []
 
   useEffect(() => { scrollRef.current?.scrollTo({ top: scrollRef.current.scrollHeight }) }, [entries])
-  useEffect(() => { setError(''); setHist(-1); if (activeId) inputRef.current?.focus() }, [activeId])
+  useEffect(() => { setError(''); setHist(-1) }, [activeId])
+  useEffect(() => { if (!current?.protected) inputRef.current?.focus() }, [busy, activeId, current?.protected])
 
   async function run(text: string) {
     const cmd = text.trim()
@@ -39,7 +41,7 @@ export default function ContainerTerminal() {
       const msg = err instanceof Error ? err.message : '执行失败'
       setSessions((prev) => ({ ...prev, [activeId]: (prev[activeId] ?? []).map((e) => e.id === id ? { ...e, output: msg, exit: -1, running: false } : e) }))
       setError(msg)
-    } finally { setBusy(false); inputRef.current?.focus() }
+    } finally { setBusy(false) }
   }
 
   function clear() { if (activeId) setSessions((prev) => ({ ...prev, [activeId]: [] })) }
@@ -66,12 +68,12 @@ export default function ContainerTerminal() {
           <button type="button" className={`container-sidebar-item ${current?.id === c.id ? 'active' : ''}`} onClick={() => { setSelected(c.id); inputRef.current?.focus() }}>
             <span className={`state-dot state-${c.state}`} aria-hidden="true" />
             <span className="container-sidebar-name"><strong>{c.name}</strong><span className="text-muted small">{c.image}</span></span>
-            <span className="tag tag-muted">{c.state}</span>
+            <span className="tag tag-muted">{containerStateLabel(c.state)}</span>
           </button>
         </li>)}</ul>}
       </aside>
       <section className="container-tool-main" aria-label="容器终端">
-        <div className="container-tool-bar"><span className="text-muted small">{current ? `${current.name} · ${current.state}` : '未选择容器'}</span><button type="button" className="btn btn-secondary btn-sm" disabled={!entries.length} onClick={clear}>清空</button><span className="text-muted small">共 {entries.length} 次执行</span></div>
+        <div className="container-tool-bar"><span className="text-muted small">{current ? `${current.name} · ${containerStateLabel(current.state)}` : '未选择容器'}</span><button type="button" className="btn btn-secondary btn-sm" disabled={!entries.length} onClick={clear}>清空</button><span className="text-muted small">共 {entries.length} 次执行</span></div>
         {current?.protected && <div className="callout callout-warn">DockerMan 自身容器受保护，终端命令执行已禁用。</div>}
         {error && <div className="callout callout-danger">{error}</div>}
         {!current ? <StateBlock kind="empty" message="从左侧选择一个容器" /> : <div className="container-terminal">
@@ -90,7 +92,7 @@ export default function ContainerTerminal() {
                 else if (e.key === 'ArrowDown') { e.preventDefault(); recall(1) }
                 else if (e.key.toLowerCase() === 'l' && e.ctrlKey) { e.preventDefault(); clear() }
               }}
-              placeholder="输入命令，回车执行" aria-label="终端命令输入" disabled={busy || current.protected} spellCheck={false} autoComplete="off" autoFocus />
+              placeholder="输入命令，回车执行" aria-label="终端命令输入" disabled={current.protected} spellCheck={false} autoComplete="off" autoFocus />
           </form>
         </div>}
         <div className="terminal-quick">
