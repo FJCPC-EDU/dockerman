@@ -138,6 +138,7 @@ export default function Ports() {
           searchPlaceholder="搜索 IP / 端口 / 容器 / 项目 / 协议"
           filters={filters}
           emptyText={list.data && !list.data.connected ? 'Docker 未连接' : '暂无端口记录'}
+          defaultRank={(r) => r.state === 'running' ? 0 : 1}
         />
       </section>
     </div>

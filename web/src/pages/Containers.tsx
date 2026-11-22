@@ -163,7 +163,7 @@ export default function Containers() {
       <section className="card-section">
         <h2>容器列表</h2>
         <DataTable columns={columns} rows={list.data?.containers ?? null} rowKey={(c) => c.id} loading={list.loading} error={listError} onRetry={list.reload}
-          searchText={(c) => `${c.name} ${c.id} ${c.image} ${c.state} ${c.status} ${c.project} ${c.service}`} searchPlaceholder="搜索名称 / ID / 镜像 / 项目" filters={stateFilters} onRowClick={(c) => setDetailId(c.id)} emptyText="暂无容器" />
+          searchText={(c) => `${c.name} ${c.id} ${c.image} ${c.state} ${c.status} ${c.project} ${c.service}`} searchPlaceholder="搜索名称 / ID / 镜像 / 项目" filters={stateFilters} onRowClick={(c) => setDetailId(c.id)} emptyText="暂无容器" defaultRank={(c) => ['stopped', 'exited', 'created', 'dead'].includes(c.state) ? 1 : 0} />
       </section>
 
       <Drawer open={detailId !== null} title="容器详情" onClose={() => setDetailId(null)} wide>

@@ -80,7 +80,7 @@ export default function Compose() {
   const [runIds, setRunIds] = useState<Record<string, number>>({})
   const alive = useRef(true)
   const opRequest = useRef(0)
-  const projects = list.data?.projects ?? []
+  const projects = [...(list.data?.projects ?? [])].sort((a, b) => Number(b.running > 0) - Number(a.running > 0))
   const projectsRef = useRef(projects)
   projectsRef.current = projects
   const dirty = fileView !== null && content !== fileView.content

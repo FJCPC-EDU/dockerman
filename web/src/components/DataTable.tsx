@@ -36,6 +36,7 @@ interface Props<T> {
   searchPlaceholder?: string
   filters?: Array<TableFilter<T>>
   defaultSort?: { key: string; dir: 'asc' | 'desc' }
+  defaultRank?: (row: T) => number
   pageSize?: number
   emptyText?: string
   onRowClick?: (row: T) => void
@@ -49,7 +50,7 @@ export default function DataTable<T>(props: Props<T>) {
   const {
     columns, rows, rowKey, loading, error, onRetry,
     searchText, searchPlaceholder = '搜索…', filters = [],
-    defaultSort, pageSize = 20, emptyText, onRowClick, toolbar, caption,
+    defaultSort, defaultRank, pageSize = 20, emptyText, onRowClick, toolbar, caption,
     cardFooter, layout = 'cards',
   } = props
   const [q, setQ] = useState('')
@@ -82,9 +83,11 @@ export default function DataTable<T>(props: Props<T>) {
           return sort.dir === 'asc' ? c : -c
         })
       }
+    } else if (defaultRank) {
+      out = [...out].sort((a, b) => defaultRank(a) - defaultRank(b))
     }
     return out
-  }, [data, q, filterValues, sort, columns, filters, searchText])
+  }, [data, q, filterValues, sort, columns, filters, searchText, defaultRank])
 
   const pageCount = Math.max(1, Math.ceil(filtered.length / pageSize))
   const cur = Math.min(page, pageCount - 1)
@@ -156,7 +159,7 @@ export default function DataTable<T>(props: Props<T>) {
                 value={sortedColumn?.key ?? ''}
                 onChange={(e) => { setSort(e.target.value ? { key: e.target.value, dir: sort?.dir ?? 'asc' } : null); setPage(0) }}
               >
-                <option value="">原始顺序</option>
+                <option value="">{defaultRank ? '默认排序' : '原始顺序'}</option>
                 {sortable.map((c) => <option key={c.key} value={c.key}>{c.title}</option>)}
               </select>
             </label>
@@ -170,11 +173,11 @@ export default function DataTable<T>(props: Props<T>) {
               <option value="asc">升序 ↑</option>
               <option value="desc">降序 ↓</option>
             </select>
-            <button type="button" className="btn btn-secondary btn-sm" disabled={!sort} onClick={() => { setSort(null); setPage(0) }}>原始顺序</button>
+            <button type="button" className="btn btn-secondary btn-sm" disabled={!sort} onClick={() => { setSort(null); setPage(0) }}>{defaultRank ? '默认排序' : '原始顺序'}</button>
           </div>
         )}
         {toolbar}
-        <span className="table-count" role="status">{loading && rows !== null ? '正在刷新 · ' : ''}共 {filtered.length} 条 · {sortedColumn ? `${sortedColumn.title} ${sort?.dir === 'desc' ? '降序' : '升序'}` : '原始顺序'}</span>
+        <span className="table-count" role="status">{loading && rows !== null ? '正在刷新 · ' : ''}共 {filtered.length} 条 · {sortedColumn ? `${sortedColumn.title} ${sort?.dir === 'desc' ? '降序' : '升序'}` : defaultRank ? '默认排序' : '原始顺序'}</span>
       </div>
       {error && rows !== null && <div className="callout callout-warn table-error" role="status">本次刷新未成功，保留上次成功的数据：{error.message}{onRetry && <button type="button" className="link-btn" onClick={onRetry}>重试</button>}</div>}
 
