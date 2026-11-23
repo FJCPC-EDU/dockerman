@@ -14,6 +14,7 @@ import { Field, Modal } from '../components/Modal'
 import ConfirmDialog, { type ConfirmSpec } from '../components/ConfirmDialog'
 import LogPanel from '../components/LogPanel'
 import { containerPortMappings } from './Containers'
+import { containerPortLinks } from './port-links'
 import StateBlock, { classifyError } from '../components/StateBlock'
 import { useComposeLastRuns } from './compose-last-run'
 
@@ -257,12 +258,13 @@ export default function Compose() {
     const unknown = sample && Object.entries(sample).some(([key, value]) => key !== 'available' && key !== 'error' && (typeof value !== 'number' || !Number.isFinite(value) || value < 0))
     const state = containerError ? '归属暂不可用' : c.state !== 'running' ? '非运行中 · 暂不可用' : snapshot?.error ? `采样失败：${snapshot.error}` : !sample || snapshot?.stale ? '等待采样' : unknown ? '部分指标未知' : ''
     const ports = containerPortMappings(c.ports ?? [])
+    const portLinks = new Map(containerPortLinks(c.ports ?? []).map((link) => [link.label, link.url]))
     return <div key={c.id} className="compose-container" data-container-id={c.id}>
       <div className="compose-container-head"><strong>{c.name}</strong><span className="text-muted">{c.service || '未标注服务'}</span>{c.protected && <span className="tag tag-warning">DockerMan 自身 · 受保护</span>}</div>
       <dl className="compose-container-info">
         <div><dt>镜像</dt><dd className="mono">{c.image || '—'}</dd></div>
         <div><dt>容器 ID</dt><dd className="mono" title={c.id}>{c.short_id || c.id}</dd></div>
-        <div><dt>端口映射</dt><dd className="mono compose-port-list">{ports.length ? ports.map((port) => <span key={port}>{port}</span>) : '—'}</dd></div>
+        <div><dt>端口映射</dt><dd className="mono compose-port-list">{ports.length ? ports.map((port) => portLinks.has(port) ? <a key={port} className="port-link" href={portLinks.get(port)} target="_blank" rel="noreferrer">{port}</a> : <span key={port}>{port}</span>) : '—'}</dd></div>
         <div className="compose-resource-pair">
           <span className="compose-resource-pill" title="CPU 使用率，多核可超过 100%">CPU <strong>{fmtPercent(sample?.cpu_percent, 2)}</strong></span>
           <span className="compose-resource-pill" title="内存用量 / 限额">内存 <strong>{fmtBytes(sample?.mem_bytes)} / {fmtBytes(sample?.mem_limit)}</strong></span>

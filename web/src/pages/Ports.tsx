@@ -4,6 +4,7 @@ import { useLoad } from '../lib'
 import DataTable, { type Column, type TableFilter } from '../components/DataTable'
 import StatusTag from '../components/StatusTag'
 import Copyable from '../components/Copyable'
+import { accessURL } from './port-links'
 
 const KIND_LABELS: Record<string, string> = {
   published: '已发布（published）',
@@ -26,6 +27,12 @@ export function hostPort(r: PortRow): string {
 
 export function portMapping(r: PortRow): string {
   return `${hostPort(r)} -> ${validPort(r.container_port) ?? '—'}/${r.protocol || '—'}`
+}
+
+export function portAccessURL(r: PortRow): string | null {
+  const port = validPort(r.host_port)
+  if (port === null || r.state !== 'running' || (r.protocol || '').toLowerCase() !== 'tcp') return null
+  return accessURL(port)
 }
 
 export default function Ports() {
@@ -69,7 +76,7 @@ export default function Ports() {
       key: 'host', title: '宿主机 IP / 端口',
       render: (r) => (
         <div className="cell-stack">
-          <span className="mono">{hostPort(r)}</span>
+          {portAccessURL(r) ? <a className="mono port-link" href={portAccessURL(r) ?? undefined} target="_blank" rel="noreferrer">{hostPort(r)}</a> : <span className="mono">{hostPort(r)}</span>}
           <span className="text-muted small">{r.state === 'running' ? '容器运行中' : '容器未运行，不标为监听'}</span>
         </div>
       ),

@@ -13,6 +13,7 @@ import { DEFAULT_UPDATE_IMAGE, MIN_PASSWORD_LENGTH, isSelfUpdateCheck, isSystemI
 import Login from './pages/Login'
 import NotFound, { Forbidden } from './pages/NotFound'
 import Dashboard from './pages/Dashboard'
+import NavigationPage from './pages/Navigation'
 import Tasks from './pages/Tasks'
 import Compose from './pages/Compose'
 import Containers from './pages/Containers'
@@ -26,6 +27,7 @@ import Notify from './pages/Notify'
 
 const NAV: Array<{ to: string; label: string; icon: IconName; end?: boolean }> = [
   { to: '/', label: '仪表盘', icon: 'dashboard', end: true },
+  { to: '/navigation', label: '导航页', icon: 'compass' },
   { to: '/tasks', label: '定时任务', icon: 'clock' },
   { to: '/compose', label: 'Compose 项目', icon: 'compose' },
   { to: '/containers', label: '容器', icon: 'container' },
@@ -210,6 +212,7 @@ export default function App() {
         <main className="page" id="main" tabIndex={-1}>
           <Routes>
             <Route path="/" element={<Dashboard cacheKey={username} />} />
+            <Route path="/navigation" element={<NavigationPage />} />
             <Route path="/tasks" element={<Tasks />} />
             <Route path="/compose" element={<Compose />} />
             <Route path="/containers" element={<Containers />} />

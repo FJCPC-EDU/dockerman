@@ -154,6 +154,9 @@ func (s *Server) Routes(mux *http.ServeMux) {
 	mux.HandleFunc("PUT /api/docker/settings", g(s.handleDockerSettingsPut))
 	mux.HandleFunc("POST /api/docker/settings/test", g(s.handleRegistryProbe))
 
+	mux.HandleFunc("GET /api/navigation", g(s.handleNavigation))
+	mux.HandleFunc("PUT /api/navigation", g(s.handleNavigationPut))
+
 	mux.HandleFunc("GET /api/images", g(s.handleImages))
 	mux.HandleFunc("GET /api/images/{id}", g(s.handleImageDetail))
 	mux.HandleFunc("POST /api/images/pull", g(s.handleImagePull))

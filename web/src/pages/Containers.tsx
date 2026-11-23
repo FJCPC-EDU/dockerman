@@ -11,6 +11,7 @@ import Copyable from '../components/Copyable'
 import Drawer, { DetailRow, DetailSection } from '../components/Drawer'
 import ConfirmDialog, { type ConfirmSpec } from '../components/ConfirmDialog'
 import StateBlock, { classifyError } from '../components/StateBlock'
+import { containerPortLinks } from './port-links'
 import './containers.css'
 
 const STATES = [
@@ -137,7 +138,7 @@ export default function Containers() {
     { key: 'state', title: '状态', render: (c) => <div className="cell-stack"><StatusTag value={c.state} /><span className="text-muted small">{c.status || '—'}</span></div>, sortValue: (c) => c.state },
     { key: 'health', title: '健康', render: (c) => c.health ? <StatusTag value={c.health} /> : <span className="text-muted">—</span> },
     { key: 'project', title: 'Compose', render: (c) => c.project ? <Link className="link-btn" to={`/compose${qs({ project: c.project })}`} onClick={(e) => e.stopPropagation()}>{c.project}{c.service ? ` / ${c.service}` : ''}</Link> : <span className="text-muted">—</span> },
-    { key: 'ports', title: '端口映射', render: (c) => { const ports = containerPortMappings(c.ports); return ports.length ? <div className="container-port-mappings mono">{ports.map((port) => <span key={port}>{port}</span>)}</div> : <span className="text-muted">—</span> } },
+    { key: 'ports', title: '端口映射', render: (c) => { const ports = containerPortMappings(c.ports); const links = new Map(containerPortLinks(c.ports).map((link) => [link.label, link.url])); return ports.length ? <div className="container-port-mappings mono">{ports.map((port) => links.has(port) ? <a key={port} className="port-link" href={links.get(port)} target="_blank" rel="noreferrer" title="在新标签页打开">{port}</a> : <span key={port}>{port}</span>)}</div> : <span className="text-muted">—</span> } },
     { key: 'created', title: '创建时间', render: (c) => fmtTime(c.created), sortValue: (c) => c.created },
     { key: 'protected', title: '保护', render: (c) => c.protected ? <span className="tag tag-warning">DockerMan 自身</span> : <span className="text-muted">否</span> },
     { key: 'actions', title: '操作', render: (c) => (
@@ -153,6 +154,9 @@ export default function Containers() {
       </div>
     ) },
   ]
+
+  const detailPorts = detail ? containerPortMappings(detail.ports) : []
+  const detailPortLinks = new Map(detail ? containerPortLinks(detail.ports).map((link) => [link.label, link.url]) : [])
 
   return (
     <div className="page-body containers-page">
@@ -186,7 +190,7 @@ export default function Containers() {
           <DetailSection title="挂载"><pre className="log-body static-log">{jsonText(detail.mounts)}</pre></DetailSection>
           <div className="two-col">
             <DetailSection title="网络"><pre className="log-body static-log">{jsonText(detail.networks)}</pre></DetailSection>
-            <DetailSection title="端口"><pre className="log-body static-log">{jsonText(detail.ports)}</pre></DetailSection>
+            <DetailSection title="端口">{detailPorts.length ? <div className="container-port-mappings mono">{detailPorts.map((port) => detailPortLinks.has(port) ? <a key={port} className="port-link" href={detailPortLinks.get(port)} target="_blank" rel="noreferrer">{port}</a> : <span key={port}>{port}</span>)}</div> : <span className="text-muted">—</span>}</DetailSection>
           </div>
           <DetailSection title="重启策略"><pre className="log-body static-log">{jsonText(detail.restart_policy)}</pre></DetailSection>
         </> : <StateBlock kind="empty" />}

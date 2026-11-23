@@ -218,13 +218,19 @@ export interface ContainerRow {
   project: string; service: string; ports: PortRow[]; protected: boolean
 }
 export interface ContainersResp { connected: boolean; error: string; containers: ContainerRow[] }
+export interface NavigationOverride { path: string; title: string; icon: string }
+export interface NavigationCustom { id: string; title: string; url: string; icon: string }
+export interface NavigationConfig {
+  overrides: Record<string, NavigationOverride>
+  custom: NavigationCustom[]
+}
 export interface EnvEntry { key: string; value_masked: string }
 export interface ContainerDetailResp {
   detail: {
     id: string; name: string; image: string; state: string; status: string
     health: string; created: number; command: string
   }
-  mounts: unknown[]; networks: Record<string, unknown>; ports: unknown[]
+  mounts: unknown[]; networks: Record<string, unknown>; ports: PortRow[]
   labels: Record<string, string>; restart_policy: unknown
   env: EnvEntry[]; compose_project: string; protected: boolean
 }
