@@ -50,13 +50,20 @@ export function containerPortLinks(ports: PortRow[] = []): PortLink[] {
   return links
 }
 
-export function primaryPortLink(ports: PortRow[] = [], path?: string | null): PortLink | null {
+export function primaryPortLink(ports: PortRow[] = [], path?: string | null, hostPort?: number | null): PortLink | null {
   const links = containerPortLinks(ports)
-  if (!links.length) return null
-  const ranked = [...links].sort((a, b) => {
-    const ai = WEB_PORTS.indexOf(a.containerPort)
-    const bi = WEB_PORTS.indexOf(b.containerPort)
-    return (ai < 0 ? 999 : ai) - (bi < 0 ? 999 : bi)
-  })
-  return { ...ranked[0], url: accessURL(ranked[0].hostPort, path) }
+  let chosen: PortLink | undefined
+  if (hostPort && Number.isInteger(hostPort) && hostPort > 0 && hostPort <= 65535) {
+    chosen = links.find((link) => link.hostPort === hostPort)
+    if (!chosen) chosen = { key: `override-${hostPort}`, label: String(hostPort), url: accessURL(hostPort), hostPort, containerPort: 0 }
+  }
+  if (!chosen) {
+    if (!links.length) return null
+    chosen = [...links].sort((a, b) => {
+      const ai = WEB_PORTS.indexOf(a.containerPort)
+      const bi = WEB_PORTS.indexOf(b.containerPort)
+      return (ai < 0 ? 999 : ai) - (bi < 0 ? 999 : bi)
+    })[0]
+  }
+  return { ...chosen, url: accessURL(chosen.hostPort, path) }
 }

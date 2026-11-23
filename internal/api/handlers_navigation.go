@@ -9,9 +9,10 @@ import (
 const navigationSettingKey = "navigation.config"
 
 type navigationOverride struct {
-	Path  string `json:"path"`
-	Title string `json:"title"`
-	Icon  string `json:"icon"`
+	Path     string `json:"path"`
+	Title    string `json:"title"`
+	Icon     string `json:"icon"`
+	HostPort int    `json:"host_port"`
 }
 
 type navigationEntry struct {
@@ -75,6 +76,9 @@ func validateNavigation(cfg *navigationConfig) error {
 		}
 		if len(item.Path) > 512 || len(item.Title) > 128 || len(item.Icon) > 1024 {
 			return errors.New("导航覆盖项内容过长")
+		}
+		if item.HostPort < 0 || item.HostPort > 65535 {
+			return errors.New("导航默认端口无效（应为 1-65535，0 表示自动）")
 		}
 		if item.Icon != "" && !strings.HasPrefix(strings.ToLower(item.Icon), "http://") && !strings.HasPrefix(strings.ToLower(item.Icon), "https://") {
 			return errors.New("导航图标地址必须以 http:// 或 https:// 开头")

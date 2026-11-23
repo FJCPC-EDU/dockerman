@@ -8,8 +8,13 @@ import { accessHost, accessURL, containerPortLinks, normalizePath, primaryPortLi
 import './navigation.css'
 
 type Editor =
-  | { kind: 'auto'; name: string; title: string; path: string; icon: string; base: string }
+  | { kind: 'auto'; name: string; title: string; path: string; icon: string; autoPort: number; port: string }
   | { kind: 'custom'; id: string; title: string; url: string; icon: string }
+
+function parsePort(value: string): number | null {
+  const n = Number(value.trim())
+  return Number.isInteger(n) && n > 0 && n <= 65535 ? n : null
+}
 
 function randomID(): string {
   return typeof crypto !== 'undefined' && 'randomUUID' in crypto ? crypto.randomUUID() : `nav-${Date.now().toString(36)}`
@@ -44,7 +49,7 @@ export default function Navigation() {
     const links = containerPortLinks(c.ports ?? [])
     if (!links.length) return []
     const override = config.overrides[c.name]
-    const primary = primaryPortLink(c.ports ?? [], override?.path)
+    const primary = primaryPortLink(c.ports ?? [], override?.path, override?.host_port)
     if (!primary) return []
     return [{ container: c, links, primary, override }]
   })
@@ -76,7 +81,8 @@ export default function Navigation() {
       title: override?.title || c.name,
       path: override?.path || '',
       icon: override?.icon || '',
-      base: accessURL(primaryPortLink(c.ports ?? [])?.hostPort ?? 80),
+      autoPort: primaryPortLink(c.ports ?? [])?.hostPort ?? 80,
+      port: override?.host_port ? String(override.host_port) : '',
     })
   }
 
@@ -93,8 +99,11 @@ export default function Navigation() {
       const path = normalizePath(editor.path)
       const title = editor.title.trim()
       const icon = editor.icon.trim()
-      if (!path && title === editor.name && !icon) delete overrides[editor.name]
-      else overrides[editor.name] = { path, title, icon }
+      const port = parsePort(editor.port)
+      if (editor.port.trim() && !port) { notify('默认端口应为 1-65535', 'warning'); return }
+      const hostPort = port && port !== editor.autoPort ? port : 0
+      if (!path && title === editor.name && !icon && !hostPort) delete overrides[editor.name]
+      else overrides[editor.name] = { path, title, icon, host_port: hostPort }
       if (await save({ ...config, overrides })) setEditor(null)
       return
     }
@@ -179,14 +188,17 @@ export default function Navigation() {
           <Field label="首页路径" hint="例如 /admin 或 /app；留空表示根路径。">
             <input className="input mono" value={editor.path} onChange={(e) => setEditor({ ...editor, path: e.target.value })} placeholder="/" />
           </Field>
-          <Field label="访问地址预览"><code className="mono small">{editor.base}{normalizePath(editor.path)}</code></Field>
+          <Field label="默认端口" hint={`留空时自动选择；当前自动端口 ${editor.autoPort}。`}>
+            <input className="input mono" inputMode="numeric" value={editor.port} onChange={(e) => setEditor({ ...editor, port: e.target.value })} placeholder={String(editor.autoPort)} />
+          </Field>
+          <Field label="访问地址预览"><code className="mono small">{accessURL(parsePort(editor.port) ?? editor.autoPort, editor.path)}</code></Field>
         </> : <Field label="访问地址" hint="可以填写完整 URL；省略协议时自动补 http://。">
           <input className="input mono" value={editor.url} onChange={(e) => setEditor({ ...editor, url: e.target.value })} placeholder="http://192.168.1.10:8080" />
         </Field>}
         <Field label="图标地址" hint="可选。留空时使用应用根目录的 favicon.ico。">
           <input className="input mono" value={editor.icon} onChange={(e) => setEditor({ ...editor, icon: e.target.value })} placeholder="https://example.com/icon.png" />
         </Field>
-        {editor.kind === 'auto' && <p className="text-muted small"><Icon name="info" size={14} /> 清除名称/路径/图标中的自定义内容即可恢复默认。</p>}
+        {editor.kind === 'auto' && <p className="text-muted small"><Icon name="info" size={14} /> 清除名称/路径/端口/图标中的自定义内容即可恢复默认。</p>}
       </div>}
     </Modal>
   </div>

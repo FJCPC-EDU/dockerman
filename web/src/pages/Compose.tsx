@@ -79,6 +79,7 @@ export default function Compose() {
   const [confirmAction, setConfirmAction] = useState<(() => void) | null>(null)
   const [opBusy, setOpBusy] = useState<string | null>(null)
   const [runIds, setRunIds] = useState<Record<string, number>>({})
+  const [autoOpenRuns, setAutoOpenRuns] = useState<Record<string, number>>({})
   const alive = useRef(true)
   const opRequest = useRef(0)
   const projects = [...(list.data?.projects ?? [])].sort((a, b) => Number(b.running > 0) - Number(a.running > 0))
@@ -233,6 +234,7 @@ export default function Compose() {
       if (!Number.isSafeInteger(r?.run_id) || r.run_id <= 0) throw new Error('操作提交回执缺少有效 run_id，请刷新列表确认实际状态')
       lastRuns.setLatest(dir, r.run_id)
       setRunIds((prev) => ({ ...prev, [dir]: r.run_id }))
+      setAutoOpenRuns((prev) => ({ ...prev, [dir]: r.run_id }))
       notify(`已提交「${label}」，执行 ID ${r.run_id}`, 'info')
     } catch (e) { if (id === opRequest.current && alive.current) notify(e instanceof Error ? e.message : '操作提交失败', 'error') }
     finally { if (id === opRequest.current && alive.current) setOpBusy(null) }
@@ -303,7 +305,7 @@ export default function Compose() {
         </details>
       </div>
       <div className="compose-console-grid">
-        <ProjectConsole dir={p.dir} title={p.files?.project || p.dir} lastRunId={lastRunId} onFinish={() => void finishProject()} />
+        <ProjectConsole dir={p.dir} title={p.files?.project || p.dir} lastRunId={lastRunId} trigger={autoOpenRuns[p.dir] ?? null} onFinish={() => void finishProject()} />
         <ProjectLogs dir={p.dir} title={p.files?.project || p.dir} />
       </div>
     </article>
@@ -345,10 +347,12 @@ export default function Compose() {
 
 
 
-function ProjectConsole({ dir, title, lastRunId, onFinish }: { dir: string; title: string; lastRunId: number | null; onFinish: () => void }) {
+function ProjectConsole({ dir, title, lastRunId, trigger, onFinish }: { dir: string; title: string; lastRunId: number | null; trigger: number | null; onFinish: () => void }) {
   const [mount, setMount] = useState<HTMLDivElement | null>(null)
+  const [open, setOpen] = useState(false)
+  useEffect(() => { if (trigger !== null) setOpen(true) }, [trigger])
   return <section className="compose-console-column" aria-label={`${dir} 执行窗`}>
-    <details className="compose-log-details compose-run-details">
+    <details className="compose-log-details compose-run-details" open={open} onToggle={(e) => setOpen((e.currentTarget as HTMLDetailsElement).open)}>
       <summary className="compose-console-head"><span>执行窗</span>{lastRunId ? <span className="text-muted small">执行 ID {lastRunId}</span> : <span className="text-muted small">暂无执行记录</span>}</summary>
       <div className="compose-run-slot" ref={setMount} />
       {lastRunId !== null && mount && <LogPanel runId={lastRunId} title={`执行 · ${title}`} compact onDone={onFinish} mount={mount} />}

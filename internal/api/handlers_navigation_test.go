@@ -25,6 +25,7 @@ func TestValidateNavigationRejects(t *testing.T) {
 		{Custom: []navigationEntry{{ID: "x", Title: "X", URL: "http://example.test", Icon: "javascript:alert(1)"}}},
 		{Overrides: map[string]navigationOverride{"web": {Icon: "data:text/html,x"}}},
 		{Overrides: map[string]navigationOverride{"web": {Path: "/" + string(make([]byte, 600))}}},
+		{Overrides: map[string]navigationOverride{"web": {HostPort: 70000}}},
 	}
 	for i, cfg := range cases {
 		if err := validateNavigation(&cfg); err == nil {

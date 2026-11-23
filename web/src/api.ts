@@ -218,7 +218,7 @@ export interface ContainerRow {
   project: string; service: string; ports: PortRow[]; protected: boolean
 }
 export interface ContainersResp { connected: boolean; error: string; containers: ContainerRow[] }
-export interface NavigationOverride { path: string; title: string; icon: string }
+export interface NavigationOverride { path: string; title: string; icon: string; host_port?: number }
 export interface NavigationCustom { id: string; title: string; url: string; icon: string }
 export interface NavigationConfig {
   overrides: Record<string, NavigationOverride>
