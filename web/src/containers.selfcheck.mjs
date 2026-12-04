@@ -13,6 +13,7 @@ function load(path, imports = {}) {
 }
 const apiModule = load('api.ts', { './dashboard-cache': { clearDashboardCache() {} } })
 const lib = load('lib.ts', { './api': apiModule })
+const portLinks = load('pages/port-links.ts', { '../api': apiModule })
 const Dummy = () => null, DataTable = () => null
 const makeRow = (id, state = 'running', protectedContainer = false) => ({ id, short_id: id, name: `fixture-${id}`, image: 'fixture/image:latest', image_id: '', state, status: state, health: '', created: 1, project: '', service: '', ports: [], protected: protectedContainer })
 const rows = [makeRow('self', 'running', true), makeRow('normal'), makeRow('stopped', 'exited')]
@@ -33,6 +34,7 @@ const module = load('pages/Containers.tsx', {
   '../components/Copyable': { default: ({ value }) => React.createElement('span', null, value) },
   '../components/Drawer': { default: Dummy, DetailRow: Dummy, DetailSection: Dummy },
   '../components/ConfirmDialog': { default: Dummy }, '../components/StateBlock': { default: Dummy, classifyError: () => 'error' }, './containers.css': {},
+  './port-links': portLinks,
 })
 const port = (host_port, container_port, host_ip = '0.0.0.0', protocol = 'tcp') => ({ host_port, container_port, host_ip, protocol })
 assert.deepEqual(module.containerPortMappings(), [])

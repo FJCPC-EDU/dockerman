@@ -13,12 +13,13 @@ function load(relative, dependencies = {}) {
   return module.exports
 }
 const api = load('api.ts', { './dashboard-cache': { clearDashboardCache() {} } })
+const portLinks = load('pages/port-links.ts', { '../api': api })
 const DataTable = () => null, Copyable = () => null, Link = () => null
 let list = { data: null, loading: true, error: null, reload() {} }
 const ports = load('pages/Ports.tsx', {
   'react-router-dom': { Link }, '../api': api, '../lib': { useLoad: () => list },
   '../components/DataTable': { default: DataTable }, '../components/Copyable': { default: Copyable },
-  '../components/StatusTag': { default: () => null },
+  '../components/StatusTag': { default: () => null }, './port-links': portLinks,
 })
 const { visiblePortRows, validPort, hostPort, portMapping } = ports
 const row = Object.freeze({ container_id: 'real/id', container_name: 'dockerman', project: 'project/app', service: 'web', state: 'running', host_ip: '0.0.0.0', host_port: 20, container_port: 8080, protocol: 'tcp', kind: 'published', conflict: true, conflict_with: 'other-container' })
@@ -49,7 +50,7 @@ assert.equal(tableProps().rows, null, 'initial load keeps loading state')
 list = { ...list, loading: false, data: { connected: true, error: '', port_rows: input, note: 'known Docker view' } }
 const props = tableProps(), column = (key) => props.columns.find((c) => c.key === key)
 assert.deepEqual(props.rows, keep, 'search, counts and paging all receive IPv6-filtered rows')
-assert.equal(props.layout, undefined, 'use the shared default cards')
+assert.equal(props.layout, undefined, 'the shared default layout is used')
 assert.equal(props.columns[0].key, 'container', 'card title is the real container')
 assert.equal(column('container').sortValue(row), 'dockerman', 'real container name stays lowercase')
 assert.deepEqual([...keep.slice(0, 2)].reverse().sort((a, b) => column('host').sortValue(a) - column('host').sortValue(b)).map((r) => r.host_port), [20, 100])

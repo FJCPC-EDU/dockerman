@@ -1,7 +1,7 @@
 .nav-grid {
   display: grid;
   grid-template-columns: repeat(auto-fill, minmax(260px, 1fr));
-  gap: 12px;
+  gap: 14px;
 }
 
 .nav-card {
@@ -9,16 +9,18 @@
   flex-direction: column;
   gap: 12px;
   min-width: 0;
-  padding: 14px;
+  padding: 16px;
   border: 1px solid var(--border);
   border-radius: var(--radius);
   background: var(--surface);
+  transition: border-color .15s ease, box-shadow .15s ease;
 }
+.nav-card:hover { border-color: var(--border-strong); box-shadow: var(--shadow); }
 
 .nav-card-head {
   display: flex;
   align-items: flex-start;
-  gap: 10px;
+  gap: 12px;
   min-width: 0;
 }
 
@@ -26,7 +28,7 @@
   flex: 0 0 36px;
   width: 36px;
   height: 36px;
-  border-radius: 9px;
+  border-radius: 8px;
   object-fit: cover;
   background: var(--surface-2);
 }
@@ -71,6 +73,8 @@
   justify-content: space-between;
   gap: 8px;
   margin-top: auto;
+  padding-top: 10px;
+  border-top: 1px solid var(--border);
 }
 
 .nav-ports {
@@ -83,11 +87,11 @@
 .nav-port {
   padding: 2px 8px;
   border: 1px solid var(--border);
-  border-radius: 999px;
+  border-radius: 6px;
   background: var(--surface-2);
   color: var(--muted);
   font-family: var(--mono);
-  font-size: 12px;
+  font-size: 13px;
   text-decoration: none;
 }
 
@@ -97,7 +101,7 @@
 }
 
 .nav-search { width: 180px; }
-.nav-search.input-sm { padding: 4px 8px; font-size: 12px; }
+.nav-search.input-sm { padding: 5px 9px; font-size: 13px; }
 
 .form-stack { display: flex; flex-direction: column; gap: 14px; }
 .spacer { flex: 1; }

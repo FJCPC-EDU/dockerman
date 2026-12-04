@@ -25,26 +25,37 @@ import Ports from './pages/Ports'
 import Cleanup from './pages/Cleanup'
 import Notify from './pages/Notify'
 
-const NAV: Array<{ to: string; label: string; icon: IconName; end?: boolean }> = [
-  { to: '/', label: '仪表盘', icon: 'dashboard', end: true },
-  { to: '/navigation', label: '导航页', icon: 'compass' },
-  { to: '/tasks', label: '定时任务', icon: 'clock' },
-  { to: '/compose', label: 'Compose 项目', icon: 'compose' },
-  { to: '/containers', label: '容器', icon: 'container' },
-  { to: '/container-files', label: '文件管理', icon: 'folder' },
-  { to: '/container-terminal', label: '终端', icon: 'terminal' },
-  { to: '/images', label: '镜像', icon: 'image' },
-  { to: '/volumes', label: '数据卷', icon: 'volume' },
-  { to: '/ports', label: '端口', icon: 'ports' },
-  { to: '/cleanup', label: '空间清理', icon: 'cleanup' },
-  { to: '/notify', label: '通知设置', icon: 'notify' },
+interface NavItem { to: string; label: string; icon: IconName; end?: boolean }
+interface NavGroup { title: string; items: NavItem[] }
+
+const NAV: NavGroup[] = [
+  { title: '概览', items: [
+    { to: '/', label: '仪表盘', icon: 'dashboard', end: true },
+    { to: '/navigation', label: '导航页', icon: 'compass' },
+    { to: '/tasks', label: '定时任务', icon: 'clock' },
+  ] },
+  { title: '运行资源', items: [
+    { to: '/compose', label: 'Compose 项目', icon: 'compose' },
+    { to: '/containers', label: '容器', icon: 'container' },
+    { to: '/container-files', label: '文件管理', icon: 'folder' },
+    { to: '/container-terminal', label: '终端', icon: 'terminal' },
+    { to: '/images', label: '镜像', icon: 'image' },
+    { to: '/volumes', label: '数据卷', icon: 'volume' },
+    { to: '/ports', label: '端口', icon: 'ports' },
+  ] },
+  { title: '运维与设置', items: [
+    { to: '/cleanup', label: '空间清理', icon: 'cleanup' },
+    { to: '/notify', label: '通知设置', icon: 'notify' },
+  ] },
 ]
+
+const NAV_ITEMS: NavItem[] = NAV.flatMap((group) => group.items)
 
 interface Toast { id: number; message: string; tone: Tone }
 type SessionStatus = AuthStatus & { username?: string }
 
 function Navigation({ onNavigate }: { onNavigate?: () => void }) {
-  return <nav className="nav-list" aria-label="管理功能">{NAV.map((n) => <NavLink key={n.to} to={n.to} end={n.end} onClick={onNavigate} className={({ isActive }) => `nav-item ${isActive ? 'active' : ''}`}><Icon name={n.icon} /><span>{n.label}</span></NavLink>)}</nav>
+  return <nav className="nav-list" aria-label="管理功能">{NAV.map((group) => <section className="nav-group" key={group.title} aria-label={group.title}><h2 className="nav-group-title">{group.title}</h2>{group.items.map((n) => <NavLink key={n.to} to={n.to} end={n.end} onClick={onNavigate} className={({ isActive }) => `nav-item ${isActive ? 'active' : ''}`}><Icon name={n.icon} /><span>{n.label}</span></NavLink>)}</section>)}</nav>
 }
 
 export default function App() {
@@ -71,7 +82,7 @@ export default function App() {
   const location = useLocation()
   const username = typeof status?.username === 'string' ? status.username.trim() : ''
   const accountName = username || '账号名称未返回'
-  const pageTitle = NAV.find((n) => n.to === location.pathname)?.label ?? '工作区'
+  const pageTitle = NAV_ITEMS.find((n) => n.to === location.pathname)?.label ?? '工作区'
 
   const refresh = useCallback(async () => {
     const request = ++authRequest.current

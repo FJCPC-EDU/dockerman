@@ -1,9 +1,24 @@
-import { useMemo, useState, type KeyboardEvent, type MouseEvent, type ReactNode } from 'react'
+import { useMemo, useState, useSyncExternalStore, type KeyboardEvent, type MouseEvent, type ReactNode } from 'react'
 import type { ApiError } from '../api'
 import StateBlock, { classifyError } from './StateBlock'
 import './data-table.css'
 
 const nameOrder = new Intl.Collator('zh-CN', { numeric: true, sensitivity: 'base' })
+
+// 窄屏下表格只能横向滚动，信息密度与可读性都下降，因此未显式指定布局时按视口回落到卡片。
+const NARROW_QUERY = '(max-width: 700px)'
+
+function useNarrowViewport() {
+  return useSyncExternalStore(
+    (onChange) => {
+      const query = window.matchMedia(NARROW_QUERY)
+      query.addEventListener('change', onChange)
+      return () => query.removeEventListener('change', onChange)
+    },
+    () => window.matchMedia(NARROW_QUERY).matches,
+    () => false,
+  )
+}
 
 function missingSortValue(value: string | number | null | undefined) {
   return value == null || (typeof value === 'number' ? !Number.isFinite(value) : value.trim() === '')
@@ -43,6 +58,7 @@ interface Props<T> {
   toolbar?: ReactNode
   caption?: string
   cardFooter?: (row: T) => ReactNode
+  /** 省略时宽屏用表格、窄屏（≤700px）回落到卡片。 */
   layout?: 'cards' | 'table'
 }
 
@@ -51,8 +67,10 @@ export default function DataTable<T>(props: Props<T>) {
     columns, rows, rowKey, loading, error, onRetry,
     searchText, searchPlaceholder = '搜索…', filters = [],
     defaultSort, defaultRank, pageSize = 20, emptyText, onRowClick, toolbar, caption,
-    cardFooter, layout = 'cards',
+    cardFooter, layout,
   } = props
+  const narrow = useNarrowViewport()
+  const resolvedLayout = layout ?? (narrow ? 'cards' : 'table')
   const [q, setQ] = useState('')
   const [filterValues, setFilterValues] = useState<Record<string, string>>({})
   const [sort, setSort] = useState<{ key: string; dir: 'asc' | 'desc' } | null>(defaultSort ?? null)
@@ -125,7 +143,7 @@ export default function DataTable<T>(props: Props<T>) {
   }
 
   return (
-    <div className={`table-wrap list-layout-${layout}`} aria-busy={loading}>
+    <div className={`table-wrap list-layout-${resolvedLayout}`} aria-busy={loading}>
       <div className="table-toolbar">
         {searchText && (
           <input
@@ -187,7 +205,7 @@ export default function DataTable<T>(props: Props<T>) {
         <StateBlock kind="empty" message={emptyText} />
       ) : (
         <>
-          {layout === 'cards' ? (
+          {resolvedLayout === 'cards' ? (
             <div className="data-cards" role="region" aria-label={caption ?? '资源列表'}>
               {caption && <p className="data-cards-caption">{caption}</p>}
               {visible.map((row) => {

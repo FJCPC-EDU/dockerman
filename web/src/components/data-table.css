@@ -22,3 +22,11 @@
 .data-card-actions { min-width: 0; max-width: 100%; overflow-x: auto; overscroll-behavior-x: contain; scrollbar-width: thin; }
 .data-card-actions .row-actions { width: max-content; min-width: 100%; flex-wrap: nowrap; }
 .data-card-extra { width: 100%; min-width: 0; max-width: 100%; }
+
+/* 表格布局：表头固定在滚动容器顶部，长列表滚动时不丢列名。 */
+.list-layout-table .table-scroll { max-height: calc(100vh - 320px); }
+.list-layout-table .data-table thead th { position: sticky; top: 0; z-index: 1; }
+.list-layout-table .data-table tbody tr:last-child td { border-bottom: 1px solid var(--border); }
+@media (max-width: 700px) {
+  .list-layout-table .table-scroll { max-height: none; }
+}

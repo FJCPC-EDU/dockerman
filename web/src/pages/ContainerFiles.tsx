@@ -159,7 +159,8 @@ export default function ContainerFiles() {
         </div>
         {current?.protected && <div className="callout callout-warn">DockerMan 自身容器受保护：可浏览与查看，写入、上传、新建目录和删除已禁用。</div>}
         {!current ? <StateBlock kind="empty" message="从左侧选择一个容器" /> : error ? <div className="callout callout-danger">{error}</div> : null}
-        {files.error ? <StateBlock kind={classifyError(files.error) ?? 'error'} message={files.error.message} onRetry={files.reload} /> : files.loading ? <StateBlock kind="loading" message="正在读取容器文件…" /> : current ? <table className="table container-file-table">
+        {files.error ? <StateBlock kind={classifyError(files.error) ?? 'error'} message={files.error.message} onRetry={files.reload} /> : files.loading ? <StateBlock kind="loading" message="正在读取容器文件…" /> : current ? <div className="table-scroll container-file-scroll" tabIndex={0} role="region" aria-label="容器文件列表">
+          <table className="table container-file-table">
           <thead><tr><th>名称</th><th>类型</th><th>大小</th><th>权限</th><th>修改时间</th><th>操作</th></tr></thead>
           <tbody>{entries.map((e) => <tr key={e.path}>
             <td><button type="button" className="link-btn file-name" onClick={() => e.kind === 'dir' ? enter(e) : void openEntry(e)}>{e.kind === 'dir' ? '📁 ' : e.kind === 'symlink' ? '🔗 ' : ''}{e.name}</button></td>
@@ -172,7 +173,8 @@ export default function ContainerFiles() {
               <button type="button" className="btn btn-xs btn-danger" disabled={busy || current?.protected} title={current?.protected ? 'DockerMan 自身容器受保护' : undefined} onClick={() => remove(e)}>删除</button>
             </td>
           </tr>)}{entries.length === 0 && <tr><td colSpan={6} className="text-muted">此目录为空</td></tr>}</tbody>
-        </table> : null}
+          </table>
+        </div> : null}
       </section>
     </div>
     <Modal open={edit !== null} title={`编辑 · ${edit?.name ?? ''}`} onClose={() => { if (!busy) setEdit(null) }} wide footer={<>

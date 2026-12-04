@@ -157,7 +157,7 @@ export default function Images() {
       </section>
       <div className="callout callout-info">镜像 size 含共享层，不代表删除后的实际释放量。untagged 是移除标签，deleted 是移除镜像对象；实际存储占用请查看仪表盘 / 空间清理。</div>
       <section className="card-section"><h2>镜像列表</h2>
-        <DataTable columns={columns} rows={list.data?.images ?? null} rowKey={(i) => i.id} loading={list.loading} error={listError} onRetry={list.reload} layout="table"
+        <DataTable columns={columns} rows={list.data?.images ?? null} rowKey={(i) => i.id} loading={list.loading} error={listError} onRetry={list.reload}
           searchText={(i) => `${(i.repo_tags ?? []).join(' ')} ${i.id} ${i.short_id} ${(i.container_names ?? []).join(' ')}`} searchPlaceholder="搜索仓库 / 标签 / ID / 容器" filters={filters} emptyText="暂无镜像" defaultRank={(i) => i.used ? 0 : 1} />
       </section>
       <LogPanel runId={runId} title={runTitle} onDone={(r) => {

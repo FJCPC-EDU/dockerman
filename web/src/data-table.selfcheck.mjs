@@ -23,8 +23,10 @@ const unknown = ['null', 'nan', 'unknown', 'infinite', 'blank']
 for (const [dir, expected] of [['asc', ['negative', 'ten', 'twenty', 'tie', 'hundred', ...unknown]], ['desc', ['hundred', 'twenty', 'tie', 'ten', 'negative', ...unknown]]]) {
   const extra = { defaultSort: { key: 'value', dir } }
   assert.deepEqual(keys(render(extra)), expected, `${dir}: numeric values, stable ties and unknowns last`)
-  assert.deepEqual(keys(render({ ...extra, layout: 'table' })), expected, 'Cards and table use one data pipeline')
+  assert.deepEqual(keys(render({ ...extra, layout: 'cards' })), expected, 'Cards and table use one data pipeline')
 }
+assert.match(render(), /<table class="data-table">/, 'Table is the default layout')
+assert.match(render({ layout: 'cards' }), /class="data-cards"/, 'Cards stay available as an explicit layout')
 assert.deepEqual(keys(render()), rows.map((r) => r.id), 'No sort preserves the input order')
 assert.deepEqual(rows.map((r) => r.id), ['hundred', 'twenty', 'ten', 'negative', 'tie', ...unknown], 'Sorting leaves caller rows untouched')
 for (const values of [['container10', 'container2', 'Container2'], ['容器10', '容器2'], [100, '20', 2, '10']]) {
@@ -37,26 +39,26 @@ const selectionColumns = [
   { key: 'info', title: '信息', render: () => '完整字段' },
   { key: 'act', title: '操作', render: () => React.createElement('button', { type: 'button' }, '查看详情') },
 ]
-const selection = render({ rows: [rows[0]], columns: selectionColumns, cardFooter: (r) => React.createElement('span', { 'data-footer-key': r.id }, '真实统计'), caption: '候选对象', onRowClick() {} })
+const selection = render({ layout: 'cards', rows: [rows[0]], columns: selectionColumns, cardFooter: (r) => React.createElement('span', { 'data-footer-key': r.id }, '真实统计'), caption: '候选对象', onRowClick() {} })
 assert.match(selection, /<article[^>]+data-row-key="hundred"[^>]+class="data-card row-clickable"[^>]+tabindex="-1"/)
 assert.match(selection, /data-card-header[\s\S]*?data-card-label">类别[\s\S]*?data-card-title[^>]*>hundred/)
 assert.doesNotMatch(selection.match(/<header[\s\S]*?<\/header>/)[0], /checkbox/)
 assert.match(selection, /data-card-fields[\s\S]*?加入清理[\s\S]*?完整字段/)
 assert.match(selection, /<footer class="data-card-footer">[\s\S]*?查看详情[\s\S]*?data-footer-key="hundred"/)
 assert.equal((selection.match(/查看详情/g) ?? []).length, 1, 'Action nodes are rendered exactly once, including key act')
-assert.match(render({ rows: [rows[0]], columns: selectionColumns.slice(0, 3), cardFooter: () => '仅底部操作' }), /<footer class="data-card-footer">[\s\S]*?仅底部操作/)
-assert.doesNotMatch(render({ rows: [rows[0]], columns: selectionColumns.slice(0, 3), cardFooter: () => null }), /data-card-footer/)
+assert.match(render({ layout: 'cards', rows: [rows[0]], columns: selectionColumns.slice(0, 3), cardFooter: () => '仅底部操作' }), /<footer class="data-card-footer">[\s\S]*?仅底部操作/)
+assert.doesNotMatch(render({ layout: 'cards', rows: [rows[0]], columns: selectionColumns.slice(0, 3), cardFooter: () => null }), /data-card-footer/)
 assert.match(selection, /aria-label="候选对象"/)
-const hiddenLabel = render({ columns: [{ key: 'name', title: '项目', hideCardLabel: true, sortValue: () => 'alpha', render: () => 'alpha' }], rows: [rows[0]] })
+const hiddenLabel = render({ layout: 'cards', columns: [{ key: 'name', title: '项目', hideCardLabel: true, sortValue: () => 'alpha', render: () => 'alpha' }], rows: [rows[0]] })
 assert.doesNotMatch(hiddenLabel, /data-card-label/)
 assert.match(hiddenLabel, /value="name">项目<\/option>/, 'Hiding only the card label keeps the sorting label accessible')
-assert.match(render({ columns: [{ key: 'first', title: '首列', render: () => '首列标题' }], rows: [rows[0]] }), /data-card-title[^>]*>首列标题/)
-assert.doesNotMatch(render({ columns: [], rows: [rows[0]] }), /list-sort|data-card-title/)
+assert.match(render({ layout: 'cards', columns: [{ key: 'first', title: '首列', render: () => '首列标题' }], rows: [rows[0]] }), /data-card-title[^>]*>首列标题/)
+assert.doesNotMatch(render({ layout: 'cards', columns: [], rows: [rows[0]] }), /list-sort|data-card-title/)
 assert.doesNotMatch(render({ columns: [{ key: 'time', title: '时间', sortValue: () => 1763395200, render: () => '2026-11-18 00:00' }], rows: [rows[0]] }), /aria-label="1763395200"/, 'Numeric sort keys never replace a formatted title with Unix seconds')
 assert.match(render({ loading: true }), /正在刷新[\s\S]*?data-row-key="hundred"/)
 assert.match(render({ error: { status: 503, message: 'stale fixture' } }), /保留上次成功的数据[\s\S]*?stale fixture[\s\S]*?data-row-key="hundred"/)
 for (const [extra, state] of [[{ rows: null, loading: true }, 'loading'], [{ rows: [] }, 'empty'], [{ rows: null, error: { status: 401 } }, 'unauthorized'], [{ rows: null, error: { status: 403 } }, 'forbidden'], [{ rows: null, error: { status: 0 } }, 'disconnected']]) assert.match(render(extra), new RegExp(`state-${state}`))
-assert.match(render({ defaultSort: { key: 'value', dir: 'desc' }, layout: 'table' }), /aria-sort="descending"/)
+assert.match(render({ defaultSort: { key: 'value', dir: 'desc' } }), /aria-sort="descending"/)
 const css = readFileSync(new URL('styles.css', import.meta.url), 'utf8') + readFileSync(new URL('components/data-table.css', import.meta.url), 'utf8')
 require('postcss').parse(css)
 console.log('PASS: cards/table parity, immutable numeric and natural-name sorting, stable ties, null/undefined/NaN/infinity/blank last in both directions, first sortable title, retained checkbox/fields/footer, snapshot/error/loading and table accessibility')
@@ -104,6 +106,17 @@ try {
     await page.route('**/*', (route) => { requests.push(route.request().url()); return route.abort() })
     await page.setContent(`<style>${css}\n.fixture-stats { display: flex; align-items: center; gap: 6px; overflow-x: auto; white-space: nowrap; min-width: 0; max-width: 100%; } .fixture-stats > * { flex: 0 0 auto; } .fixture-stats .input { width: 85px; } .page { max-width: 1100px; margin-inline: auto; }</style><div id="fixture"></div>`)
     await page.addScriptTag({ content: browserCode })
+    // 未显式指定布局时：≤700px 回落卡片，宽屏用表格。
+    if (width <= 700) {
+      await page.locator('article.data-card').first().waitFor()
+      assert.equal(await page.locator('table').count(), 0, 'Narrow viewports fall back to cards')
+    } else {
+      await page.locator('table.data-table').waitFor()
+      assert.equal(await page.locator('article.data-card').count(), 0, 'Wide viewports default to the table layout')
+      assert.deepEqual(await page.locator('tbody tr').evaluateAll((els) => els.map((el) => el.dataset.rowKey)), ['row/10:[x]', 'row2', 'row1'], 'Default table keeps the original order')
+      assert.match(await page.locator('.table-count').textContent(), /共 7 条 · 原始顺序/)
+    }
+    await page.evaluate(() => window.patchFixture({ layout: 'cards' }))
     await page.locator('article.data-card').first().waitFor()
     const cards = page.locator('article.data-card'), field = page.getByLabel('排序字段'), direction = page.getByLabel('排序方向')
     const getKeys = () => cards.evaluateAll((elements) => elements.map((el) => el.dataset.rowKey))
@@ -120,7 +133,6 @@ try {
     }
     await expectKeys(['row/10:[x]', 'row2', 'row1'])
     assert.match(await count.textContent(), /共 7 条 · 原始顺序/)
-    assert.equal(await page.locator('table').count(), 0, 'Cards are the default; no layout switch feature')
     assert.equal(await cards.first().getByRole('heading').textContent().then((text) => text.startsWith('container10')), true)
     const initialGeometry = await geometry('initial')
     const card = cards.first()

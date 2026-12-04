@@ -1,23 +1,23 @@
 .compose-project-list {
   display: flex;
   flex-direction: column;
-  gap: 14px;
+  gap: 12px;
 }
 
 .compose-project-card {
   border: 1px solid var(--border);
   border-radius: var(--radius);
   background: var(--surface);
-  padding: 14px;
+  padding: 16px;
   display: flex;
   flex-direction: column;
-  gap: 10px;
+  gap: 12px;
 }
 
 .compose-project-head {
   display: flex;
   align-items: center;
-  gap: 8px;
+  gap: 10px;
   flex-wrap: wrap;
 }
 
@@ -28,7 +28,7 @@
   min-width: 0;
   flex-wrap: wrap;
 }
-.compose-project-title > strong { font-size: 15px; }
+.compose-project-title > strong { font-size: 16px; font-weight: 650; }
 
 .compose-card-actions {
   margin-left: auto;
@@ -43,12 +43,13 @@
   align-items: center;
   gap: 10px;
   flex-wrap: wrap;
-  font-size: 12px;
+  font-size: 13px;
+  color: var(--muted);
 }
 
 .compose-containers {
   border-top: 1px solid var(--border);
-  padding-top: 8px;
+  padding-top: 10px;
 }
 
 .compose-container-group > summary,
@@ -60,6 +61,9 @@
   align-items: center;
   gap: 6px;
   padding: 4px 0;
+  color: var(--muted);
+  font-size: 13px;
+  font-weight: 600;
 }
 
 .compose-container-group > summary::-webkit-details-marker,
@@ -69,7 +73,7 @@
 .compose-log-details > summary::before {
   content: '▸';
   color: var(--muted);
-  font-size: 11px;
+  font-size: 13px;
   width: 12px;
   flex: none;
 }
@@ -77,11 +81,11 @@
 .compose-log-details[open] > summary::before { content: '▾'; }
 
 .compose-container {
-  padding: 8px 0;
-  border-top: 1px dashed var(--border);
+  padding: 10px 0;
+  border-top: 1px solid var(--border);
   display: flex;
   flex-direction: column;
-  gap: 6px;
+  gap: 8px;
 }
 .compose-container:first-of-type { border-top: 0; }
 
@@ -91,17 +95,18 @@
   gap: 8px;
   flex-wrap: wrap;
 }
+.compose-container-head > strong { font-size: 15px; }
 
 .compose-container-info {
   margin: 0;
   display: grid;
   grid-template-columns: repeat(auto-fit, minmax(170px, 1fr));
-  gap: 8px 14px;
+  gap: 10px 16px;
   align-items: end;
 }
-.compose-container-info > div { display: flex; flex-direction: column; gap: 2px; min-width: 0; }
-.compose-container-info dt { font-size: 11px; color: var(--muted); }
-.compose-container-info dd { margin: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.compose-container-info > div { display: flex; flex-direction: column; gap: 3px; min-width: 0; }
+.compose-container-info dt { font-size: 13px; color: var(--muted); }
+.compose-container-info dd { margin: 0; font-size: 15px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 
 .compose-resource-pair {
   display: flex;
@@ -118,14 +123,14 @@
   border: 1px solid var(--border);
   border-radius: 6px;
   background: var(--surface-2);
-  font-size: 11px;
+  font-size: 13px;
   color: var(--muted);
   white-space: nowrap;
   line-height: 1.5;
 }
 .compose-resource-pill strong { color: var(--text); font-weight: 600; }
 
-.compose-resource-state { font-size: 11px; }
+.compose-resource-state { font-size: 13px; color: var(--muted); }
 
 .compose-port-list {
   display: flex;
@@ -138,10 +143,10 @@
 
 .compose-console-grid {
   display: grid;
-  grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
-  gap: 12px;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 16px;
   border-top: 1px solid var(--border);
-  padding-top: 10px;
+  padding-top: 12px;
 }
 
 .compose-console-column { min-width: 0; display: flex; flex-direction: column; gap: 6px; }
@@ -151,10 +156,11 @@
   align-items: center;
   gap: 8px;
   margin: 0;
-  font-size: 12px;
+  font-size: 13px;
   font-weight: 600;
+  color: var(--text);
 }
-.compose-console-head h4 { margin: 0; font-size: 12px; }
+.compose-console-head h4 { margin: 0; font-size: 13px; }
 
 .compose-run-slot { min-height: 0; }
 .compose-run-slot:empty { display: none; }
@@ -163,11 +169,11 @@
 .compose-project-logs { max-height: 320px; overflow: auto; }
 .compose-project-logs .log-body { margin: 0; }
 
-.compose-run-details .log-panel { margin-top: 0; border: 0; border-radius: 0; background: transparent; }
-.compose-run-details .log-head { padding: 8px 0; }
-.compose-run-details .log-meta { padding: 8px 0; background: transparent; border-bottom: 1px solid var(--border); }
+.compose-run-details .log-panel { margin-top: 0; border: 1px solid var(--border); border-radius: var(--radius-sm); background: var(--surface); }
+.compose-run-details .log-head { padding: 10px 12px; }
+.compose-run-details .log-meta { padding: 10px 12px; background: transparent; border-bottom: 1px solid var(--border); }
 .compose-run-details .log-body { padding: 12px; }
-.compose-run-details .log-note { padding: 6px 0; }
+.compose-run-details .log-note { padding: 8px 12px; }
 
 @media (max-width: 900px) {
   .compose-console-grid { grid-template-columns: 1fr; }
