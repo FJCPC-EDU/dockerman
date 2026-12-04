@@ -319,9 +319,9 @@ select.input { cursor: pointer; }
 .table-error .link-btn { margin-left: 10px; }
 .table-scroll { width: 100%; min-width: 0; overflow: auto; overscroll-behavior-x: contain; scrollbar-width: thin; }
 .table-scroll:focus-visible { outline-offset: -3px; }
-.data-table { width: 100%; min-width: 760px; border-collapse: collapse; font-size: 15px; font-variant-numeric: tabular-nums; }
+.data-table { width: 100%; min-width: 900px; border-collapse: collapse; font-size: 15px; font-variant-numeric: tabular-nums; }
 .data-table caption { padding: 10px 16px; font-size: 13px; color: var(--muted); text-align: left; background: var(--surface-2); }
-.data-table th, .data-table td { padding: 12px 16px; text-align: left; border-bottom: 1px solid var(--border); vertical-align: middle; overflow-wrap: anywhere; }
+.data-table th, .data-table td { padding: 12px 16px; text-align: left; border-bottom: 1px solid var(--border); vertical-align: middle; overflow-wrap: break-word; }
 .data-table th { background: var(--surface-2); font-size: 13px; font-weight: 650; letter-spacing: .3px; color: var(--muted); white-space: nowrap; position: relative; padding-top: 10px; padding-bottom: 10px; }
 .data-table tbody tr:last-child td { border-bottom: 0; }
 .data-table tbody tr { transition: background .12s; }
@@ -333,7 +333,8 @@ select.input { cursor: pointer; }
 .th-sort { display: inline-flex; align-items: center; gap: 5px; border: 0; background: none; font: inherit; font-weight: 650; color: inherit; cursor: pointer; padding: 3px 0; }
 .th-sort:hover { color: var(--accent); }
 .cell-stack { display: flex; flex-direction: column; gap: 4px; min-width: 0; max-width: 340px; }
-.cell-sub { font-size: 13px; color: var(--muted); margin-top: 4px; overflow-wrap: anywhere; }
+.cell-sub { font-size: 13px; color: var(--muted); margin-top: 4px; overflow-wrap: break-word; }
+.cell-inline { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 6px; min-width: 0; }
 .row-actions { display: flex; gap: 6px; align-items: center; flex-wrap: nowrap; }
 .row-actions.wrap { flex-wrap: wrap; }
 .pager { display: flex; align-items: center; justify-content: flex-end; gap: 12px; padding: 12px 16px; border-top: 1px solid var(--border); font-size: 13px; color: var(--muted); flex-wrap: wrap; }

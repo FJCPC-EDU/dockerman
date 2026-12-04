@@ -133,10 +133,8 @@ export default function Containers() {
     { key: 'protected', label: '保护', options: [{ value: 'yes', label: 'DockerMan 自身' }, { value: 'no', label: '普通容器' }], apply: (c, v) => v === 'yes' ? c.protected : !c.protected },
   ]
   const columns: Array<Column<ContainerRow>> = [
-    { key: 'name', title: '名称', render: (c) => <><strong>{c.name}</strong><div className="cell-sub"><Copyable value={c.short_id || c.id} truncate={12} /></div></>, sortValue: (c) => c.name },
-    { key: 'image', title: '镜像', render: (c) => <Copyable value={c.image} truncate={30} /> },
-    { key: 'state', title: '状态', render: (c) => <div className="cell-stack"><StatusTag value={c.state} /><span className="text-muted small">{c.status || '—'}</span></div>, sortValue: (c) => c.state },
-    { key: 'health', title: '健康', render: (c) => c.health ? <StatusTag value={c.health} /> : <span className="text-muted">—</span> },
+    { key: 'name', title: '名称 / 镜像', render: (c) => <><strong>{c.name}</strong><div className="cell-sub"><Copyable value={c.short_id || c.id} truncate={12} /></div><div className="cell-sub mono"><Copyable value={c.image} truncate={34} /></div></>, sortValue: (c) => c.name },
+    { key: 'state', title: '状态 / 健康', render: (c) => <div className="cell-stack"><div className="cell-inline"><StatusTag value={c.state} />{c.health ? <StatusTag value={c.health} /> : null}</div><span className="text-muted small">{c.status || '—'}</span></div>, sortValue: (c) => c.state },
     { key: 'project', title: 'Compose', render: (c) => c.project ? <Link className="link-btn" to={`/compose${qs({ project: c.project })}`} onClick={(e) => e.stopPropagation()}>{c.project}{c.service ? ` / ${c.service}` : ''}</Link> : <span className="text-muted">—</span> },
     { key: 'ports', title: '端口映射', render: (c) => { const ports = containerPortMappings(c.ports); const links = new Map(containerPortLinks(c.ports).map((link) => [link.label, link.url])); return ports.length ? <div className="container-port-mappings mono">{ports.map((port) => links.has(port) ? <a key={port} className="port-link" href={links.get(port)} target="_blank" rel="noreferrer" title="在新标签页打开">{port}</a> : <span key={port}>{port}</span>)}</div> : <span className="text-muted">—</span> } },
     { key: 'created', title: '创建时间', render: (c) => fmtTime(c.created), sortValue: (c) => c.created },
