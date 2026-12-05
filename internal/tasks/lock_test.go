@@ -32,6 +32,7 @@ func TestLockKeyCoversAllManualOps(t *testing.T) {
 	for _, kind := range []string{
 		"compose_config", "compose_up", "compose_down", "compose_ps", "compose_logs",
 		"compose_pull", "compose_start", "compose_stop", "compose_restart", "compose_update",
+		"compose_clean",
 	} {
 		if got := LockKey(kind, "demo"); got != "project:demo" {
 			t.Errorf("LockKey(%q) = %q, want project:demo", kind, got)

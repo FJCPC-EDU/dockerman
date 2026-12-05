@@ -3,6 +3,7 @@ package api
 import (
 	"encoding/json"
 	"net/http/httptest"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -133,8 +134,41 @@ func TestDeref(t *testing.T) {
 	}
 }
 
+func TestComposeOpArgs(t *testing.T) {
+	cases := map[string][]string{
+		"config":  {"config"},
+		"up":      {"up", "-d"},
+		"start":   {"start"},
+		"stop":    {"stop"},
+		"restart": {"restart"},
+		"down":    {"down"},
+		"clean":   {"down", "--volumes", "--remove-orphans"},
+		"ps":      {"ps"},
+		"logs":    {"logs", "--no-color", "--tail", "200"},
+	}
+	for op, want := range cases {
+		got, ok := composeOpArgs(op, 200)
+		if !ok {
+			t.Fatalf("composeOpArgs(%q) 应受支持", op)
+		}
+		if strings.Join(got, " ") != strings.Join(want, " ") {
+			t.Errorf("composeOpArgs(%q) = %q，应为 %q", op, got, want)
+		}
+	}
+	// 清理必须删卷、清孤儿，但不能升级成删镜像或删项目目录
+	clean, _ := composeOpArgs("clean", 0)
+	if slices.Contains(clean, "--rmi") || slices.Contains(clean, "--volumes=false") {
+		t.Errorf("clean 不应包含删镜像参数：%q", clean)
+	}
+	for _, op := range []string{"pull", "update", "bogus", ""} {
+		if _, ok := composeOpArgs(op, 0); ok {
+			t.Errorf("composeOpArgs(%q) 应为 false：pull/update 走额外流程", op)
+		}
+	}
+}
+
 func TestValidators(t *testing.T) {
-	for _, op := range []string{"config", "up", "start", "stop", "restart", "pull", "update", "down", "ps", "logs"} {
+	for _, op := range []string{"config", "up", "start", "stop", "restart", "pull", "update", "down", "clean", "ps", "logs"} {
 		if !validComposeOp(op) {
 			t.Errorf("validComposeOp(%q) 应为 true", op)
 		}

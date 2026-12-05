@@ -49,6 +49,7 @@ export function isComposeRunTerminal(run: Run, context: ComposeRunContext | null
 const QUICK_OPS = [
   { op: 'edit', label: '编辑' },
   { op: 'down', label: '删除' },
+  { op: 'clean', label: '清理' },
   { op: 'up', label: '启动' },
   { op: 'stop', label: '停止' },
   { op: 'update', label: '强制更新' },
@@ -295,6 +296,11 @@ export default function Compose() {
       setConfirmAction(() => () => void op(p.dir, 'down', label))
       return
     }
+    if (action === 'clean') {
+      setConfirm({ title: '清理项目运行资源', objects: [`项目 ${p.files?.project || p.dir}`, '全部服务容器与项目网络', '项目声明的命名数据卷与容器匿名卷'], impact: '停止并删除该项目除 Compose 配置外的全部运行资源，数据卷内的数据一并删除且无法恢复。镜像、项目目录与 Compose 文件保留；宿主机 bind 挂载里的文件不会被删除。', deletesData: true, confirmLabel: '确认清理', extra: '下次启动会从镜像仓库重新拉取并创建空数据卷，请确认已备份需要保留的数据。' })
+      setConfirmAction(() => () => void op(p.dir, 'clean', label))
+      return
+    }
     void op(p.dir, action, label)
   }
 
@@ -339,7 +345,7 @@ export default function Compose() {
           {self && <span className="tag tag-warning">DockerMan 自身</span>}
         </div>
         <div className="compose-card-actions" role="group" aria-label={`${p.files?.project || p.dir} 操作`}>
-          {QUICK_OPS.map((o) => <button key={o.op} type="button" className={`btn btn-xs ${o.op === 'down' ? 'btn-danger' : o.op === 'update' ? 'btn-primary' : 'btn-secondary'}`} disabled={busy || (o.op !== 'edit' && self)} title={self && o.op !== 'edit' ? 'DockerMan 自身项目已禁用' : undefined} onClick={() => askOp(p, o.op)}>{o.label}</button>)}
+          {QUICK_OPS.map((o) => <button key={o.op} type="button" className={`btn btn-xs ${o.op === 'down' || o.op === 'clean' ? 'btn-danger' : o.op === 'update' ? 'btn-primary' : 'btn-secondary'}`} disabled={busy || (o.op !== 'edit' && self)} title={self && o.op !== 'edit' ? 'DockerMan 自身项目已禁用' : undefined} onClick={() => askOp(p, o.op)}>{o.label}</button>)}
         </div>
       </div>
       <div className="compose-project-meta"><Copyable value={p.path || p.dir} /> <span className="text-muted small">服务 {fmtNum(p.running)}/{fmtNum(p.total)} · 最近操作 {p.last_op || '—'}</span></div>
@@ -359,7 +365,7 @@ export default function Compose() {
   return (
     <div className="page-body compose-page">
       <div className="page-head">
-        <div><h1>Compose 项目</h1><p className="text-muted">项目根目录：<Copyable value={list.data?.root ?? '—'} />。保存配置 ≠ 部署；删除仅移除容器，保留数据卷与项目目录。</p></div>
+        <div><h1>Compose 项目</h1><p className="text-muted">项目根目录：<Copyable value={list.data?.root ?? '—'} />。保存配置 ≠ 部署；删除仅移除容器，保留数据卷与项目目录；清理会连同数据卷一起删除。</p></div>
         <div className="head-actions">
           <button type="button" className="btn btn-secondary btn-sm" disabled={list.loading || scanBusy} onClick={refreshProjects}>刷新列表</button>
           <button type="button" className="btn btn-primary btn-sm" disabled={scanBusy || list.loading} onClick={() => void scan()}>{scanBusy ? '扫描中…' : '重新扫描'}</button>

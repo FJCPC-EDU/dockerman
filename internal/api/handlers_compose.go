@@ -3,6 +3,7 @@ package api
 import (
 	"context"
 	"encoding/json"
+	"fmt"
 	"io"
 	"time"
 
@@ -14,6 +15,32 @@ import (
 
 	"dockerman/internal/compose"
 )
+
+// composeOpArgs 把白名单操作映射成 compose 子命令参数。
+// pull/update 需要额外流程，不在这里；clean 是 down 加上删卷与孤儿容器。
+func composeOpArgs(op string, tail int) ([]string, bool) {
+	switch op {
+	case "config":
+		return []string{"config"}, true
+	case "up":
+		return []string{"up", "-d"}, true
+	case "start":
+		return []string{"start"}, true
+	case "stop":
+		return []string{"stop"}, true
+	case "restart":
+		return []string{"restart"}, true
+	case "down":
+		return []string{"down"}, true
+	case "clean":
+		return []string{"down", "--volumes", "--remove-orphans"}, true
+	case "ps":
+		return []string{"ps"}, true
+	case "logs":
+		return []string{"logs", "--no-color", "--tail", strconv.Itoa(tail)}, true
+	}
+	return nil, false
+}
 
 func (s *Server) handleProjects(w http.ResponseWriter, r *http.Request) {
 	list, err := s.scanProjects(r.Context())
@@ -297,16 +324,6 @@ func (s *Server) handleComposeOp(w http.ResponseWriter, r *http.Request) {
 			}
 		}
 		switch in.Op {
-		case "config":
-			err = composeCmd(ctx, abs, files.Selected, project, profiles, emit, "config")
-		case "up":
-			err = composeCmd(ctx, abs, files.Selected, project, profiles, emit, "up", "-d")
-		case "start":
-			err = composeCmd(ctx, abs, files.Selected, project, profiles, emit, "start")
-		case "stop":
-			err = composeCmd(ctx, abs, files.Selected, project, profiles, emit, "stop")
-		case "restart":
-			err = composeCmd(ctx, abs, files.Selected, project, profiles, emit, "restart")
 		case "pull":
 			previous, prevErr := s.projectImageIDs(ctx, files, abs)
 			if prevErr != nil {
@@ -317,13 +334,19 @@ func (s *Server) handleComposeOp(w http.ResponseWriter, r *http.Request) {
 		case "update":
 			emit("更新流程：先 pull，再 up -d（不会自动 down，也不会删除卷）")
 			err = s.updateProject(ctx, dir, files, abs, emit)
-		case "down":
-			emit("down 默认保留卷与项目目录，不附加 --volumes / --remove-orphans")
-			err = composeCmd(ctx, abs, files.Selected, project, profiles, emit, "down")
-		case "ps":
-			err = composeCmd(ctx, abs, files.Selected, project, profiles, emit, "ps")
-		case "logs":
-			err = composeCmd(ctx, abs, files.Selected, project, profiles, emit, "logs", "--no-color", "--tail", strconv.Itoa(tail))
+		default:
+			if in.Op == "down" {
+				emit("down 默认保留卷与项目目录，不附加 --volumes / --remove-orphans")
+			}
+			if in.Op == "clean" {
+				emit("清理：停止并删除本项目的容器与网络，同时删除项目声明的数据卷和容器匿名卷。")
+				emit("保留：镜像、项目目录与 compose 文件；宿主机 bind 挂载里的文件不会被删除。")
+			}
+			args, ok := composeOpArgs(in.Op, tail)
+			if !ok {
+				return fmt.Errorf("不支持的操作 %s", in.Op)
+			}
+			err = composeCmd(ctx, abs, files.Selected, project, profiles, emit, args...)
 		}
 		if err != nil {
 			return err
@@ -340,7 +363,7 @@ func (s *Server) handleComposeOp(w http.ResponseWriter, r *http.Request) {
 
 func validComposeOp(op string) bool {
 	switch op {
-	case "config", "up", "start", "stop", "restart", "pull", "update", "down", "ps", "logs":
+	case "config", "up", "start", "stop", "restart", "pull", "update", "down", "clean", "ps", "logs":
 		return true
 	}
 	return false
