@@ -147,9 +147,11 @@ export default function Compose() {
 
   function setSelection(next: string, anchor: number, caret: number) {
     setContent(next)
+    // React commits the controlled value before the next frame; restoring the selection
+    // synchronously here would be overwritten by the browser's own caret placement.
     requestAnimationFrame(() => {
       const el = document.getElementById('compose-file-content') as HTMLTextAreaElement | null
-      if (!el) return
+      if (!el || el.value !== next) return
       el.focus(); el.setSelectionRange(anchor, caret)
     })
   }
@@ -171,10 +173,11 @@ export default function Compose() {
     }
     if (ctrl && !e.shiftKey && !e.altKey && (e.key === 'c' || e.key === 'C') && Date.now() - kChord.current < 2000) {
       e.preventDefault(); kChord.current = 0
-      const el = document.getElementById('compose-file-content') as HTMLTextAreaElement | null
-      if (el) applyEdit(commentLines(content, el.selectionStart, el.selectionEnd))
+      applyEdit(commentLines(content, start, end))
       return
     }
+    // Modifier keydowns arrive between the two halves of a chord; they must not cancel it.
+    if (e.key === 'Control' || e.key === 'Meta' || e.key === 'Shift' || e.key === 'Alt') return
     kChord.current = 0
   }
 
