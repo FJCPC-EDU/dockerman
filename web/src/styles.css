@@ -281,7 +281,8 @@ select.input { cursor: pointer; }
 .check-row { display: inline-flex; align-items: flex-start; gap: 8px; font-size: 15px; cursor: pointer; margin: 7px 16px 7px 0; line-height: 1.7; }
 .check-row input { accent-color: var(--accent); width: 18px; height: 18px; flex: 0 0 auto; margin: 3px 0 0; }
 .inline-field { display: inline-flex; align-items: center; gap: 8px; font-size: 15px; }
-.code-editor { min-height: 380px; font-family: var(--mono); font-size: 14px; line-height: 1.7; white-space: pre; }
+.code-editor { min-height: 380px; font-family: var(--mono); font-size: 14px; line-height: 1.7; white-space: pre; tab-size: 2; }
+.editor-bar { display: flex; align-items: center; justify-content: space-between; gap: 8px 12px; flex-wrap: wrap; margin: 4px 0 0; }
 
 .callout { border: 1px solid var(--border); border-left-width: 3px; border-radius: var(--radius-sm); padding: 12px 14px; font-size: 15px; line-height: 1.75; margin: 12px 0; overflow-wrap: anywhere; }
 .callout:first-child { margin-top: 0; }

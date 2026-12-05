@@ -324,17 +324,76 @@ func (s *Server) upPulledProject(ctx context.Context, files compose.Files, abs s
 	return composeCmd(ctx, abs, files.Selected, files.Project, files.Profile, emit, "up", "-d", "--pull", "never")
 }
 
-func (s *Server) pullProject(ctx context.Context, files compose.Files, abs string, emit func(string)) error {
-	settings := s.updates.RegistrySettings()
-	if !settings.UseMirrors {
-		return composeCmd(ctx, abs, files.Selected, files.Project, files.Profile, emit, "pull")
-	}
+// pullableRef rejects Compose-generated build names such as "myproject_web": they have no
+// registry host and cannot be pulled.
+func pullableRef(ref string) bool {
+	domain := strings.SplitN(ref, "/", 2)[0]
+	return strings.ContainsAny(domain, ".:") || domain == "localhost"
+}
+
+// newProjectRefs keeps only the references the running deployment does not already use, so a
+// Compose update pulls the image that changed instead of re-fetching every service image.
+func (s *Server) newProjectRefs(ctx context.Context, files compose.Files, abs string, previous []string) ([]string, error) {
 	refs, err := projectImages(ctx, files, abs)
+	if err != nil {
+		return nil, err
+	}
+	if len(previous) == 0 {
+		return refsToPull(refs, nil, nil), nil
+	}
+	images, err := s.docker.ListImages(ctx)
+	if err != nil {
+		return nil, err
+	}
+	local := map[string]string{}
+	for _, image := range images {
+		for _, tag := range image.RepoTags {
+			local[canonicalImageRef(tag)] = image.ID
+		}
+	}
+	return refsToPull(refs, previous, local), nil
+}
+
+// refsToPull drops unchanged references so an update pulls only images the deployment does not
+// already run. previous holds the image IDs of the running containers.
+func refsToPull(refs, previous []string, local map[string]string) []string {
+	kept := make([]string, 0, len(refs))
+	for _, ref := range refs {
+		if !pullableRef(ref) {
+			continue
+		}
+		if len(previous) == 0 {
+			kept = append(kept, ref)
+			continue
+		}
+		id := local[ref]
+		running := false
+		for _, old := range previous {
+			if id != "" && old == id {
+				running = true
+				break
+			}
+		}
+		if running && !strings.HasSuffix(ref, ":latest") {
+			continue
+		}
+		kept = append(kept, ref)
+	}
+	return kept
+}
+
+func (s *Server) pullProject(ctx context.Context, files compose.Files, abs string, previous []string, emit func(string)) error {
+	refs, err := s.newProjectRefs(ctx, files, abs, previous)
 	if err != nil {
 		return err
 	}
+	if len(refs) == 0 {
+		emit("镜像引用与当前部署一致，跳过拉取")
+		return nil
+	}
 	for _, ref := range refs {
-		if err := s.updates.PullImage(ctx, ref, emit); err != nil {
+		emit("新镜像引用，仅拉取这一项：" + ref)
+		if err := s.updates.PullImageSingle(ctx, ref, emit); err != nil {
 			return err
 		}
 	}

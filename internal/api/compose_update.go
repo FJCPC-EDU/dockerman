@@ -60,7 +60,7 @@ func (s *Server) updateProject(ctx context.Context, dir string, files compose.Fi
 		emit("原镜像身份读取失败，本次跳过旧镜像回收：" + common.Redact(err.Error()))
 		previous = nil
 	}
-	if err := s.pullProject(ctx, files, abs, emit); err != nil {
+	if err := s.pullProject(ctx, files, abs, previous, emit); err != nil {
 		return err
 	}
 	if err := s.upPulledProject(ctx, files, abs, emit); err != nil {

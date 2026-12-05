@@ -308,7 +308,12 @@ func (s *Server) handleComposeOp(w http.ResponseWriter, r *http.Request) {
 		case "restart":
 			err = composeCmd(ctx, abs, files.Selected, project, profiles, emit, "restart")
 		case "pull":
-			err = s.pullProject(ctx, files, abs, emit)
+			previous, prevErr := s.projectImageIDs(ctx, files, abs)
+			if prevErr != nil {
+				emit("原镜像身份读取失败，本次跳过旧镜像回收：" + common.Redact(prevErr.Error()))
+				previous = nil
+			}
+			err = s.pullProject(ctx, files, abs, previous, emit)
 		case "update":
 			emit("更新流程：先 pull，再 up -d（不会自动 down，也不会删除卷）")
 			err = s.updateProject(ctx, dir, files, abs, emit)

@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from 'react'
+import { useEffect, useRef, useState, type KeyboardEvent as ReactKeyboardEvent } from 'react'
 import {
   api, qs, seg, ApiError,
   type ComposeProject, type ContainerRow, type ContainerStatsResp, type ContainersResp,
@@ -13,6 +13,7 @@ import Copyable from '../components/Copyable'
 import { Field, Modal } from '../components/Modal'
 import ConfirmDialog, { type ConfirmSpec } from '../components/ConfirmDialog'
 import LogPanel from '../components/LogPanel'
+import { alignmentProblems, commentLines, indentLines, insertSpaces, type EditRange } from '../compose-editor'
 import { containerPortMappings } from './Containers'
 import { containerPortLinks } from './port-links'
 import StateBlock, { classifyError } from '../components/StateBlock'
@@ -73,6 +74,8 @@ export default function Compose() {
   const [reveal, setReveal] = useState(false)
   const [fileError, setFileError] = useState('')
   const [fileBusy, setFileBusy] = useState(false)
+  const [alignMsg, setAlignMsg] = useState('')
+  const kChord = useRef(0)
   const [conflict, setConflict] = useState<string | null>(null)
   const fileRequest = useRef(0)
   const [confirm, setConfirm] = useState<ConfirmSpec | null>(null)
@@ -139,7 +142,45 @@ export default function Compose() {
     try { list.setData(await api.get<ProjectsResp>('/api/compose/projects')) } catch { /* keep last snapshot */ }
   }
   function clearEditor() {
-    fileRequest.current += 1; setEditingFile(null); setFileView(null); setContent(''); setBaseHash(''); setReveal(false); setConflict(null); setFileError('')
+    fileRequest.current += 1; setEditingFile(null); setFileView(null); setContent(''); setBaseHash(''); setReveal(false); setConflict(null); setFileError(''); setAlignMsg('')
+  }
+
+  function setSelection(next: string, anchor: number, caret: number) {
+    setContent(next)
+    requestAnimationFrame(() => {
+      const el = document.getElementById('compose-file-content') as HTMLTextAreaElement | null
+      if (!el) return
+      el.focus(); el.setSelectionRange(anchor, caret)
+    })
+  }
+
+  function applyEdit(range: EditRange) { setSelection(range.text, range.anchor, range.caret) }
+
+  function editorKeyDown(e: ReactKeyboardEvent<HTMLTextAreaElement>) {
+    const { selectionStart: start, selectionEnd: end } = e.currentTarget
+    const ctrl = e.ctrlKey || e.metaKey
+    if (e.key === 'Tab') {
+      e.preventDefault()
+      if (e.shiftKey) applyEdit(indentLines(content, start, end, true))
+      else if (start === end) applyEdit(insertSpaces(content, start, end))
+      else applyEdit(indentLines(content, start, end, false))
+      return
+    }
+    if (ctrl && !e.shiftKey && !e.altKey && (e.key === 'k' || e.key === 'K')) {
+      e.preventDefault(); kChord.current = Date.now(); return
+    }
+    if (ctrl && !e.shiftKey && !e.altKey && (e.key === 'c' || e.key === 'C') && Date.now() - kChord.current < 2000) {
+      e.preventDefault(); kChord.current = 0
+      const el = document.getElementById('compose-file-content') as HTMLTextAreaElement | null
+      if (el) applyEdit(commentLines(content, el.selectionStart, el.selectionEnd))
+      return
+    }
+    kChord.current = 0
+  }
+
+  function checkAlignment(value: string) {
+    const problems = alignmentProblems(value)
+    setAlignMsg(problems.length ? `对齐校验：${problems.slice(0, 4).join('；')}${problems.length > 4 ? ` 等 ${problems.length} 处` : ''}` : '对齐校验通过：无 Tab，缩进均为 2 空格倍数')
   }
   function discardDraft(action: () => void) {
     if (!dirty) { action(); return }
@@ -197,6 +238,7 @@ export default function Compose() {
       if (id !== fileRequest.current) return
       setBaseHash(r.hash); setFileView((v) => v ? { ...v, hash: r.hash, content: savedContent } : v)
       list.reload()
+      checkAlignment(savedContent)
       notify(`仅保存配置，未部署${r.backup ? `（备份：${r.backup}）` : ''}；如需生效请另行部署`, 'success')
     } catch (e) {
       if (id !== fileRequest.current) return
@@ -337,7 +379,12 @@ export default function Compose() {
           <div className="callout callout-warn">{fileView?.sensitive && !reveal ? '敏感内容已隐藏；占位文本只用于展示，保存已禁用。' : '保存使用 baseHash 做并发校验；未保存编辑会保留。'}</div>
           {conflict && <div className="callout callout-danger"><strong>并发冲突：</strong>{conflict}。输入已保留。</div>}
           {fileError && <div className="callout callout-danger">{fileError}</div>}
-          <Field label="文件内容" hint="纯文本；保存不会触发部署" htmlFor="compose-file-content"><textarea id="compose-file-content" className="input mono code-editor" value={content} onChange={(e) => setContent(e.target.value)} disabled={fileBusy || !fileView || (fileView.sensitive && !reveal)} rows={18} spellCheck={false} /></Field>
+          <Field label="文件内容" hint="纯文本；保存不会触发部署；Tab 缩进 2 空格，Shift+Tab 反缩进，Ctrl+K+C 注释/取消注释" htmlFor="compose-file-content"><textarea id="compose-file-content" className="input mono code-editor" value={content} onChange={(e) => setContent(e.target.value)} onKeyDown={editorKeyDown} disabled={fileBusy || !fileView || (fileView.sensitive && !reveal)} rows={18} spellCheck={false} /></Field>
+          <div className="editor-bar">
+            <span className="text-muted small">Tab 缩进 2 空格 · Shift+Tab 反缩进 · Ctrl+K+C 注释选中行（再按一次取消）</span>
+            <button type="button" className="btn btn-secondary btn-xs" disabled={!fileView} onClick={() => checkAlignment(content)}>对齐校验</button>
+          </div>
+          {alignMsg && <div className={`callout ${alignMsg.startsWith('对齐校验通过') ? 'callout-info' : 'callout-warn'}`} role="status">{alignMsg}</div>}
         </>}
       </Modal>
       <ConfirmDialog spec={confirm} busy={opBusy !== null} onCancel={() => { setConfirm(null); setConfirmAction(null) }} onConfirm={() => { const a = confirmAction; setConfirm(null); setConfirmAction(null); a?.() }} />

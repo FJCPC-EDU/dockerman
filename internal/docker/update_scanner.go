@@ -795,7 +795,18 @@ func streamScannerPull(ctx context.Context, c *client.Client, ref, platform stri
 	}
 }
 
-func (s *UpdateScanner) PullImage(ctx context.Context, raw string, emit func(string)) (err error) {
+func (s *UpdateScanner) PullImage(ctx context.Context, raw string, emit func(string)) error {
+	return s.pullImage(ctx, raw, emit, false)
+}
+
+// PullImageSingle pulls through the first configured source only: one image, one source,
+// no mirror-to-origin fallback. Used by Compose updates so a single service image is not
+// fetched twice from two registries.
+func (s *UpdateScanner) PullImageSingle(ctx context.Context, raw string, emit func(string)) error {
+	return s.pullImage(ctx, raw, emit, true)
+}
+
+func (s *UpdateScanner) pullImage(ctx context.Context, raw string, emit func(string), single bool) (err error) {
 	ref, err := normalizeImageReference(raw)
 	if err != nil {
 		return err
@@ -833,8 +844,12 @@ func (s *UpdateScanner) PullImage(ctx context.Context, raw string, emit func(str
 		platform, platformErr = engineRegistryPlatform(info.OSType, info.Architecture)
 	}
 	routes := registryRoutes(ref, settings)
+	if single && len(routes) > 1 {
+		send("单源拉取：只用 " + routes[0].pullRef() + "，不再回落到其它镜像源")
+		routes = routes[:1]
+	}
 	var origin registryIdentity
-	if platformErr == nil {
+	if !single && platformErr == nil {
 		origin, _ = registry.resolveRoute(ctx, routes[len(routes)-1], platform)
 	}
 	var last error

@@ -118,8 +118,10 @@ function harness() {
     post(path, body) { posts.push({ path, body }); return Promise.resolve(path.endsWith('/op') ? h.receipt : { ok: true }) },
     put(path, body) { posts.push({ path, body }); return h.putError ? Promise.reject(h.putError) : Promise.resolve({ hash: 'hash-two', backup: 'backup' }) },
   }
+  const composeEditor = load('compose-editor.ts')
   const module = load('pages/Compose.tsx', {
     react: hooks, '../api': { ...apiModule, api },
+    '../compose-editor': composeEditor,
     '../lib': { ...lib, useLoad: () => loads[loadIndex++], useInterval() {}, notify(message, tone) { notices.push({ message, tone }) } },
     './Containers': { containerPortMappings(ports = []) { h.portCalls.push(ports); return ports.map(() => 'fixture-port-mapping') } },
     './port-links': { ...portLinks, containerPortLinks() { return [] } },
