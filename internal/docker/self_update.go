@@ -264,6 +264,17 @@ func (m *Manager) StartSelfUpdate(ctx context.Context, ref, registryUsername, re
 	if checked != nil && (img.ID != checked.RemoteImageID || img.ID == old.Image) {
 		return errors.New("已拉取镜像与更新检查结果不同；请重新检查更新，旧服务保持运行")
 	}
+	// 拉取用的是不可变摘要（可能还落在镜像站域名上），Docker 只写 RepoDigest 不写 RepoTag，
+	// 运行中的镜像会永远没有标签，在镜像页显示成一条"无标签/悬空"记录。补回用户配置的标签。
+	if checked != nil && checked.Image != "" {
+		if tagRef, tagParseErr := normalizeImageReference(checked.Image); tagParseErr == nil && !tagRef.pinned {
+			if tagErr := c.ImageTag(ctx, img.ID, tagRef.ref); tagErr != nil {
+				send("补回镜像标签失败：" + common.Redact(tagErr.Error()))
+			} else {
+				send("已为镜像补回标签 " + tagRef.ref)
+			}
+		}
+	}
 	// Another request can finish pulling while this one is in flight; Docker's unique name is the lock.
 	if err := clearFinishedSelfUpdateHelper(ctx, c, old); err != nil {
 		return err

@@ -6,6 +6,7 @@ import (
 	"github.com/docker/docker/api/types"
 	"github.com/docker/docker/api/types/container"
 	"github.com/docker/docker/api/types/filters"
+	"github.com/docker/docker/api/types/image"
 	"github.com/docker/docker/client"
 	"net/http"
 	"net/http/httptest"
@@ -118,5 +119,36 @@ func TestImageLabelsRedactCredentials(t *testing.T) {
 	}
 	if labels["API_KEY"] != "***" || labels["title"] != "manager" {
 		t.Fatal(labels)
+	}
+}
+func TestRemoveImageRefusesImagesStillInUse(t *testing.T) {
+	id := "sha256:" + strings.Repeat("a", 64)
+	removed := false
+	m := dockerHTTPFixture(t, func(w http.ResponseWriter, r *http.Request) {
+		switch {
+		case strings.HasSuffix(r.URL.Path, "/images/json"):
+			json.NewEncoder(w).Encode([]image.Summary{{ID: id, RepoTags: []string{""}, Size: 10}})
+		case strings.HasSuffix(r.URL.Path, "/containers/json"):
+			json.NewEncoder(w).Encode([]types.Container{
+				{ID: "c1", Names: []string{"/dockerman"}, ImageID: id},
+				{ID: "c2", Names: []string{"/dockerman-self-update"}, ImageID: id},
+			})
+		case r.Method == "DELETE":
+			removed = true
+			w.WriteHeader(http.StatusNoContent)
+		default:
+			w.WriteHeader(http.StatusInternalServerError)
+		}
+	})
+	rows, err := m.ListImages(context.Background())
+	if err != nil || len(rows) != 1 || !rows[0].Dangling || !rows[0].Used || len(rows[0].ContainerNames) != 2 {
+		t.Fatalf("blank tag not reported as dangling and in use: %+v %v", rows, err)
+	}
+	_, err = m.RemoveImage(context.Background(), id, true)
+	if err == nil || !strings.Contains(err.Error(), "dockerman-self-update") {
+		t.Fatalf("in-use image removal was allowed or unnamed: %v", err)
+	}
+	if removed {
+		t.Fatal("docker delete ran for an image still in use")
 	}
 }

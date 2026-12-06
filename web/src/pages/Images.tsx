@@ -6,7 +6,6 @@ import {
 import { fmtBytes, fmtTime, notify, useInterval, useLoad } from '../lib'
 import './enhancements.css'
 import DataTable, { type Column, type TableFilter } from '../components/DataTable'
-import StatusTag from '../components/StatusTag'
 import Copyable from '../components/Copyable'
 import ConfirmDialog, { type ConfirmSpec } from '../components/ConfirmDialog'
 import LogPanel from '../components/LogPanel'
@@ -110,7 +109,7 @@ export default function Images() {
     setConfirm({
       title: '删除镜像',
       objects: [`镜像 ID：${img.short_id || img.id}`, `仓库标签：${img.repo_tags?.join(', ') || '（无 tag）'}`, `关联容器数：${img.containers}`],
-      impact: '删除整个镜像对象与它的全部标签（含多个镜像源的那种合并行）。仍被容器引用时会被拒绝，需先停止或删除相关容器。镜像共享层不等于实际释放空间。',
+      impact: '删除整个镜像对象与它的全部标签（含多个镜像源的那种合并行）。仍被容器引用时会直接拒绝并点名容器，请先删除这些容器。镜像共享层不等于实际释放空间。',
       deletesData: true, confirmLabel: '删除镜像',
       extra: 'untagged 表示移除名称；deleted 表示移除镜像对象。各镜像大小含共享层，实际 Docker 占用以仪表盘为准。只想清掉某个失效镜像源，请点该标签旁的「移除」。',
     })
@@ -144,7 +143,7 @@ export default function Images() {
     { key: 'used', label: '被引用', options: [{ value: 'yes', label: '被容器引用' }, { value: 'no', label: '未使用' }], apply: (i, v) => v === 'yes' ? i.used : !i.used },
   ]
   const columns: Array<Column<ImageRow>> = [
-    { key: 'repo', title: '仓库 / 标签', render: (i) => i.repo_tags?.length ? <div className="cell-stack">{i.repo_tags.map((t) => <div className="repo-tag-line" key={t}><Copyable value={t} truncate={36} />{(i.repo_tags?.length ?? 0) > 1 && <button type="button" className="link-btn" disabled={deleteBusy || runActive} onClick={() => askRemoveTag(i, t)}>移除</button>}</div>)}</div> : <span className="tag tag-warning">无 tag</span>, sortValue: (i) => i.repo_tags?.[0] ?? '' },
+    { key: 'repo', title: '仓库 / 标签', render: (i) => i.repo_tags?.length ? <div className="cell-stack">{i.repo_tags.map((t) => <div className="repo-tag-line" key={t}><Copyable value={t} truncate={36} />{(i.repo_tags?.length ?? 0) > 1 && <button type="button" className="link-btn" disabled={deleteBusy || runActive} onClick={() => askRemoveTag(i, t)}>移除</button>}</div>)}</div> : <span className="cell-stack"><span className="tag tag-muted" title="已没有标签，只剩摘要引用">无标签</span><span className="cell-sub mono text-muted">{(i.id || '').replace(/^sha256:/, '').slice(0, 12)}</span></span>, sortValue: (i) => i.repo_tags?.[0] ?? '' },
     { key: 'id', title: '镜像 ID', render: (i) => <span className="mono-id"><Copyable value={i.id} label={i.short_id} display={(i.id || '').replace(/^sha256:/, '').slice(0, 12)} /></span> },
     { key: 'updates', title: '更新状态', render: (i) => <div className="cell-stack">{(i.repo_tags?.length ? i.repo_tags : ['']).map((ref) => {
       const result = findImageUpdate(i, ref, updates.data?.results ?? [])
@@ -153,9 +152,11 @@ export default function Images() {
     })}</div> },
     { key: 'size', title: '大小', render: (i) => <span className="cell-nowrap mono">{fmtBytes(i.size)}</span>, sortValue: (i) => i.size },
     { key: 'created', title: '创建时间', render: (i) => <div className="cell-stack mono"><span className="cell-sub">{fmtTime(i.created).split(' ')[0]}</span><span className="cell-sub text-muted">{fmtTime(i.created).split(' ')[1] ?? ''}</span></div>, sortValue: (i) => i.created },
-    { key: 'dangling', title: '悬空', render: (i) => <StatusTag value={i.dangling} label={i.dangling ? '是' : '否'} /> },
-    { key: 'used', title: '使用情况', render: (i) => i.container_names?.length ? <span className="cell-nowrap" title={i.container_names.join('、')}>{i.container_names.length} 个容器</span> : <span className="text-muted">未使用</span> },
-    { key: 'actions', title: '操作', render: (i) => <div className="row-actions wrap"><button type="button" className="btn btn-danger btn-xs" disabled={deleteBusy || runActive} onClick={() => askDelete(i)}>删除</button></div> },
+    { key: 'dangling', title: '悬空', render: (i) => i.dangling ? <span className={`tag tag-${i.used ? 'muted' : 'warning'}`} title={i.used ? '没有标签，但正被容器使用：无法删除，请先删除相关容器' : '没有标签也没有容器使用，可以回收'}>{i.used ? '无标签' : '悬空'}</span> : <span className="text-muted">否</span> },
+    { key: 'used', title: '使用', render: (i) => i.container_names?.length ? <span className="cell-nowrap" title={i.container_names.join('、')}>{i.container_names.length} 个容器</span> : <span className="text-muted">未使用</span> },
+    { key: 'actions', title: '操作', render: (i) => i.used
+      ? <span className="text-muted small" title={`被 ${i.container_names?.join('、')} 使用；请先删除这些容器`}>使用中</span>
+      : <div className="row-actions wrap"><button type="button" className="btn btn-danger btn-xs" disabled={deleteBusy || runActive} onClick={() => askDelete(i)}>删除</button></div> },
   ]
 
   return (

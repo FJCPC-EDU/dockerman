@@ -469,7 +469,7 @@ func (m *Manager) ListImages(ctx context.Context) ([]ImageRow, error) {
 	}
 	out := make([]ImageRow, 0, len(list))
 	for _, x := range list {
-		dangling := len(x.RepoTags) == 0 || (len(x.RepoTags) == 1 && x.RepoTags[0] == "<none>:<none>")
+		dangling := len(x.RepoTags) == 0 || (len(x.RepoTags) == 1 && (x.RepoTags[0] == "" || x.RepoTags[0] == "<none>:<none>"))
 		names := usage[x.ID]
 		sort.Strings(names)
 		out = append(out, ImageRow{ID: x.ID, ShortID: common.ShortID(x.ID), RepoTags: x.RepoTags, Size: x.Size, Created: x.Created, Dangling: dangling, Used: len(names) > 0, Containers: int64(len(names)), ContainerNames: names})
@@ -590,8 +590,14 @@ func (m *Manager) RemoveImage(ctx context.Context, ref string, force bool) ([]st
 	if target == nil {
 		return nil, errors.New("镜像不存在")
 	}
-	if target.Used && !force {
-		return nil, errors.New("镜像仍被容器引用，请先停止或删除相关容器；确认后可强制删除")
+	// 仍被容器引用时 Docker 只会返回英文 conflict 文案，且 force 也删不掉；
+	// 这里直接拒绝并点名容器，避免把服务自身的镜像删成半截状态。
+	if target.Used {
+		names := target.ContainerNames
+		if len(names) == 0 {
+			return nil, errors.New("镜像仍被容器引用，请先删除相关容器再删除镜像")
+		}
+		return nil, fmt.Errorf("镜像仍被容器引用（%s）；请先删除这些容器再删除镜像", strings.Join(names, "、"))
 	}
 	// 同一镜像对象可能被多个仓库标签引用（例如官方源与镜像站各一条），
 	// 不强制只会得到 "image is referenced in multiple repositories"，所以按用户意图强制删掉全部标签。

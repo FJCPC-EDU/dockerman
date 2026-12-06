@@ -80,6 +80,7 @@ type selfUpdateFakeDocker struct {
 	fail       string
 	health     string
 	auth       string
+	tagRef     string
 	helperBody string
 	deleted    []string
 	volumeDrop bool
@@ -164,6 +165,16 @@ func (f *selfUpdateFakeDocker) serve(w http.ResponseWriter, r *http.Request) {
 			rows = append(rows, types.Container{ID: j.ID, ImageID: j.Image})
 		}
 		reply(rows)
+		return
+	}
+	if r.Method == "POST" && strings.HasPrefix(p, "/images/") && strings.HasSuffix(p, "/tag") {
+		if f.fail == "tag" {
+			f.fail = ""
+			fail(http.StatusInternalServerError)
+			return
+		}
+		f.tagRef = r.URL.Query().Get("repo") + ":" + r.URL.Query().Get("tag")
+		w.WriteHeader(http.StatusCreated)
 		return
 	}
 	if r.Method == "DELETE" && strings.HasPrefix(p, "/images/") {
