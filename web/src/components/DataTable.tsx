@@ -73,8 +73,8 @@ function fitToBox(natural: Record<string, number>, available: number, locked: st
 /**
  * 拖动分隔线时，只有被拖的那一列与紧挨着的邻居互换宽度：
  * 分隔线跟着指针走，其余列的宽度一个像素都不动（不像原先整表按比例缩放）。
- * 变窄时腾出的宽度交给右邻（末列则交给左邻）；变宽时先从右邻借，
- * 右邻贴到 MIN_COLUMN 再依次向右延伸，最后才向左借；借不够就把宽度卡住。
+ * 变窄时腾出的宽度交给右邻（末列则交给左邻）；变宽时从右邻开始依次向右借，
+ * 右边全部贴到 MIN_COLUMN 就把手柄卡在那里，不回头压左边的列。
  */
 function trade(start: Record<string, number>, order: string[], key: string, nextA: number): Record<string, number> {
   const index = order.indexOf(key)
@@ -91,8 +91,10 @@ function trade(start: Record<string, number>, order: string[], key: string, next
     out[key] = target
     return out
   }
+  // 只向右借：借不到就把手柄停在右邻的最小宽度上，绝不去压左边的列
+  // （去压左边会让指针下方的分隔线之外还有别处一起变形，正是要避免的观感）。
   let need = delta
-  for (const k of [...after, ...before]) {
+  for (const k of after) {
     if (need <= 0) break
     const give = Math.min(need, Math.max(0, out[k] - MIN_COLUMN))
     out[k] -= give
