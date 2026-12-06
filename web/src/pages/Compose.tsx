@@ -84,9 +84,11 @@ export default function Compose() {
   const [opBusy, setOpBusy] = useState<string | null>(null)
   const [runIds, setRunIds] = useState<Record<string, number>>({})
   const [autoOpenRuns, setAutoOpenRuns] = useState<Record<string, number>>({})
+  const [runningFilter, setRunningFilter] = useState<string>('all')
   const alive = useRef(true)
   const opRequest = useRef(0)
   const projects = [...(list.data?.projects ?? [])].sort((a, b) => Number(b.running > 0) - Number(a.running > 0))
+  const filteredProjects = projects.filter((p) => runningFilter === 'all' ? true : runningFilter === 'running' ? (p.running ?? 0) > 0 : (p.running ?? 0) === 0)
   const projectsRef = useRef(projects)
   projectsRef.current = projects
   const dirty = fileView !== null && content !== fileView.content
@@ -297,7 +299,7 @@ export default function Compose() {
       return
     }
     if (action === 'clean') {
-      setConfirm({ title: '清理项目运行资源', objects: [`项目 ${p.files?.project || p.dir}`, '全部服务容器与项目网络', '项目声明的命名数据卷与容器匿名卷'], impact: '停止并删除该项目除 Compose 配置外的全部运行资源，数据卷内的数据一并删除且无法恢复。镜像、项目目录与 Compose 文件保留；宿主机 bind 挂载里的文件不会被删除。', deletesData: true, confirmLabel: '确认清理', extra: '下次启动会从镜像仓库重新拉取并创建空数据卷，请确认已备份需要保留的数据。' })
+      setConfirm({ title: '清理项目运行资源', objects: [`项目 ${p.files?.project || p.dir}`, '全部服务容器与项目网络', '项目声明的命名数据卷与容器匿名卷', '全部镜像（含基础镜像）'], impact: '停止并删除该项目除 Compose 配置外的全部运行资源，数据卷内的数据一并删除且无法恢复。镜像、项目目录与 Compose 文件会被删除；宿主机 bind 挂载里的文件不会被删除。', deletesData: true, confirmLabel: '确认清理', extra: '下次启动会从镜像仓库重新拉取并创建空数据卷，请确认已备份需要保留的数据。' })
       setConfirmAction(() => () => void op(p.dir, 'clean', label))
       return
     }
@@ -376,8 +378,10 @@ export default function Compose() {
       {selfUpdateDir && <div className="callout callout-warn" role="status">项目「{selfUpdateDir}」包含 DockerMan 自身。请点击右上角账户 →「更新 DockerMan」。</div>}
       {containerError && <div className="callout callout-warn" role="status">容器列表读取失败：{containerError.message}；保留上次归属及各容器旧快照，自动重试。</div>}
       <section className="card-section">
-        <h2>项目列表</h2>
-        {list.error ? <StateBlock kind={classifyError(list.error) ?? 'error'} message={list.error.message} onRetry={refreshProjects} /> : list.loading && !list.data ? <StateBlock kind="loading" /> : projects.length ? <div className="compose-project-list">{projects.map(projectCard)}</div> : <StateBlock kind="empty" message="未发现 Compose 项目，可重新扫描" />}
+        <div className="page-head"><h2>项目列表</h2><div className="segmented" role="group" aria-label="按运行状态筛选项目">
+          {[['all', `全部 ${projects.length}`], ['running', `运行中 ${projects.filter((p) => (p.running ?? 0) > 0).length}`], ['stopped', `已停止 ${projects.filter((p) => (p.running ?? 0) === 0).length}`]].map(([value, label]) => <button key={value} type="button" className={`segmented-item${runningFilter === value ? ' is-active' : ''}`} aria-pressed={runningFilter === value} onClick={() => setRunningFilter(value)}>{label}</button>)}
+        </div></div>
+        {list.error ? <StateBlock kind={classifyError(list.error) ?? 'error'} message={list.error.message} onRetry={refreshProjects} /> : list.loading && !list.data ? <StateBlock kind="loading" /> : filteredProjects.length ? <div className="compose-project-list">{filteredProjects.map(projectCard)}</div> : <StateBlock kind="empty" message={projects.length ? '当前筛选下没有项目，切换到「全部」查看' : '未发现 Compose 项目，可重新扫描'} />}
       </section>
       <Modal open={editingFile !== null} title={`编辑文件 · ${editingFile ?? ''}`} onClose={closeEditor} wide footer={<>
         <button type="button" className="btn btn-secondary" disabled={fileBusy} onClick={closeEditor}>关闭</button>

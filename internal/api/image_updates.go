@@ -354,8 +354,43 @@ func (s *Server) newProjectRefs(ctx context.Context, files compose.Files, abs st
 	return refsToPull(refs, previous, local), nil
 }
 
+// isPinnedTag reports whether a tag names an immutable version (1.25 / v2 / 16-alpine)
+// rather than a moving channel such as latest, daily or nightly.
+func isPinnedTag(tag string) bool {
+	if tag == "" || tag == "latest" {
+		return false
+	}
+	if strings.HasPrefix(tag, "v") {
+		tag = tag[1:]
+	}
+	if tag == "" {
+		return false
+	}
+	if i := strings.Index(tag, "-"); i >= 0 {
+		tag = tag[:i]
+	}
+	for _, r := range tag {
+		if (r >= '0' && r <= '9') || r == '.' {
+			continue
+		}
+		return false
+	}
+	return true
+}
+
+func isPinnedRef(ref string) bool {
+	if strings.Contains(ref, "@sha256:") || strings.Contains(ref, "@sha512:") {
+		return true
+	}
+	if i := strings.LastIndex(ref, ":"); i >= 0 {
+		return isPinnedTag(ref[i+1:])
+	}
+	return false
+}
+
 // refsToPull drops unchanged references so an update pulls only images the deployment does not
-// already run. previous holds the image IDs of the running containers.
+// already run. previous holds the image IDs of the running containers. Moving tags (latest,
+// daily, nightly…) are always re-fetched: the registry may have repointed them.
 func refsToPull(refs, previous []string, local map[string]string) []string {
 	kept := make([]string, 0, len(refs))
 	for _, ref := range refs {
@@ -374,7 +409,7 @@ func refsToPull(refs, previous []string, local map[string]string) []string {
 				break
 			}
 		}
-		if running && !strings.HasSuffix(ref, ":latest") {
+		if running && isPinnedRef(ref) {
 			continue
 		}
 		kept = append(kept, ref)

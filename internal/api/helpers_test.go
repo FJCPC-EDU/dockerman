@@ -142,7 +142,7 @@ func TestComposeOpArgs(t *testing.T) {
 		"stop":    {"stop"},
 		"restart": {"restart"},
 		"down":    {"down"},
-		"clean":   {"down", "--volumes", "--remove-orphans"},
+		"clean":   {"down", "--rmi", "all", "--volumes", "--remove-orphans"},
 		"ps":      {"ps"},
 		"logs":    {"logs", "--no-color", "--tail", "200"},
 	}
@@ -155,10 +155,13 @@ func TestComposeOpArgs(t *testing.T) {
 			t.Errorf("composeOpArgs(%q) = %q，应为 %q", op, got, want)
 		}
 	}
-	// 清理必须删卷、清孤儿，但不能升级成删镜像或删项目目录
+	// 清理必须删卷、清孤儿、删镜像，但不能删项目目录
 	clean, _ := composeOpArgs("clean", 0)
-	if slices.Contains(clean, "--rmi") || slices.Contains(clean, "--volumes=false") {
-		t.Errorf("clean 不应包含删镜像参数：%q", clean)
+	if !slices.Contains(clean, "--rmi") || !slices.Contains(clean, "all") || slices.Contains(clean, "--volumes=false") {
+		t.Errorf("clean 应删除镜像（--rmi all）并保留卷语义：%q", clean)
+	}
+	if slices.Contains(clean, "-v") && !slices.Contains(clean, "--volumes") {
+		t.Errorf("clean 不应只用短参数 -v：%q", clean)
 	}
 	for _, op := range []string{"pull", "update", "bogus", ""} {
 		if _, ok := composeOpArgs(op, 0); ok {

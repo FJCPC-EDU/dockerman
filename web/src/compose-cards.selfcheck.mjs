@@ -214,6 +214,18 @@ for (const p of h.projects) {
   assert.equal(h.logPane(p).props.open, false, 'Project logs stay collapsed until the pane is expanded')
 }
 assert.match(h.markup(), /（展开以读取日志）/); assert.ok(!h.requests.some((p) => p.includes('/logs')))
+
+// 运行状态筛选：三个计数来自项目数据，切到「已停止」时给出可操作的空白说明
+const chip = (label) => h.nodes().find((n) => n.type === 'button' && String(n.props.className || '').includes('segmented-item') && n.props.children === label)
+assert.ok(chip('全部 3') && chip('运行中 3') && chip('已停止 0'), 'The project list exposes a running-state filter with counts')
+assert.equal(chip('全部 3').props['aria-pressed'], true)
+chip('已停止 0').props.onClick(); h.render()
+assert.ok(!h.nodes().some((n) => n.type === 'article' && walk(n).some((c) => String(c.props['aria-label'] || '').includes('操作'))), 'A filter with no matches hides the project cards')
+assert.ok(h.nodes().some((n) => n.type === 'empty-state' || n.type === 'span'), 'An empty filter shows an empty state')
+chip('运行中 3').props.onClick(); h.render()
+assert.ok(h.nodes().some((n) => n.type === 'article'), 'Switching back to a matching filter restores the cards')
+assert.equal(chip('运行中 3').props['aria-pressed'], true)
+chip('全部 3').props.onClick(); h.render()
 const updateTags = () => h.projects.map((p) => { const tag = walk(h.card(p)).find((n) => typeof n.props.className === 'string' && n.props.className.includes('update-tag')); return [tag.type, tag.props.children] })
 assert.deepEqual(updateTags(), [['span', '未扫描'], ['span', '未扫描'], ['span', '未扫描']], 'Without a scan record every project shows the unscanned tag')
 h.loads[1].data = { projects: [{ dir: 'directory-a', update_available: true }, { dir: 'directory-b', update_available: null }, { dir: 'self-dir', images: [{ status: 'unknown' }] }], scanning: false, last_scan_at: null, next_scan_at: null }

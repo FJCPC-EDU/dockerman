@@ -63,6 +63,7 @@ export default function Images() {
   const [runTitle, setRunTitle] = useState('拉取日志')
   const [confirm, setConfirm] = useState<ConfirmSpec | null>(null)
   const [confirmTarget, setConfirmTarget] = useState<ImageRow | null>(null)
+  const [confirmTag, setConfirmTag] = useState<string | null>(null)
   const [deleteBusy, setDeleteBusy] = useState(false)
   const [lastDelete, setLastDelete] = useState<ImageDeleteResp | null>(null)
 
@@ -105,21 +106,34 @@ export default function Images() {
   function askDelete(img: ImageRow) {
     if (deleteBusy) return
     setConfirmTarget(img)
+    setConfirmTag(null)
     setConfirm({
       title: '删除镜像',
       objects: [`镜像 ID：${img.short_id || img.id}`, `仓库标签：${img.repo_tags?.join(', ') || '（无 tag）'}`, `关联容器数：${img.containers}`],
-      impact: '默认不强制删除。若仍被容器引用，Docker 会返回原原因；可能已移除部分 tag，请以逐项结果为准。镜像共享层不等于实际释放空间。',
+      impact: '删除整个镜像对象与它的全部标签（含多个镜像源的那种合并行）。仍被容器引用时会被拒绝，需先停止或删除相关容器。镜像共享层不等于实际释放空间。',
       deletesData: true, confirmLabel: '删除镜像',
-      extra: 'untagged 表示移除名称；deleted 表示移除镜像对象。各镜像大小含共享层，实际 Docker 占用以仪表盘为准。',
+      extra: 'untagged 表示移除名称；deleted 表示移除镜像对象。各镜像大小含共享层，实际 Docker 占用以仪表盘为准。只想清掉某个失效镜像源，请点该标签旁的「移除」。',
+    })
+  }
+  function askRemoveTag(img: ImageRow, tag: string) {
+    if (deleteBusy || runActive) return
+    setConfirmTarget(img); setConfirmTag(tag)
+    setConfirm({
+      title: '移除这个来源的标签',
+      objects: [`标签：${tag}`, `镜像 ID：${img.short_id || img.id}`, `其它标签：${(img.repo_tags ?? []).filter((t) => t !== tag).join(', ') || '无'}`],
+      impact: '只移除这一个仓库标签，镜像对象与其它标签保留，正在使用它的容器不受影响。',
+      deletesData: true, confirmLabel: '移除标签',
+      extra: '这是最安全的删除方式：要删除整个镜像对象（全部标签）请用行尾的「删除」。',
     })
   }
   async function doDelete() {
     if (!confirmTarget || deleteBusy) return
     const target = confirmTarget
+    const byTag = confirmTag
     setDeleteBusy(true)
     try {
-      const r = await api.del<ImageDeleteResp>(`/api/images/${seg(target.id)}`)
-      setLastDelete(r); setConfirm(null); setConfirmTarget(null); list.reload()
+      const r = await api.del<ImageDeleteResp>(`/api/images/${seg(byTag || target.id)}${byTag ? '?force=1' : ''}`)
+      setLastDelete(r); setConfirm(null); setConfirmTarget(null); setConfirmTag(null); list.reload()
       notify(r.error ? `删除返回错误：${r.error}；逐项结果保留在下方` : '删除完成，逐项结果见下方', r.error ? 'error' : 'success')
     } catch (e) { notify(e instanceof Error ? e.message : '删除失败', 'error') }
     finally { setDeleteBusy(false) }
@@ -130,7 +144,7 @@ export default function Images() {
     { key: 'used', label: '被引用', options: [{ value: 'yes', label: '被容器引用' }, { value: 'no', label: '未使用' }], apply: (i, v) => v === 'yes' ? i.used : !i.used },
   ]
   const columns: Array<Column<ImageRow>> = [
-    { key: 'repo', title: '仓库 / 标签', render: (i) => i.repo_tags?.length ? <div className="cell-stack">{i.repo_tags.map((t) => <Copyable key={t} value={t} truncate={36} />)}</div> : <span className="tag tag-warning">无 tag</span>, sortValue: (i) => i.repo_tags?.[0] ?? '' },
+    { key: 'repo', title: '仓库 / 标签', render: (i) => i.repo_tags?.length ? <div className="cell-stack">{i.repo_tags.map((t) => <div className="repo-tag-line" key={t}><Copyable value={t} truncate={36} />{(i.repo_tags?.length ?? 0) > 1 && <button type="button" className="link-btn" disabled={deleteBusy || runActive} onClick={() => askRemoveTag(i, t)}>移除</button>}</div>)}</div> : <span className="tag tag-warning">无 tag</span>, sortValue: (i) => i.repo_tags?.[0] ?? '' },
     { key: 'id', title: '镜像 ID', render: (i) => <Copyable value={i.id} truncate={16} label={i.short_id} /> },
     { key: 'updates', title: '更新状态', render: (i) => <div className="cell-stack">{(i.repo_tags?.length ? i.repo_tags : ['']).map((ref) => {
       const result = findImageUpdate(i, ref, updates.data?.results ?? [])
@@ -186,7 +200,7 @@ export default function Images() {
           {settingsError && <div className="callout callout-danger" role="alert">{settingsError}</div>}
         </form>
       </Modal>
-      <ConfirmDialog spec={confirm} busy={deleteBusy} onCancel={() => { setConfirm(null); setConfirmTarget(null) }} onConfirm={() => void doDelete()} />
+      <ConfirmDialog spec={confirm} busy={deleteBusy} onCancel={() => { setConfirm(null); setConfirmTarget(null); setConfirmTag(null) }} onConfirm={() => void doDelete()} />
     </div>
   )
 }

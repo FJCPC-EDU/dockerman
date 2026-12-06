@@ -33,7 +33,7 @@ func composeOpArgs(op string, tail int) ([]string, bool) {
 	case "down":
 		return []string{"down"}, true
 	case "clean":
-		return []string{"down", "--volumes", "--remove-orphans"}, true
+		return []string{"down", "--rmi", "all", "--volumes", "--remove-orphans"}, true
 	case "ps":
 		return []string{"ps"}, true
 	case "logs":
@@ -339,8 +339,8 @@ func (s *Server) handleComposeOp(w http.ResponseWriter, r *http.Request) {
 				emit("down 默认保留卷与项目目录，不附加 --volumes / --remove-orphans")
 			}
 			if in.Op == "clean" {
-				emit("清理：停止并删除本项目的容器与网络，同时删除项目声明的数据卷和容器匿名卷。")
-				emit("保留：镜像、项目目录与 compose 文件；宿主机 bind 挂载里的文件不会被删除。")
+				emit("清理：停止并删除本项目的容器与网络，同时删除项目声明的数据卷、容器匿名卷与全部镜像。")
+				emit("保留：项目目录与 compose 文件；宿主机 bind 挂载里的文件不会被删除。")
 			}
 			args, ok := composeOpArgs(in.Op, tail)
 			if !ok {

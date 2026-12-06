@@ -556,7 +556,10 @@ func (m *Manager) PullImage(ctx context.Context, ref string, emit func(string)) 
 	return nil
 }
 
-func (m *Manager) RemoveImage(ctx context.Context, id string, force bool) ([]string, error) {
+// RemoveImage 删除镜像。ref 可以是完整标签或镜像 ID：
+// 标签命中时只移除该标签（同一镜像对象被多个仓库引用时仍保留其它标签）；
+// ID 命中时删除整个镜像对象，按用户意图强制移除全部标签。
+func (m *Manager) RemoveImage(ctx context.Context, ref string, force bool) ([]string, error) {
 	c, err := m.raw()
 	if err != nil {
 		return nil, err
@@ -564,9 +567,22 @@ func (m *Manager) RemoveImage(ctx context.Context, id string, force bool) ([]str
 	ctx, cancel := context.WithTimeout(ctx, 60*time.Second)
 	defer cancel()
 	imgs, _ := m.ListImages(ctx)
+	ref = strings.TrimSpace(ref)
+	for i := range imgs {
+		for _, tag := range imgs[i].RepoTags {
+			if tag != ref {
+				continue
+			}
+			res, rmErr := c.ImageRemove(ctx, tag, image.RemoveOptions{Force: force, PruneChildren: true})
+			if rmErr != nil {
+				return nil, rmErr
+			}
+			return describeRemoval(res), nil
+		}
+	}
 	var target *ImageRow
 	for i := range imgs {
-		if imgs[i].ID == id || common.ShortID(imgs[i].ID) == id || containsTag(imgs[i].RepoTags, id) {
+		if imgs[i].ID == ref || common.ShortID(imgs[i].ID) == ref {
 			target = &imgs[i]
 			break
 		}
@@ -575,12 +591,18 @@ func (m *Manager) RemoveImage(ctx context.Context, id string, force bool) ([]str
 		return nil, errors.New("镜像不存在")
 	}
 	if target.Used && !force {
-		return nil, errors.New("镜像仍被容器引用，默认不强制删除；请先处理关联容器")
+		return nil, errors.New("镜像仍被容器引用，请先停止或删除相关容器；确认后可强制删除")
 	}
-	res, err := c.ImageRemove(ctx, target.ID, image.RemoveOptions{Force: force, PruneChildren: false})
+	// 同一镜像对象可能被多个仓库标签引用（例如官方源与镜像站各一条），
+	// 不强制只会得到 "image is referenced in multiple repositories"，所以按用户意图强制删掉全部标签。
+	res, err := c.ImageRemove(ctx, target.ID, image.RemoveOptions{Force: true, PruneChildren: true})
 	if err != nil {
 		return nil, err
 	}
+	return describeRemoval(res), nil
+}
+
+func describeRemoval(res []image.DeleteResponse) []string {
 	out := []string{}
 	for _, d := range res {
 		if d.Untagged != "" {
@@ -590,7 +612,7 @@ func (m *Manager) RemoveImage(ctx context.Context, id string, force bool) ([]str
 			out = append(out, "删除镜像对象 "+common.ShortID(d.Deleted))
 		}
 	}
-	return out, nil
+	return out
 }
 
 // ---- volumes ----

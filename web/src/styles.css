@@ -291,6 +291,12 @@ select.input { cursor: pointer; }
 .callout-warn { background: var(--warn-soft); color: var(--warn); border-color: var(--warn-border); border-left-color: var(--warn); }
 .callout-danger { background: var(--danger-soft); color: var(--danger); border-color: var(--danger-border); border-left-color: var(--danger); }
 .tag { display: inline-flex; align-items: center; gap: 6px; padding: 2px 10px; border-radius: 999px; font-size: 13px; font-weight: 600; line-height: 1.6; border: 1px solid transparent; white-space: nowrap; }
+.segmented { display: inline-flex; align-items: center; gap: 2px; padding: 3px; border: 1px solid var(--border); border-radius: 999px; background: var(--surface-2); }
+.segmented-item { border: 0; background: transparent; color: var(--muted); font: inherit; font-size: 14px; padding: 5px 12px; border-radius: 999px; cursor: pointer; transition: background .16s ease, color .16s ease; }
+.segmented-item:hover { color: var(--text); }
+.segmented-item.is-active { background: var(--surface); color: var(--text); box-shadow: var(--shadow-xs); }
+.segmented-item:focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }
+.repo-tag-line { display: flex; align-items: center; gap: 8px; min-width: 0; }
 .tag-success, .tag-warning, .tag-danger, .tag-error, .tag-info { padding-left: 8px; }
 .tag-success::before, .tag-warning::before, .tag-danger::before, .tag-error::before, .tag-info::before { content: ''; flex: 0 0 auto; width: 6px; height: 6px; border-radius: 50%; background: currentColor; }
 .tag-success { background: var(--success-soft); color: var(--success); border-color: var(--success-border); }

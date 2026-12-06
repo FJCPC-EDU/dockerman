@@ -13,10 +13,10 @@ func TestRefsToPullKeepsOnlyChangedImages(t *testing.T) {
 		"desktop_deploy_web", // Compose build name: never pullable
 	}
 	local := map[string]string{
-		"docker.io/library/nginx:1.25":   "sha256:aaa", // running as-is
-		"docker.io/library/redis:7.2":    "sha256:bbb", // local tag exists but is not what runs
-		"docker.io/library/postgres:16":  "sha256:ccc",
-		"docker.io/library/alpine:3.20":  "sha256:ddd",
+		"docker.io/library/nginx:1.25":  "sha256:aaa", // running as-is
+		"docker.io/library/redis:7.2":   "sha256:bbb", // local tag exists but is not what runs
+		"docker.io/library/postgres:16": "sha256:ccc",
+		"docker.io/library/alpine:3.20": "sha256:ddd",
 	}
 	previous := []string{"sha256:aaa", "sha256:ccc"}
 
@@ -27,17 +27,39 @@ func TestRefsToPullKeepsOnlyChangedImages(t *testing.T) {
 	}
 }
 
-func TestRefsToPullAlwaysRefetchesLatest(t *testing.T) {
-	refs := []string{"ghcr.io/wjma-git/dockerman:latest", "ghcr.io/wjma-git/other:1.2"}
-	local := map[string]string{
-		"ghcr.io/wjma-git/dockerman:latest": "sha256:aaa",
-		"ghcr.io/wjma-git/other:1.2":        "sha256:bbb",
+func TestRefsToPullAlwaysRefetchesMovingTags(t *testing.T) {
+	// 旧逻辑只看 ":latest"，把 :daily 之类移动标签当成固定版本，强制更新时根本不拉取。
+	refs := []string{
+		"ghcr.io/wjma-git/dockerman:latest",
+		"ghcr.io/yetone/magpie:daily",
+		"ghcr.io/wjma-git/other:1.2",
+		"ghcr.io/wjma-git/pinned@sha256:abc",
 	}
-	previous := []string{"sha256:aaa", "sha256:bbb"}
+	local := map[string]string{
+		"ghcr.io/wjma-git/dockerman:latest":  "sha256:aaa",
+		"ghcr.io/yetone/magpie:daily":        "sha256:bbb",
+		"ghcr.io/wjma-git/other:1.2":         "sha256:ccc",
+		"ghcr.io/wjma-git/pinned@sha256:abc": "sha256:ddd",
+	}
+	previous := []string{"sha256:aaa", "sha256:bbb", "sha256:ccc", "sha256:ddd"}
 
 	got := refsToPull(refs, previous, local)
-	if !reflect.DeepEqual(got, []string{"ghcr.io/wjma-git/dockerman:latest"}) {
-		t.Fatalf("pulled %v, want only the moved :latest reference", got)
+	want := []string{"ghcr.io/wjma-git/dockerman:latest", "ghcr.io/yetone/magpie:daily"}
+	if !reflect.DeepEqual(got, want) {
+		t.Fatalf("pulled %v, want the moving tags %v", got, want)
+	}
+}
+
+func TestIsPinnedRef(t *testing.T) {
+	for _, ref := range []string{"nginx:1.25", "postgres:16", "nginx:v2", "nginx:16-alpine", "nginx@sha256:deadbeef"} {
+		if !isPinnedRef(ref) {
+			t.Errorf("%s 应视为固定引用", ref)
+		}
+	}
+	for _, ref := range []string{"nginx", "nginx:latest", "magpie:daily", "x:edge", "x:nightly", "x:main", ""} {
+		if isPinnedRef(ref) {
+			t.Errorf("%s 不应视为固定引用", ref)
+		}
 	}
 }
 
