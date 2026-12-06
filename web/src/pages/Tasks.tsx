@@ -151,7 +151,7 @@ export default function Tasks() {
   const columns: Array<Column<Task>> = [
     { key: 'name', title: '名称', render: (t) => <strong>{t.name}</strong>, sortValue: (t) => t.name },
     { key: 'kind', title: '类型', render: (t) => kinds.find((k) => k.value === t.kind)?.label ?? t.kind, sortValue: (t) => t.kind },
-    { key: 'target', title: '目标', render: (t) => t.target ? t.kind === 'compose_update' ? <Link className="link-btn" to={`/compose${qs({ project: t.target })}`} onClick={(e) => e.stopPropagation()}>{t.target} →</Link> : t.kind.startsWith('container_') ? <Link className="link-btn" to={`/containers${qs({ id: t.target })}`} onClick={(e) => e.stopPropagation()}>{t.target} →</Link> : <Copyable value={t.target} truncate={26} /> : '—' },
+    { key: 'target', title: '目标', render: (t) => t.target ? t.kind === 'compose_update' ? <Link className="link-btn" to={`/compose${qs({ project: t.target })}`} onClick={(e) => e.stopPropagation()}>{t.target} →</Link> : t.kind.startsWith('container_') ? <Link className="link-btn" to={`/containers${qs({ id: t.target })}`} onClick={(e) => e.stopPropagation()}>{t.target} →</Link> : <Copyable value={t.target} /> : '—' },
     { key: 'cron', title: 'Cron（五段）', render: (t) => <code className="mono">{t.cron}</code> },
     { key: 'tz', title: '时区', render: (t) => <span className="mono">{t.tz || tzDefault}</span> },
     { key: 'describe', title: '可读说明', render: (t) => t.describe || '—' },
@@ -162,6 +162,9 @@ export default function Tasks() {
       <button type="button" className="btn btn-secondary btn-xs" disabled={busy || runActive} onClick={() => void runNow(t)}>立即执行</button><button type="button" className="btn btn-danger btn-xs" disabled={busy} onClick={() => askDelete(t)}>删除</button>
     </div> },
   ]
+  const taskRows = list.data?.tasks ?? []
+  const taskEnabled = taskRows.filter((t) => t.enabled).length
+  const taskNext = taskRows.filter((t) => t.enabled && (t.next_run ?? 0) > 0).map((t) => t.next_run as number).sort((a, b) => a - b)[0]
   const runColumns: Array<Column<Run>> = [
     { key: 'id', title: 'ID', render: (r) => <span className="mono">#{r.id}</span>, sortValue: (r) => r.id },
     { key: 'source', title: '来源', render: (r) => r.source || '—' },
@@ -180,9 +183,14 @@ export default function Tasks() {
         <div className="head-actions"><button type="button" className="btn btn-secondary btn-sm" disabled={list.loading || runs.loading || opts.loading} onClick={() => { list.reload(); runs.reload(); opts.reload() }}>刷新</button><button type="button" className="btn btn-primary btn-sm" disabled={busy || opts.loading || !!opts.error || kinds.length === 0} onClick={openCreate}>新建任务</button></div>
       </div>
       {opts.error && <div className="callout callout-danger">任务选项读取失败：{opts.error.message}<button type="button" className="btn btn-secondary btn-xs" onClick={opts.reload}>重试选项</button></div>}
-      <section className="card-section"><h2>任务列表</h2><DataTable columns={columns} rows={list.data?.tasks ?? null} rowKey={(t) => String(t.id)} loading={list.loading} error={list.error} onRetry={list.reload} searchText={(t) => `${t.name} ${t.kind} ${t.target} ${t.cron} ${t.describe}`} searchPlaceholder="搜索名称 / 类型 / 目标 / Cron" onRowClick={openEdit} /></section>
+      <div className="stat-grid">
+        <div className="stat-card"><div className="stat-label">任务总数</div><div className="stat-value">{taskRows.length}</div><div className="stat-hint">每 10 秒刷新</div></div>
+        <div className="stat-card"><div className="stat-label">已启用</div><div className="stat-value">{taskEnabled}</div><div className="stat-hint">{taskRows.length ? `${taskEnabled} / ${taskRows.length} 按计划触发` : '暂无任务'}</div></div>
+        <div className="stat-card"><div className="stat-label">最近一次计划</div><div className="stat-value">{taskNext ? fmtTime(taskNext) : '—'}</div><div className="stat-hint">按浏览器时区显示</div></div>
+      </div>
+      <section className="card-section"><h2>任务列表</h2><DataTable tableKey="tasks" columns={columns} rows={list.data?.tasks ?? null} rowKey={(t) => String(t.id)} loading={list.loading} error={list.error} onRetry={list.reload} searchText={(t) => `${t.name} ${t.kind} ${t.target} ${t.cron} ${t.describe}`} searchPlaceholder="搜索名称 / 类型 / 目标 / Cron" onRowClick={openEdit} /></section>
       <LogPanel runId={runId} title={runTitle} onDone={(r) => { setRunActive(false); list.reload(); runs.reload(); notify(`执行结束：${r.status}${r.error ? ` · ${r.error}` : ''}`, r.status === 'success' ? 'success' : 'error') }} />
-      <section className="card-section"><h2>执行记录</h2><p className="text-muted small">列表每 10 秒刷新；打开的运行中记录每秒读取真实状态。任务来源、失败原原因与脱敏日志均来自后端。</p><DataTable columns={runColumns} rows={runs.data?.runs ?? null} rowKey={(r) => String(r.id)} loading={runs.loading} error={runs.error} onRetry={runs.reload} searchText={(r) => `${r.id} ${r.source} ${r.kind} ${r.target} ${r.status} ${r.error}`} searchPlaceholder="搜索执行记录" defaultSort={{ key: 'started', dir: 'desc' }} pageSize={10} onRowClick={(r) => setRunDetailId(r.id)} /></section>
+      <section className="card-section"><h2>执行记录</h2><p className="text-muted small">列表每 10 秒刷新；打开的运行中记录每秒读取真实状态。任务来源、失败原原因与脱敏日志均来自后端。</p><DataTable tableKey="task-runs" columns={runColumns} rows={runs.data?.runs ?? null} rowKey={(r) => String(r.id)} loading={runs.loading} error={runs.error} onRetry={runs.reload} searchText={(r) => `${r.id} ${r.source} ${r.kind} ${r.target} ${r.status} ${r.error}`} searchPlaceholder="搜索执行记录" defaultSort={{ key: 'started', dir: 'desc' }} pageSize={10} onRowClick={(r) => setRunDetailId(r.id)} /></section>
       <Modal open={formOpen} title={editing ? `编辑任务 #${editing.id}` : '新建定时任务'} onClose={() => { if (!busy) setFormOpen(false) }} wide footer={<>
         <button type="button" className="btn btn-secondary" disabled={busy} onClick={() => setFormOpen(false)}>取消</button><button type="button" className="btn btn-primary" disabled={busy || !formValid || opts.loading || !!opts.error} onClick={() => void save()}>{busy ? '保存中…' : '保存任务'}</button>
       </>}>

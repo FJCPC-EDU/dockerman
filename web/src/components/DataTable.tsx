@@ -1,4 +1,4 @@
-import { useMemo, useState, useSyncExternalStore, type KeyboardEvent, type MouseEvent, type ReactNode } from 'react'
+import { useEffect, useMemo, useRef, useState, useSyncExternalStore, type KeyboardEvent, type MouseEvent, type PointerEvent, type ReactNode } from 'react'
 import type { ApiError } from '../api'
 import StateBlock, { classifyError } from './StateBlock'
 import './data-table.css'
@@ -7,6 +7,10 @@ const nameOrder = new Intl.Collator('zh-CN', { numeric: true, sensitivity: 'base
 
 // 窄屏下表格只能横向滚动，信息密度与可读性都下降，因此未显式指定布局时按视口回落到卡片。
 const NARROW_QUERY = '(max-width: 700px)'
+const WIDTH_STORE = 'dockerman.table-widths'
+const NATURAL_STORE = 'dockerman.table-natural'
+const MIN_COLUMN = 56
+const MAX_COLUMN = 760
 
 function useNarrowViewport() {
   return useSyncExternalStore(
@@ -24,12 +28,54 @@ function missingSortValue(value: string | number | null | undefined) {
   return value == null || (typeof value === 'number' ? !Number.isFinite(value) : value.trim() === '')
 }
 
+function readWidths(tableKey: string): Record<string, number> {
+  try {
+    const raw = window.localStorage.getItem(WIDTH_STORE)
+    if (!raw) return {}
+    const all = JSON.parse(raw) as Record<string, Record<string, number>>
+    const entry = all?.[tableKey]
+    if (!entry || typeof entry !== 'object') return {}
+    const out: Record<string, number> = {}
+    for (const [key, value] of Object.entries(entry)) {
+      if (typeof value === 'number' && Number.isFinite(value)) out[key] = Math.round(Math.min(MAX_COLUMN, Math.max(MIN_COLUMN, value)))
+    }
+    return out
+  } catch { return {} }
+}
+
+function readNatural(tableKey: string): Record<string, number> {
+  try {
+    const raw = window.localStorage.getItem(NATURAL_STORE)
+    if (!raw) return {}
+    const all = JSON.parse(raw) as Record<string, Record<string, number>>
+    return all?.[tableKey] && typeof all[tableKey] === 'object' ? all[tableKey] : {}
+  } catch { return {} }
+}
+
+function writeNatural(tableKey: string, widths: Record<string, number>) {
+  try {
+    const raw = window.localStorage.getItem(NATURAL_STORE)
+    const all = raw ? JSON.parse(raw) as Record<string, Record<string, number>> : {}
+    all[tableKey] = widths
+    window.localStorage.setItem(NATURAL_STORE, JSON.stringify(all))
+  } catch { /* 无存储时仅在本次拖动会话内生效 */ }
+}
+
+function writeWidths(tableKey: string, widths: Record<string, number>) {
+  try {
+    const raw = window.localStorage.getItem(WIDTH_STORE)
+    const all = raw ? JSON.parse(raw) as Record<string, Record<string, number>> : {}
+    if (Object.keys(widths).length) all[tableKey] = widths
+    else delete all[tableKey]
+    window.localStorage.setItem(WIDTH_STORE, JSON.stringify(all))
+  } catch { /* 存储配额与隐私模式下退回会话内宽度 */ }
+}
+
 export interface Column<T> {
   key: string
   title: string
   render: (row: T) => ReactNode
   sortValue?: (row: T) => string | number | null | undefined
-  width?: string
   hideCardLabel?: boolean
 }
 
@@ -60,6 +106,8 @@ interface Props<T> {
   cardFooter?: (row: T) => ReactNode
   /** 省略时宽屏用表格、窄屏（≤700px）回落到卡片。 */
   layout?: 'cards' | 'table'
+  /** 列宽拖动结果的持久化键；同一页面有多张表时必须区分。 */
+  tableKey?: string
 }
 
 export default function DataTable<T>(props: Props<T>) {
@@ -67,7 +115,7 @@ export default function DataTable<T>(props: Props<T>) {
     columns, rows, rowKey, loading, error, onRetry,
     searchText, searchPlaceholder = '搜索…', filters = [],
     defaultSort, defaultRank, pageSize = 20, emptyText, onRowClick, toolbar, caption,
-    cardFooter, layout,
+    cardFooter, layout, tableKey,
   } = props
   const narrow = useNarrowViewport()
   const resolvedLayout = layout ?? (narrow ? 'cards' : 'table')
@@ -75,6 +123,77 @@ export default function DataTable<T>(props: Props<T>) {
   const [filterValues, setFilterValues] = useState<Record<string, string>>({})
   const [sort, setSort] = useState<{ key: string; dir: 'asc' | 'desc' } | null>(defaultSort ?? null)
   const [page, setPage] = useState(0)
+  const [selectedKey, setSelectedKey] = useState<string | null>(null)
+
+  const storeKey = useMemo(() => tableKey ?? caption ?? columns.map((c) => c.key).join(','), [tableKey, caption, columns])
+  const [widths, setWidths] = useState<Record<string, number>>(() => (typeof window === 'undefined' ? {} : readWidths(storeKey)))
+  const [dragKey, setDragKey] = useState<string | null>(null)
+  const drag = useRef<{ key: string; startX: number; startW: number } | null>(null)
+  // 自适应布局下的“内容原宽”，双击表头分隔线时按它复位该列。
+  const natural = useRef<Record<string, number>>(typeof window === 'undefined' ? {} : readNatural(storeKey))
+  const tableRef = useRef<HTMLTableElement | null>(null)
+  const hasWidths = Object.keys(widths).length > 0
+
+  useEffect(() => {
+    setWidths(readWidths(storeKey))
+    natural.current = readNatural(storeKey)
+  }, [storeKey])
+
+  useEffect(() => {
+    const onMove = (event: globalThis.PointerEvent) => {
+      const d = drag.current
+      if (!d) return
+      const next = Math.round(Math.min(MAX_COLUMN, Math.max(MIN_COLUMN, d.startW + (event.clientX - d.startX))))
+      setWidths((w) => ({ ...w, [d.key]: next }))
+    }
+    const onUp = () => {
+      if (!drag.current) return
+      drag.current = null
+      setDragKey(null)
+      setWidths((w) => { writeWidths(storeKey, w); return w })
+    }
+    if (!dragKey) return
+    window.addEventListener('pointermove', onMove)
+    window.addEventListener('pointerup', onUp)
+    window.addEventListener('pointercancel', onUp)
+    return () => {
+      window.removeEventListener('pointermove', onMove)
+      window.removeEventListener('pointerup', onUp)
+      window.removeEventListener('pointercancel', onUp)
+    }
+  }, [dragKey, storeKey])
+
+  function beginResize(event: PointerEvent<HTMLElement>, key: string) {
+    const th = event.currentTarget.parentElement
+    const table = tableRef.current
+    if (!th || !table) return
+    event.preventDefault()
+    event.stopPropagation()
+    const snapshot: Record<string, number> = {}
+    const headers = Array.from(table.querySelectorAll('thead th'))
+    columns.forEach((c, index) => {
+      const node = headers[index]
+      if (node && !node.classList.contains('col-filler')) snapshot[c.key] = Math.round(node.getBoundingClientRect().width)
+    })
+    if (!Object.keys(natural.current).length) {
+      natural.current = { ...snapshot }
+      writeNatural(storeKey, snapshot)
+    }
+    setWidths(snapshot)
+    drag.current = { key, startX: event.clientX, startW: snapshot[key] ?? MIN_COLUMN }
+    setDragKey(key)
+  }
+
+  function resetColumn(key: string) {
+    const original = natural.current[key]
+    setWidths((w) => {
+      const next = { ...w }
+      if (original) next[key] = original
+      else delete next[key]
+      writeWidths(storeKey, next)
+      return next
+    })
+  }
 
   const stateKind = rows === null ? loading ? 'loading' : classifyError(error ?? null) : null
   const data = rows ?? []
@@ -118,21 +237,26 @@ export default function DataTable<T>(props: Props<T>) {
   const actions = columns.filter((c) => c.title === '操作')
 
   function rowInteraction(row: T) {
-    return onRowClick ? {
-      tabIndex: 0,
-      onClick(e: MouseEvent<HTMLElement>) {
-        if (!(e.target instanceof Element && e.target.closest('button, a, input, select, textarea, label, [role="button"]'))) {
-          e.currentTarget.focus({ preventScroll: true })
-          onRowClick(row)
-        }
-      },
-      onKeyDown(e: KeyboardEvent<HTMLElement>) {
-        if (e.target === e.currentTarget && (e.key === 'Enter' || e.key === ' ')) {
-          e.preventDefault()
-          onRowClick(row)
-        }
-      },
-    } : {}
+    const key = rowKey(row)
+    function activate(e: MouseEvent<HTMLElement>) {
+      if (e.target instanceof Element && e.target.closest('button, a, input, select, textarea, label, [role="button"]')) return
+      e.currentTarget.focus({ preventScroll: true })
+      setSelectedKey(key)
+      onRowClick?.(row)
+    }
+    return {
+      onClick: activate,
+      ...(onRowClick ? {
+        tabIndex: 0,
+        onKeyDown(e: KeyboardEvent<HTMLElement>) {
+          if (e.target === e.currentTarget && (e.key === 'Enter' || e.key === ' ')) {
+            e.preventDefault()
+            setSelectedKey(key)
+            onRowClick(row)
+          }
+        },
+      } : {}),
+    }
   }
 
   function toggleSort(key: string) {
@@ -143,7 +267,7 @@ export default function DataTable<T>(props: Props<T>) {
   }
 
   return (
-    <div className={`table-wrap list-layout-${resolvedLayout}`} aria-busy={loading}>
+    <div className={`table-wrap list-layout-${resolvedLayout}${dragKey ? ' is-resizing' : ''}`} aria-busy={loading}>
       <div className="table-toolbar">
         {searchText && (
           <input
@@ -211,8 +335,9 @@ export default function DataTable<T>(props: Props<T>) {
               {visible.map((row) => {
                 const extraFooter = cardFooter?.(row)
                 const titleValue = titleColumn?.sortValue?.(row)
+                const key = rowKey(row)
                 return (
-                  <article key={rowKey(row)} data-row-key={rowKey(row)} className={`data-card${onRowClick ? ' row-clickable' : ''}`} tabIndex={onRowClick ? -1 : undefined} onClick={rowInteraction(row).onClick}>
+                  <article key={key} data-row-key={key} className={`data-card${onRowClick ? ' row-clickable' : ''}${selectedKey === key ? ' row-selected' : ''}`} tabIndex={onRowClick ? -1 : undefined} aria-selected={selectedKey === key || undefined} onClick={rowInteraction(row).onClick}>
                     {titleColumn && (
                       <header className="data-card-header">
                         {!titleColumn.hideCardLabel && <span className="data-card-label">{titleColumn.title}</span>}
@@ -236,12 +361,16 @@ export default function DataTable<T>(props: Props<T>) {
             </div>
           ) : (
             <div className="table-scroll" tabIndex={0} role="region" aria-label={caption ?? '数据表格，可横向滚动'}>
-              <table className="data-table">
+              <table ref={tableRef} className={`data-table${hasWidths ? ' has-col-widths' : ''}`}>
                 {caption && <caption>{caption}</caption>}
+                <colgroup>
+                  {columns.map((c) => <col key={c.key} style={widths[c.key] ? { width: `${widths[c.key]}px` } : undefined} />)}
+                  <col className="col-filler" style={hasWidths ? undefined : { width: '100%' }} />
+                </colgroup>
                 <thead>
                   <tr>
                     {columns.map((c) => (
-                      <th key={c.key} scope="col" aria-sort={c.sortValue ? sort?.key === c.key ? (sort.dir === 'asc' ? 'ascending' : 'descending') : 'none' : undefined} style={c.width ? { width: c.width } : undefined}>
+                      <th key={c.key} scope="col" aria-sort={c.sortValue ? sort?.key === c.key ? (sort.dir === 'asc' ? 'ascending' : 'descending') : 'none' : undefined}>
                         {c.sortValue ? (
                           <button
                             type="button"
@@ -252,21 +381,37 @@ export default function DataTable<T>(props: Props<T>) {
                             {c.title}{sort?.key === c.key && <span aria-hidden="true">{sort.dir === 'asc' ? ' ▲' : ' ▼'}</span>}
                           </button>
                         ) : c.title}
+                        <span
+                          className="col-resize"
+                          role="separator"
+                          aria-orientation="vertical"
+                          aria-label={`调整「${c.title}」列宽`}
+                          title="拖动调整列宽，双击恢复自动"
+                          onPointerDown={(e) => beginResize(e, c.key)}
+                          onDoubleClick={(e) => { e.preventDefault(); e.stopPropagation(); resetColumn(c.key) }}
+                        />
                       </th>
                     ))}
+                    <th className="col-filler" aria-hidden="true" />
                   </tr>
                 </thead>
                 <tbody>
-                  {visible.map((row) => (
-                    <tr
-                      key={rowKey(row)}
-                      data-row-key={rowKey(row)}
-                      className={onRowClick ? 'row-clickable' : undefined}
-                      {...rowInteraction(row)}
-                    >
-                      {columns.map((c) => <td key={c.key}>{c.render(row)}</td>)}
-                    </tr>
-                  ))}
+                  {visible.map((row) => {
+                    const key = rowKey(row)
+                    const selected = selectedKey === key
+                    return (
+                      <tr
+                        key={key}
+                        data-row-key={key}
+                        className={`${onRowClick ? 'row-clickable' : ''}${selected ? ' row-selected' : ''}`.trim() || undefined}
+                        aria-selected={onRowClick ? selected : undefined}
+                        {...rowInteraction(row)}
+                      >
+                        {columns.map((c) => <td key={c.key}>{c.render(row)}</td>)}
+                        <td className="col-filler" aria-hidden="true" />
+                      </tr>
+                    )
+                  })}
                 </tbody>
               </table>
             </div>

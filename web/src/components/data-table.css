@@ -10,6 +10,15 @@
 .data-card.row-clickable { cursor: pointer; }
 .data-card.row-clickable:hover { background: var(--surface-2); }
 .data-card.row-clickable:focus-visible { outline-offset: -3px; }
+.data-card.row-selected {
+  background: color-mix(in srgb, var(--accent) 6%, var(--surface));
+  box-shadow: inset 2px 0 0 var(--accent);
+}
+
+.data-card.row-selected .data-card-title strong {
+  color: var(--accent);
+}
+
 .data-card-header, .data-card-title, .data-card-field { min-width: 0; }
 .data-card-label, .data-card-field dt { color: var(--muted); font-size: 13px; }
 .data-card-title { margin-top: 2px; font-size: 14px; line-height: 1.45; font-weight: 600; }

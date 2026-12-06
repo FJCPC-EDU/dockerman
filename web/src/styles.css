@@ -1544,10 +1544,25 @@ select.input {
 
 .data-table {
   width: 100%;
-  min-width: 900px;
+  min-width: 100%;
+  table-layout: auto;
   border-collapse: collapse;
   font-size: 13px;
   font-variant-numeric: tabular-nums;
+}
+
+.data-table.has-col-widths {
+  table-layout: fixed;
+}
+
+.data-table.has-col-widths th,
+.data-table.has-col-widths td {
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.data-table.has-col-widths th .col-resize {
+  overflow: visible;
 }
 
 .data-table caption {
@@ -1564,7 +1579,26 @@ select.input {
   text-align: left;
   border-bottom: 1px solid var(--border);
   vertical-align: top;
+  white-space: nowrap;
+}
+
+.data-table td.cell-wrap,
+.data-table .cell-wrap {
+  display: inline-block;
+  white-space: normal;
   overflow-wrap: break-word;
+  min-width: 180px;
+  max-width: 420px;
+}
+
+.data-table .col-filler {
+  width: auto;
+  padding: 0;
+  border-bottom: 0;
+}
+
+.data-table thead th.col-filler {
+  background: var(--surface-2);
 }
 
 
@@ -1637,6 +1671,61 @@ select.input {
   outline-offset: -3px;
 }
 
+.data-table tbody tr.row-selected td {
+  background: color-mix(in srgb, var(--accent) 7%, transparent);
+}
+
+.data-table tbody tr.row-selected td:first-child {
+  box-shadow: inset 2px 0 0 var(--accent);
+}
+
+.data-table tbody tr.row-selected td:first-child strong {
+  color: var(--accent);
+}
+
+.col-resize {
+  position: absolute;
+  top: 0;
+  right: 0;
+  bottom: 0;
+  z-index: 2;
+  width: 9px;
+  cursor: col-resize;
+  touch-action: none;
+  background: transparent;
+}
+
+.col-resize::after {
+  content: "";
+  position: absolute;
+  top: 6px;
+  bottom: 6px;
+  right: 0;
+  width: 2px;
+  border-radius: 1px;
+  background: transparent;
+  transition: background .12s;
+}
+
+.col-resize:hover::after,
+.is-resizing .col-resize::after {
+  background: var(--accent);
+}
+
+.list-layout-table.is-resizing {
+  user-select: none;
+  cursor: col-resize;
+}
+
+.list-layout-table.is-resizing td,
+.list-layout-table.is-resizing th {
+  pointer-events: none;
+}
+
+.list-layout-table.is-resizing .col-resize {
+  pointer-events: auto;
+}
+
 .th-sort {
   display: inline-flex;
   align-items: center;
@@ -1656,7 +1745,7 @@ select.input {
 }
 
 .cell-stack > .cell-sub {
-  max-width: 158px;
+  max-width: 260px;
 }
 
 .cell-stack {
@@ -1677,7 +1766,7 @@ select.input {
 
 .data-table .cell-sub {
   display: block;
-  max-width: 240px;
+  max-width: 320px;
   white-space: nowrap;
   overflow: hidden;
   text-overflow: ellipsis;
@@ -2025,6 +2114,17 @@ select.input {
   flex-wrap: wrap;
 }
 
+.data-table .copyable {
+  display: inline-flex;
+  flex-wrap: nowrap;
+  vertical-align: middle;
+}
+
+.data-table .copyable code {
+  flex: 0 1 auto;
+  max-width: 360px;
+}
+
 .copyable code {
   flex: 1 1 0;
   min-width: 0;
@@ -2039,22 +2139,6 @@ select.input {
   align-items: center;
   gap: 3px;
   white-space: nowrap;
-}
-
-.copyable-full {
-  display: flex;
-  flex: 1 0 100%;
-  flex-direction: column;
-  gap: 4px;
-  width: 100%;
-  min-width: 0;
-  padding: 9px 11px;
-  background: var(--surface-2);
-  border: 1px solid var(--border);
-  border-radius: var(--radius-sm);
-  overflow-wrap: anywhere;
-  -webkit-user-select: text;
-  user-select: text;
 }
 
 .log-panel {

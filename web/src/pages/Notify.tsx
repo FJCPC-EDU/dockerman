@@ -90,7 +90,7 @@ export default function Notify() {
     return [...local, ...persisted].sort((a, b) => b.at - a.at).slice(0, 50)
   }, [extraResults, data.data])
   const resultColumns: Array<Column<NotifyResult>> = [
-    { key: 'at', title: '时间', render: (r) => fmtTime(r.at), sortValue: (r) => r.at, width: '160px' },
+    { key: 'at', title: '时间', render: (r) => fmtTime(r.at), sortValue: (r) => r.at,  },
     { key: 'ok', title: '结果', render: (r) => <StatusTag value={r.ok} label={r.ok ? '成功' : '失败'} /> },
     { key: 'status', title: '发送状态', render: (r) => <span className="mono">{r.status || '—'}</span>, sortValue: (r) => r.status },
     { key: 'masked_url', title: '目标地址（脱敏）', render: (r) => <Copyable value={r.masked_url || '—'} truncate={30} /> },
@@ -117,7 +117,7 @@ export default function Notify() {
         </div><div className="head-actions"><button type="button" className="btn btn-primary btn-sm" disabled={saveBusy || !!actionBusy || data.loading || !dirty} onClick={() => void save()}>{saveBusy ? '保存中…' : '保存配置'}</button></div>
       </section> : <StateBlock kind="empty" />}
       <section className="card-section"><h2>发送测试与模拟路径</h2><div className="op-grid"><button type="button" className="btn btn-secondary btn-sm" disabled={sendingBlocked} onClick={() => void send('test')}>{actionBusy === 'test' ? '发送中…' : '发送测试通知'}</button>{SIMULATIONS.map((s) => <button key={s.kind} type="button" className="btn btn-secondary btn-sm" disabled={sendingBlocked || !cfg?.test_mode} onClick={() => void send('simulate', s.kind)}>{actionBusy === s.kind ? '发送中…' : s.label}</button>)}</div><p className="text-muted small">使用已保存配置，未保存编辑时保持禁用。模拟路径需先保存测试模式，仅验证后端通知判定，不操作 Docker；结果读取真实 API 返回值。</p></section>
-      <section className="card-section"><h2>最近发送结果（最多 50 条）</h2><DataTable columns={resultColumns} rows={results} rowKey={(r) => `${resultKey(r)}-${results.indexOf(r)}`} loading={data.loading && !results.length} error={!results.length ? data.error : null} onRetry={data.reload} emptyText="暂无发送结果" searchText={(r) => `${r.detail} ${r.masked_url} ${r.status} ${r.ok ? '成功' : '失败'}`} searchPlaceholder="搜索结果 / 原原因 / 地址" onRowClick={setDetailResult} /></section>
+      <section className="card-section"><h2>最近发送结果（最多 50 条）</h2><DataTable tableKey="notify-results" columns={resultColumns} rows={results} rowKey={(r) => `${resultKey(r)}-${results.indexOf(r)}`} loading={data.loading && !results.length} error={!results.length ? data.error : null} onRetry={data.reload} emptyText="暂无发送结果" searchText={(r) => `${r.detail} ${r.masked_url} ${r.status} ${r.ok ? '成功' : '失败'}`} searchPlaceholder="搜索结果 / 原原因 / 地址" onRowClick={setDetailResult} /></section>
       <Modal open={detailResult !== null} title="发送结果详情" onClose={() => setDetailResult(null)} wide>{detailResult && <dl>
         <div className="detail-row"><dt>时间</dt><dd>{fmtTime(detailResult.at)}</dd></div><div className="detail-row"><dt>结果</dt><dd><StatusTag value={detailResult.ok} label={detailResult.ok ? '成功' : '失败'} /></dd></div><div className="detail-row"><dt>发送状态</dt><dd className="mono">{detailResult.status || '—'}</dd></div><div className="detail-row"><dt>目标地址（脱敏）</dt><dd><Copyable value={detailResult.masked_url || '—'} truncate={40} /></dd></div><div className="detail-row"><dt>详情 / 原原因（脱敏）</dt><dd><pre className="log-body static-log">{detailResult.detail || '—'}</pre></dd></div>
       </dl>}</Modal>

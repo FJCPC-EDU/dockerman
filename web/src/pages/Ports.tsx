@@ -135,6 +135,7 @@ export default function Ports() {
 
       <section className="card-section">
         <DataTable
+          tableKey="ports"
           columns={columns}
           rows={list.data?.port_rows ? visiblePortRows(list.data.port_rows) : null}
           rowKey={(r) => `${r.container_id}-${r.host_ip}-${r.host_port}-${r.container_port}-${r.protocol}-${r.kind}`}
