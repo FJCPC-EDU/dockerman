@@ -3146,3 +3146,37 @@ select.input {
   }
 
 }
+
+/* 表格：首列左对齐，其余列居中；列宽从相邻列借，因此不会把表格撑出容器盒。 */
+.data-table th,
+.data-table td {
+  text-align: center;
+}
+
+.data-table th:first-child,
+.data-table td:first-child {
+  text-align: left;
+}
+
+.data-table td .cell-inline,
+.data-table td .cell-stack,
+.data-table td .cell-wrap {
+  justify-content: center;
+  text-align: center;
+}
+
+.data-table td:not(:first-child) .cell-stack {
+  align-items: center;
+}
+
+.data-table td:first-child .cell-inline,
+.data-table td:first-child .cell-stack,
+.data-table td:first-child .cell-wrap {
+  justify-content: flex-start;
+  align-items: flex-start;
+  text-align: left;
+}
+
+.list-layout-table .table-scroll {
+  overflow-x: hidden;
+}
