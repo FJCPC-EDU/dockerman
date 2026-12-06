@@ -15,6 +15,7 @@ const apiModule = load('api.ts', { './dashboard-cache': { clearDashboardCache() 
 const portLinks = load('pages/port-links.ts', { '../api': apiModule })
 const Dummy = () => null, DataTable = () => null, Modal = () => null, LogPanel = () => null, ConfirmDialog = () => null
 const Copyable = ({ value }) => React.createElement('span', { 'data-copy-value': value }, value)
+const CopyText = ({ value, display, className }) => React.createElement('span', { className, 'data-copy-text': value }, display ?? value)
 // Components kept as opaque elements: the assertions read their props, and the page-level
 // ones (ProjectConsole / ProjectLogs / Copyable) are expanded so their real markup is reachable.
 const LEAVES = new Set([DataTable, Modal, LogPanel, ConfirmDialog, Dummy])
@@ -126,7 +127,7 @@ function harness() {
     './Containers': { containerPortMappings(ports = []) { h.portCalls.push(ports); return ports.map(() => 'fixture-port-mapping') } },
     './port-links': { ...portLinks, containerPortLinks() { return [] } },
     './compose-last-run': { useComposeLastRuns: () => ({ byDir: {}, reload() {}, setLatest(dir, id) { lastRuns[dir] = Math.max(lastRuns[dir] ?? 0, id) } }) },
-    './enhancements.css': {}, './compose-cards.css': {}, '../components/DataTable': { default: DataTable }, '../components/StatusTag': { default: Dummy }, '../components/Copyable': { default: Copyable },
+    './enhancements.css': {}, './compose-cards.css': {}, '../components/DataTable': { default: DataTable }, '../components/StatusTag': { default: Dummy }, '../components/Copyable': { default: Copyable }, '../components/CopyText': { default: CopyText },
     '../components/Modal': { Modal, Field: Dummy }, '../components/ConfirmDialog': { default: ConfirmDialog }, '../components/LogPanel': { default: LogPanel }, '../components/StateBlock': { default: Dummy, classifyError: () => 'error' },
   })
   return { h, module }
@@ -208,7 +209,8 @@ assert.match(h.markupRow('a2'), /CPU <strong>未知/); assert.match(h.markupRow(
 for (const p of h.projects) {
   const heading = walk(h.card(p)).find((n) => n.props.className === 'compose-project-title')
   assert.equal(children(heading)[0].type, 'strong'); assert.equal(children(heading)[0].props.children, p.files.project, 'Project heading carries its bare name')
-  assert.equal(walk(h.card(p)).filter((n) => n.props['data-copy-value'] !== undefined).length, 1, 'The path copy lives in the meta row, not in the heading')
+  const metaRow = walk(h.card(p)).find((n) => n.props.className === 'compose-project-meta')
+  assert.equal(children(metaRow).filter((n) => n.props?.['data-copy-text'] === p.path).length, 1, 'The click-to-copy path lives in the meta row, not in the heading')
   assert.equal(walk(h.card(p)).filter((n) => n.props.className === 'compose-card-actions').length, 1, 'Compact operations retain a single action group per project')
   assert.equal(h.opButtons(p).length, 6)
   assert.equal(h.logPane(p).props.open, false, 'Project logs stay collapsed until the pane is expanded')
@@ -229,8 +231,8 @@ chip('全部 3').props.onClick(); h.render()
 const updateTags = () => h.projects.map((p) => { const tag = walk(h.card(p)).find((n) => typeof n.props.className === 'string' && n.props.className.includes('update-tag')); return [tag.type, tag.props.children] })
 assert.deepEqual(updateTags(), [['span', '未扫描'], ['span', '未扫描'], ['span', '未扫描']], 'Without a scan record every project shows the unscanned tag')
 h.loads[1].data = { projects: [{ dir: 'directory-a', update_available: true }, { dir: 'directory-b', update_available: null }, { dir: 'self-dir', images: [{ status: 'unknown' }] }], scanning: false, last_scan_at: null, next_scan_at: null }
-h.render(); assert.deepEqual(updateTags(), [['button', '有更新 · 点击更新'], ['span', '检查未知'], ['span', '检查未知']], 'Update state is evaluated per project')
-assert.equal(walk(h.card()).find((n) => typeof n.props.className === 'string' && n.props.className.includes('update-tag')).props.disabled, false)
+h.render(); assert.deepEqual(updateTags(), [['span', '有更新'], ['span', '检查未知'], ['span', '检查未知']], 'Update state is evaluated per project')
+assert.equal(walk(h.card()).find((n) => typeof n.props.className === 'string' && n.props.className.includes('update-tag')).props.disabled, undefined, 'The state tag only reports; the update runs from the action row')
 h.loads[1].data = { projects: [], scanning: false, last_scan_at: null, next_scan_at: null }; h.render()
 const selfButtons = h.opButtons(h.projects[2])
 assert.deepEqual(selfButtons.map((b) => b.props.children), ['编辑', '删除', '清理', '启动', '停止', '强制更新'])

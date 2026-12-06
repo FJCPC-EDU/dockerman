@@ -4,7 +4,19 @@
 .scan-summary dd { margin: 0; overflow-wrap: anywhere; }
 .image-update-line, .project-name-line { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; }
 .image-update-line .small { overflow-wrap: anywhere; }
-button.update-tag { cursor: pointer; font: inherit; font-size: 13px; border: 1px solid var(--warn-border); border-radius: var(--radius-sm); padding: 4px 8px; }
+button.update-tag {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  cursor: pointer;
+  font: inherit;
+  font-size: 13px;
+  font-weight: 600;
+  line-height: 1.55;
+  border: 1px solid var(--warn-border);
+  border-radius: var(--radius-xs);
+  padding: 1px 7px;
+}
 button.update-tag:hover:not(:disabled) { outline: 1px solid var(--warn); }
 button.update-tag:focus-visible { outline: 2px solid var(--accent); outline-offset: 3px; }
 button.update-tag:disabled { cursor: default; opacity: .65; }

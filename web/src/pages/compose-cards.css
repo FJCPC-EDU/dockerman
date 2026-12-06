@@ -98,7 +98,14 @@
   gap: 7px;
   flex-wrap: wrap;
 }
-.compose-container-head > strong { font-size: 13.5px; }
+.compose-container-head > strong,
+.compose-container-head .compose-container-name { font-size: 13.5px; font-weight: 600; }
+.compose-container-service { font-size: 13px; color: var(--muted); }
+/* 镜像引用最长：让它单独占一整行，复制内容不被省略号截掉。 */
+.compose-container-info .compose-image-field { grid-column: 1 / -1; }
+.compose-container-info .compose-image-field dd { white-space: normal; overflow-wrap: anywhere; }
+.compose-project-meta .compose-path { color: var(--muted); }
+.compose-project-meta .compose-path:hover .copy-text-value { color: var(--accent); }
 
 .compose-container-info {
   margin: 0;

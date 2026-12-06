@@ -5,11 +5,11 @@ import {
   type FileView, type ProjectsResp, type Run, type RunIdResp,
   type SaveFileResp, type SystemResp, type ComposeUpdatesResp as ComposeUpdates,
 } from '../api'
-import { fmtBytes, fmtNum, fmtPercent, fmtTime, notify, useInterval, useLoad } from '../lib'
+import { fmtBytes, fmtNum, fmtPercent, fmtTime, notify, shortImage, useInterval, useLoad } from '../lib'
 import './enhancements.css'
 import './compose-cards.css'
 import StatusTag from '../components/StatusTag'
-import Copyable from '../components/Copyable'
+import CopyText from '../components/CopyText'
 import { Field, Modal } from '../components/Modal'
 import ConfirmDialog, { type ConfirmSpec } from '../components/ConfirmDialog'
 import LogPanel from '../components/LogPanel'
@@ -315,10 +315,10 @@ export default function Compose() {
     const ports = containerPortMappings(c.ports ?? [])
     const portLinks = new Map(containerPortLinks(c.ports ?? []).map((link) => [link.label, link.url]))
     return <div key={c.id} className="compose-container" data-container-id={c.id}>
-      <div className="compose-container-head"><strong>{c.name}</strong><span className="text-muted">{c.service || '未标注服务'}</span>{c.protected && <span className="tag tag-warning">DockerMan 自身 · 受保护</span>}</div>
+      <div className="compose-container-head"><CopyText value={c.name} className="compose-container-name" />{c.service && c.service !== c.name ? <span className="compose-container-service">服务 {c.service}</span> : null}{c.protected && <span className="tag tag-warning">DockerMan 自身 · 受保护</span>}</div>
       <dl className="compose-container-info">
-        <div><dt>镜像</dt><dd className="mono">{c.image || '—'}</dd></div>
-        <div><dt>容器 ID</dt><dd className="mono" title={c.id}>{c.short_id || c.id}</dd></div>
+        <div className="compose-image-field"><dt>镜像</dt><dd className="mono"><CopyText value={c.image} display={shortImage(c.image)} mono title={c.image} /></dd></div>
+        <div><dt>容器 ID</dt><dd className="mono"><CopyText value={c.id} display={c.short_id || c.id} mono /></dd></div>
         <div><dt>端口映射</dt><dd className="mono compose-port-list">{ports.length ? ports.map((port) => portLinks.has(port) ? <a key={port} className="port-link" href={portLinks.get(port)} target="_blank" rel="noreferrer">{port}</a> : <span key={port}>{port}</span>) : '—'}</dd></div>
         <div className="compose-resource-pair">
           <span className="compose-resource-pill" title="CPU 使用率，多核可超过 100%">CPU <strong>{fmtPercent(sample?.cpu_percent, 2)}</strong></span>
@@ -343,14 +343,14 @@ export default function Compose() {
         <div className="compose-project-title">
           <strong>{p.files?.project || p.dir}</strong>
           <StatusTag value={p.status} />
-          {updateAvailable ? <button type="button" className="tag tag-warning update-tag" disabled={busy || self} title={typeof update?.error === 'string' ? update.error : '更新到镜像检查发现的新版本'} onClick={() => void askOp(p, 'update')}>有更新 · 点击更新</button> : !update ? <span className="tag tag-muted update-tag">未扫描</span> : unknown ? <span className="tag tag-warning update-tag" title={typeof update?.error === 'string' ? update.error : '更新检查结果未知，不能据此判断有更新'}>检查未知</span> : <button type="button" className="tag tag-muted update-tag" disabled={busy || self} title="重新拉取并重建该项目" onClick={() => void askOp(p, 'update')}>强制更新</button>}
+          {updateAvailable ? <span className="tag tag-warning update-tag" title={typeof update?.error === 'string' ? update.error : '镜像检查发现新版本；点右侧「强制更新」重新拉取并重建'}>有更新</span> : !update ? <span className="tag tag-muted update-tag">未扫描</span> : unknown ? <span className="tag tag-warning update-tag" title={typeof update?.error === 'string' ? update.error : '更新检查结果未知，不能据此判断有更新'}>检查未知</span> : <span className="tag tag-muted update-tag" title="镜像检查未发现新版本；需要重新拉取请点右侧「强制更新」">已是最新</span>}
           {self && <span className="tag tag-warning">DockerMan 自身</span>}
         </div>
         <div className="compose-card-actions" role="group" aria-label={`${p.files?.project || p.dir} 操作`}>
           {QUICK_OPS.map((o) => <button key={o.op} type="button" className={`btn btn-xs ${o.op === 'down' || o.op === 'clean' ? 'btn-danger' : o.op === 'update' ? 'btn-primary' : 'btn-secondary'}`} disabled={busy || (o.op !== 'edit' && self)} title={self && o.op !== 'edit' ? 'DockerMan 自身项目已禁用' : undefined} onClick={() => askOp(p, o.op)}>{o.label}</button>)}
         </div>
       </div>
-      <div className="compose-project-meta"><Copyable value={p.path || p.dir} /> <span className="text-muted small">服务 {fmtNum(p.running)}/{fmtNum(p.total)} · 最近操作 {p.last_op || '—'}</span></div>
+      <div className="compose-project-meta"><CopyText value={p.path || p.dir} className="compose-path" mono /> <span className="text-muted small">服务 {fmtNum(p.running)}/{fmtNum(p.total)} · 最近操作 {p.last_op || '—'}</span></div>
       <div className="compose-containers">
         <details open className="compose-container-group"><summary>容器 <span className="text-muted">({containerList ? rows.length : '…'})</span></summary>
           {containerError && <p className="text-danger small">归属暂不可用：{containerError.message}；保留上次容器列表。</p>}
@@ -367,7 +367,7 @@ export default function Compose() {
   return (
     <div className="page-body compose-page">
       <div className="page-head">
-        <div><h1>Compose 项目</h1><p className="text-muted">项目根目录：<Copyable value={list.data?.root ?? '—'} />。保存配置 ≠ 部署；删除仅移除容器，保留数据卷与项目目录；清理会连同数据卷一起删除。</p></div>
+        <div><h1>Compose 项目</h1><p className="text-muted">项目根目录：<CopyText value={list.data?.root ?? '—'} mono />。保存配置 ≠ 部署；删除仅移除容器，保留数据卷与项目目录；清理会连同数据卷一起删除。</p></div>
         <div className="head-actions">
           <button type="button" className="btn btn-secondary btn-sm" disabled={list.loading || scanBusy} onClick={refreshProjects}>刷新列表</button>
           <button type="button" className="btn btn-primary btn-sm" disabled={scanBusy || list.loading} onClick={() => void scan()}>{scanBusy ? '扫描中…' : '重新扫描'}</button>

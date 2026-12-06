@@ -32,6 +32,7 @@ const module = load('pages/Containers.tsx', {
   '../lib': { ...lib, useLoad: () => list, notify() {} },
   '../components/DataTable': { default: DataTable }, '../components/StatusTag': { default: Dummy },
   '../components/Copyable': { default: ({ value }) => React.createElement('span', null, value) },
+  '../components/CopyText': { default: ({ value, display }) => React.createElement('span', null, display ?? value) },
   '../components/Drawer': { default: Dummy, DetailRow: Dummy, DetailSection: Dummy },
   '../components/ConfirmDialog': { default: Dummy }, '../components/StateBlock': { default: Dummy, classifyError: () => 'error' }, './containers.css': {},
   './port-links': portLinks,

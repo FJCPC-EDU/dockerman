@@ -114,6 +114,17 @@ export function shortId(id: string, n = 12): string {
   return id.length > n ? `${id.slice(0, n)}…` : id
 }
 
+// 镜像引用可能带摘要（repo@sha256:…）；列里只显示「源 + 版本」，完整引用留给 title 与复制。
+export function shortImage(ref: string): string {
+  const value = (ref || '').trim()
+  if (!value) return ''
+  const repo = value.includes('@') ? value.split('@')[0] : value
+  // 只有镜像摘要（没有仓库名）时退化成短摘要，避免整条 sha256 占满一列。
+  if (!repo.includes('/') && /^sha256:[0-9a-f]{16,}$/i.test(repo)) return `${repo.slice(0, 7)}${repo.slice(7, 19)}…`
+  const last = repo.slice(repo.lastIndexOf('/') + 1)
+  return last.includes(':') ? repo : `${repo}:latest`
+}
+
 export function jsonText(v: unknown): string {
   if (v === null || v === undefined) return '—'
   if (typeof v === 'string') return v || '—'

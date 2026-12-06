@@ -4,10 +4,11 @@ import {
   api, qs, seg, ApiError, type ContainerDetailResp, type ContainerLogsResp,
   type ContainerOpResp, type ContainerRow, type ContainersResp, type PortRow,
 } from '../api'
-import { fmtTime, jsonText, notify, useLoad } from '../lib'
+import { fmtTime, jsonText, notify, shortImage, shortId, useLoad } from '../lib'
 import DataTable, { type Column, type TableFilter } from '../components/DataTable'
 import StatusTag from '../components/StatusTag'
 import Copyable from '../components/Copyable'
+import CopyText from '../components/CopyText'
 import Drawer, { DetailRow, DetailSection } from '../components/Drawer'
 import ConfirmDialog, { type ConfirmSpec } from '../components/ConfirmDialog'
 import StateBlock, { classifyError } from '../components/StateBlock'
@@ -133,7 +134,7 @@ export default function Containers() {
     { key: 'protected', label: '保护', options: [{ value: 'yes', label: 'DockerMan 自身' }, { value: 'no', label: '普通容器' }], apply: (c, v) => v === 'yes' ? c.protected : !c.protected },
   ]
   const columns: Array<Column<ContainerRow>> = [
-    { key: 'name', title: '名称 / 镜像', render: (c) => <><strong>{c.name}</strong><div className="cell-sub"><Copyable value={c.short_id || c.id} truncate={12} /></div><div className="cell-sub mono"><Copyable value={c.image} truncate={34} /></div></>, sortValue: (c) => c.name },
+    { key: 'name', title: '名称 / 镜像', render: (c) => <><strong>{c.name}</strong><div className="cell-sub"><CopyText value={c.short_id || c.id} display={shortId(c.short_id || c.id, 12)} mono /></div><div className="cell-sub mono"><CopyText value={c.image} display={shortImage(c.image)} mono title={c.image} /></div></>, sortValue: (c) => c.name },
     { key: 'state', title: '状态 / 健康', render: (c) => <div className="cell-stack"><div className="cell-inline"><StatusTag value={c.state} />{c.health && c.health !== 'none' ? <StatusTag value={c.health} /> : null}</div><span className="cell-sub" title={c.status || undefined}>{c.status || '—'}</span></div>, sortValue: (c) => c.state },
     { key: 'project', title: 'Compose', render: (c) => c.project ? <div className="cell-stack">{c.service && c.service !== c.project ? <><Link className="link-btn cell-sub" title={`${c.project} / ${c.service}`} to={`/compose${qs({ project: c.project, service: c.service })}`} onClick={(e) => e.stopPropagation()}>{c.project}</Link><span className="cell-sub text-muted" title={c.service}>{c.service}</span></> : <Link className="link-btn cell-sub" title={c.project} to={`/compose${qs({ project: c.project })}`} onClick={(e) => e.stopPropagation()}>{c.project}</Link>}</div> : <span className="text-muted">—</span> },
     { key: 'ports', title: '端口映射', render: (c) => { const ports = containerPortMappings(c.ports); const links = new Map(containerPortLinks(c.ports).map((link) => [link.label, link.url])); return ports.length ? <div className="container-port-mappings mono">{ports.map((port) => links.has(port) ? <a key={port} className="port-link" href={links.get(port)} target="_blank" rel="noreferrer" title="在新标签页打开">{port}</a> : <span key={port}>{port}</span>)}</div> : <span className="text-muted">—</span> } },
@@ -173,7 +174,7 @@ export default function Containers() {
           <DetailSection title="基本信息"><dl>
             <DetailRow label="ID"><Copyable value={detail.detail.id} /></DetailRow>
             <DetailRow label="名称"><Copyable value={detail.detail.name} /></DetailRow>
-            <DetailRow label="镜像">{detail.detail.image}</DetailRow>
+            <DetailRow label="镜像"><CopyText value={detail.detail.image} display={shortImage(detail.detail.image)} mono title={detail.detail.image} /></DetailRow>
             <DetailRow label="状态"><StatusTag value={detail.detail.state} /> {detail.detail.status}</DetailRow>
             <DetailRow label="健康">{detail.detail.health ? <StatusTag value={detail.detail.health} /> : '—'}</DetailRow>
             <DetailRow label="创建时间">{fmtTime(detail.detail.created)}</DetailRow>
