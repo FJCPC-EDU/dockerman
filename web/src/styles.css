@@ -1772,6 +1772,15 @@ select.input {
   text-overflow: ellipsis;
 }
 
+/* 镜像引用：列被压窄时折行显示，保证「源 + 版本」完整可见而不是被截成半个标签。 */
+.data-table .cell-sub.cell-ref,
+.data-table .cell-sub.cell-ref .copy-text-value {
+  white-space: normal;
+  overflow: visible;
+  text-overflow: clip;
+  overflow-wrap: anywhere;
+}
+
 .cell-nowrap {
   display: block;
   max-width: 100%;
