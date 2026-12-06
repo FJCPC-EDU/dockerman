@@ -1800,6 +1800,8 @@ select.input {
 
 .row-actions {
   display: flex;
+  flex-wrap: wrap;
+  justify-content: center;
   gap: 4px;
   align-items: center;
   flex-wrap: nowrap;

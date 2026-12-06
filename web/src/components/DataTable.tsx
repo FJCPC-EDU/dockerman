@@ -71,35 +71,36 @@ function fitToBox(natural: Record<string, number>, available: number, locked: st
   return widths
 }
 /**
- * 拖动某一列时，其余列按当前宽度比例分摊增减，总和保持不变：
- * 表格永远不会宽出容器，也不会把任何一列压到 MIN_COLUMN 以下。
+ * 拖动分隔线时，只有被拖的那一列与紧挨着的邻居互换宽度：
+ * 分隔线跟着指针走，其余列的宽度一个像素都不动（不像原先整表按比例缩放）。
+ * 变窄时腾出的宽度交给右邻（末列则交给左邻）；变宽时先从右邻借，
+ * 右邻贴到 MIN_COLUMN 再依次向右延伸，最后才向左借；借不够就把宽度卡住。
  */
-function redistribute(start: Record<string, number>, key: string, nextA: number): Record<string, number> {
-  const others = Object.keys(start).filter((k) => k !== key)
-  if (!others.length) return { ...start, [key]: nextA }
-  let rest = sumWidths(start) - nextA
-  const out: Record<string, number> = {}
-  let pool = [...others]
-  while (pool.length) {
-    const poolTotal = pool.reduce((a, k) => a + start[k], 0)
-    const factor = poolTotal > 0 ? rest / poolTotal : 0
-    const low = pool.filter((k) => start[k] * factor < MIN_COLUMN)
-    if (!low.length) {
-      for (const k of pool) out[k] = Math.max(MIN_COLUMN, Math.round(start[k] * factor))
-      break
-    }
-    for (const k of low) { out[k] = MIN_COLUMN; rest -= MIN_COLUMN }
-    pool = pool.filter((k) => !low.includes(k))
+function trade(start: Record<string, number>, order: string[], key: string, nextA: number): Record<string, number> {
+  const index = order.indexOf(key)
+  if (index < 0 || start[key] == null) return { ...start }
+  const out = { ...start }
+  const target = Math.max(MIN_COLUMN, Math.round(nextA))
+  const delta = target - start[key]
+  if (delta === 0) return out
+  const after = order.slice(index + 1)
+  const before = order.slice(0, index).reverse()
+  if (delta < 0) {
+    const recipient = after[0] ?? before[0]
+    if (recipient) out[recipient] += -delta
+    out[key] = target
+    return out
   }
-  const total = Object.values(out).reduce((a, b) => a + b, 0)
-  const diff = sumWidths(start) - nextA - total
-  if (diff !== 0) {
-    const widest = Object.keys(out).sort((a, b) => out[b] - out[a])[0]
-    if (widest) out[widest] = Math.max(MIN_COLUMN, out[widest] + diff)
+  let need = delta
+  for (const k of [...after, ...before]) {
+    if (need <= 0) break
+    const give = Math.min(need, Math.max(0, out[k] - MIN_COLUMN))
+    out[k] -= give
+    need -= give
   }
-  return { ...out, [key]: nextA }
-}
-function readWidths(tableKey: string): Record<string, number> {
+  out[key] = target - need
+  return out
+}function readWidths(tableKey: string): Record<string, number> {
   try {
     const raw = window.localStorage.getItem(WIDTH_STORE)
     if (!raw) return {}
@@ -201,7 +202,7 @@ export default function DataTable<T>(props: Props<T>) {
   /** 未手动调宽时按内容自然宽度铺开（超宽则削最宽的列）；有手动宽度时以手动为准。 */
   const [fit, setFit] = useState<Record<string, number> | null>(null)
   const [dragKey, setDragKey] = useState<string | null>(null)
-  const drag = useRef<{ key: string; startX: number; start: Record<string, number>; maxA: number } | null>(null)
+  const drag = useRef<{ key: string; startX: number; start: Record<string, number>; order: string[]; maxA: number } | null>(null)
   // 自适应布局下的“内容原宽”，双击表头分隔线时按它复位该列。
   const natural = useRef<Record<string, number>>(typeof window === 'undefined' ? {} : readNatural(storeKey))
   const tableRef = useRef<HTMLTableElement | null>(null)
@@ -277,7 +278,7 @@ export default function DataTable<T>(props: Props<T>) {
       if (!state) return
       const delta = event.clientX - state.startX
       const nextA = Math.round(Math.min(state.maxA, Math.max(MIN_COLUMN, state.start[state.key] + delta)))
-      setWidths(redistribute(state.start, state.key, nextA))
+      setWidths(trade(state.start, state.order, state.key, nextA))
     }
     const onUp = () => {
       if (!drag.current) return
@@ -334,6 +335,7 @@ export default function DataTable<T>(props: Props<T>) {
       key,
       startX: event.clientX,
       start,
+      order: columns.map((c) => c.key),
       maxA: Math.min(MAX_COLUMN, Math.max(MIN_COLUMN, total - MIN_COLUMN * (Object.keys(start).length - 1))),
     }
     setDragKey(key)
@@ -523,7 +525,7 @@ export default function DataTable<T>(props: Props<T>) {
                 </colgroup>
                 <thead>
                   <tr>
-                    {columns.map((c) => (
+                    {columns.map((c, index) => (
                       <th key={c.key} scope="col" aria-sort={c.sortValue ? sort?.key === c.key ? (sort.dir === 'asc' ? 'ascending' : 'descending') : 'none' : undefined}>
                         {c.sortValue ? (
                           <button
@@ -535,15 +537,17 @@ export default function DataTable<T>(props: Props<T>) {
                             {c.title}{sort?.key === c.key && <span aria-hidden="true">{sort.dir === 'asc' ? ' ▲' : ' ▼'}</span>}
                           </button>
                         ) : c.title}
-                        <span
-                          className="col-resize"
-                          role="separator"
-                          aria-orientation="vertical"
-                          aria-label={`调整「${c.title}」列宽`}
-                          title="拖动调整列宽（从其余列按比例借宽，不会撑出容器），双击恢复默认"
-                          onPointerDown={(e) => beginResize(e, c.key)}
-                          onDoubleClick={(e) => { e.preventDefault(); e.stopPropagation(); resetColumn() }}
-                        />
+                        {index < columns.length - 1 && (
+                          <span
+                            className="col-resize"
+                            role="separator"
+                            aria-orientation="vertical"
+                            aria-label={`调整「${c.title}」列宽`}
+                            title="拖动调整列宽（与右侧相邻列互换宽度，不会撑出容器），双击恢复默认"
+                            onPointerDown={(e) => beginResize(e, c.key)}
+                            onDoubleClick={(e) => { e.preventDefault(); e.stopPropagation(); resetColumn() }}
+                          />
+                        )}
                       </th>
                     ))}
                     <th className="col-filler" aria-hidden="true" />
