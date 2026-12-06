@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"net/http"
 	"net/http/httptest"
+	"reflect"
 	"strings"
 	"testing"
 	"time"
@@ -211,40 +212,39 @@ func TestSelfUpdateLegacyHelperStillAllowsSameImage(t *testing.T) {
 	if err := m.StartSelfUpdate(context.Background(), selfUpdateTestRef, "", "", nil, nil); err != nil {
 		t.Fatal(err)
 	}
-	if err := runSelfUpdate(context.Background(), cli, selfUpdateOldID, selfUpdateTestRef, selfUpdateHelperID[:12], nil); err != nil {
+	if err := runSelfUpdate(context.Background(), cli, selfUpdateOldID, selfUpdateTestRef, "", selfUpdateHelperID[:12], nil); err != nil {
 		t.Fatal(err)
 	}
 	if f.containers[selfUpdateNewID] == nil || f.containers[selfUpdateNewID].Image != f.image.ID || !f.healthSeen || f.volumeDrop {
 		t.Fatal("legacy authorized same-image helper behavior was broken")
 	}
 }
-func TestSelfUpdateRestoresConfiguredTagOnPulledImage(t *testing.T) {
+func TestSelfUpdateHandsConfiguredTagToHelper(t *testing.T) {
 	t.Setenv("DOCKERMAN_SELF_ID", "")
-	for _, mode := range []string{"tag_ok", "tag_fails"} {
+	for _, mode := range []string{"tag", "pinned_tag_target", "no_check"} {
 		t.Run(mode, func(t *testing.T) {
 			f, cli := newSelfUpdateDocker(t)
 			ref := "ghcr.io/team/dockerman@sha256:" + strings.Repeat("f", 64)
-			checked := SelfUpdateCheck{
+			checked := &SelfUpdateCheck{
 				Image: "ghcr.io/team/dockerman:latest", ContainerID: selfUpdateOldID,
 				CurrentImageID: f.containers[selfUpdateOldID].Image, RemoteImageID: f.image.ID,
 				UpdateAvailable: true, PullRef: ref,
 			}
-			if mode == "tag_fails" {
-				f.fail = "tag"
+			want := []string{"--self-update", "apply", selfUpdateOldID, ref, "ghcr.io/team/dockerman:latest"}
+			if mode == "pinned_tag_target" {
+				checked.Image = "ghcr.io/team/dockerman@sha256:" + strings.Repeat("a", 64)
+				want = want[:4]
 			}
-			var logs []string
-			err := (&Manager{cli: cli, selfID: selfUpdateOldID[:12]}).StartSelfUpdate(context.Background(), ref, "", "", &checked, func(s string) { logs = append(logs, s) })
-			if err != nil {
-				t.Fatalf("tagging broke the update: %v", err)
+			pass := checked
+			if mode == "no_check" {
+				pass, want = nil, want[:4]
 			}
-			if f.containers[selfUpdateHelperID] == nil || !f.containers[selfUpdateHelperID].State.Running {
-				t.Fatal("helper did not launch")
+			if err := (&Manager{cli: cli, selfID: selfUpdateOldID[:12]}).StartSelfUpdate(context.Background(), ref, "", "", pass, nil); err != nil {
+				t.Fatal(err)
 			}
-			if mode == "tag_ok" && f.tagRef != "ghcr.io/team/dockerman:latest" {
-				t.Fatalf("pulled image kept no human tag: %q", f.tagRef)
-			}
-			if mode == "tag_fails" && !strings.Contains(strings.Join(logs, "\n"), "补回镜像标签失败") {
-				t.Fatal("tag failure was silent")
+			helper := f.containers[selfUpdateHelperID]
+			if helper == nil || !reflect.DeepEqual([]string(helper.Config.Cmd), want) {
+				t.Fatalf("helper did not receive the reusable tag: %+v", helper)
 			}
 		})
 	}

@@ -265,23 +265,25 @@ func (m *Manager) StartSelfUpdate(ctx context.Context, ref, registryUsername, re
 		return errors.New("已拉取镜像与更新检查结果不同；请重新检查更新，旧服务保持运行")
 	}
 	// 拉取用的是不可变摘要（可能还落在镜像站域名上），Docker 只写 RepoDigest 不写 RepoTag，
-	// 运行中的镜像会永远没有标签，在镜像页显示成一条"无标签/悬空"记录。补回用户配置的标签。
+	// 运行中的镜像会永远没有标签，在镜像页显示成一条"无标签/悬空"记录。
+	// 标签交给 helper 补：helper 运行的是新镜像里的代码，标签逻辑永远与即将运行的版本一致。
+	tagTarget := ""
 	if checked != nil && checked.Image != "" {
 		if tagRef, tagParseErr := normalizeImageReference(checked.Image); tagParseErr == nil && !tagRef.pinned {
-			if tagErr := c.ImageTag(ctx, img.ID, tagRef.ref); tagErr != nil {
-				send("补回镜像标签失败：" + common.Redact(tagErr.Error()))
-			} else {
-				send("已为镜像补回标签 " + tagRef.ref)
-			}
+			tagTarget = tagRef.ref
 		}
 	}
 	// Another request can finish pulling while this one is in flight; Docker's unique name is the lock.
 	if err := clearFinishedSelfUpdateHelper(ctx, c, old); err != nil {
 		return err
 	}
+	applyArgs := []string{"--self-update", "apply", old.ID, ref}
+	if tagTarget != "" {
+		applyArgs = append(applyArgs, tagTarget)
+	}
 	helper, err := c.ContainerCreate(ctx, &container.Config{
 		Image: img.ID, User: "0", Entrypoint: []string{selfUpdateBinary},
-		Cmd:         []string{"--self-update", "apply", old.ID, ref},
+		Cmd:         applyArgs,
 		Env:         []string{"DOCKER_HOST=unix://" + selfUpdateSocketPath},
 		Labels:      map[string]string{selfUpdateHelperLabel: "helper", selfUpdateTargetLabel: old.ID},
 		Healthcheck: &container.HealthConfig{Test: []string{"NONE"}},
@@ -317,13 +319,21 @@ func (m *Manager) StartSelfUpdate(ctx context.Context, ref, registryUsername, re
 }
 
 // RunSelfUpdate is called before normal application startup, including from a bootstrap Compose service.
-// CLI: dockerman --self-update apply TARGET_FULL_ID IMAGE_REF.
+// CLI: dockerman --self-update apply TARGET_FULL_ID IMAGE_REF [TAG_REF].
 func RunSelfUpdate(args []string) error {
-	if len(args) != 3 || args[0] != "apply" || len(args[1]) != 64 || !selfUpdateContainerID.MatchString(args[1]) {
-		return errors.New("用法：dockerman --self-update apply TARGET_FULL_ID IMAGE_REF")
+	if (len(args) != 3 && len(args) != 4) || args[0] != "apply" || len(args[1]) != 64 || !selfUpdateContainerID.MatchString(args[1]) {
+		return errors.New("用法：dockerman --self-update apply TARGET_FULL_ID IMAGE_REF [TAG_REF]")
 	}
 	if _, err := selfUpdateImage(args[2]); err != nil {
 		return err
+	}
+	tag := ""
+	if len(args) == 4 {
+		tagRef, tagErr := normalizeImageReference(args[3])
+		if tagErr != nil || tagRef.pinned || tagRef.ref == "" {
+			return errors.New("自更新标签须为可移动的标签引用")
+		}
+		tag = tagRef.ref
 	}
 	c, err := client.NewClientWithOpts(client.FromEnv, client.WithAPIVersionNegotiation())
 	if err != nil {
@@ -336,7 +346,7 @@ func RunSelfUpdate(args []string) error {
 	}
 	ctx, cancel := context.WithTimeout(context.Background(), 180*time.Second)
 	defer cancel()
-	return runSelfUpdate(ctx, c, args[1], args[2], hostname, func(line string) { log.Print(line) })
+	return runSelfUpdate(ctx, c, args[1], args[2], tag, hostname, func(line string) { log.Print(line) })
 }
 
 func selfUpdateImage(ref string) (reference.Named, error) {
@@ -571,7 +581,7 @@ func selfUpdateConfigs(old types.ContainerJSON, ref, imageID string) (*container
 	return cfg, host, nets, nil
 }
 
-func runSelfUpdate(ctx context.Context, c *client.Client, targetID, ref, helperID string, emit func(string)) (err error) {
+func runSelfUpdate(ctx context.Context, c *client.Client, targetID, ref, tag, helperID string, emit func(string)) (err error) {
 	secrets := []string{}
 	defer func() {
 		if err != nil {
@@ -611,7 +621,16 @@ func runSelfUpdate(ctx context.Context, c *client.Client, targetID, ref, helperI
 	if img.ID != helper.Image {
 		return errors.New("目标镜像引用已变化或与运行 helper 不同，旧服务保持运行")
 	}
-	cfg, host, nets, err := selfUpdateConfigs(old, ref, img.ID)
+	imageRef := ref
+	if tag != "" {
+		if tagErr := c.ImageTag(ctx, img.ID, tag); tagErr != nil {
+			send("补回镜像标签失败：" + tagErr.Error())
+		} else {
+			send("已为镜像补回标签 " + tag)
+			imageRef = tag
+		}
+	}
+	cfg, host, nets, err := selfUpdateConfigs(old, imageRef, img.ID)
 	if err != nil {
 		return fmt.Errorf("复制原容器配置失败：%w", err)
 	}

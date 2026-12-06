@@ -516,7 +516,7 @@ func TestSelfUpdateInfoAndTargetBoundaries(t *testing.T) {
 			fake, c := newSelfUpdateDocker(t)
 			fake.addHelper()
 			mutate(fake.containers[selfUpdateOldID])
-			if err := runSelfUpdate(context.Background(), c, selfUpdateOldID, selfUpdateTestRef, selfUpdateHelperID[:12], nil); err == nil {
+			if err := runSelfUpdate(context.Background(), c, selfUpdateOldID, selfUpdateTestRef, "", selfUpdateHelperID[:12], nil); err == nil {
 				t.Fatal("accepted unsupported or foreign target")
 			}
 			for _, action := range fake.actions {
@@ -715,7 +715,7 @@ func TestSelfUpdateHelperIdentityAndImageBoundaries(t *testing.T) {
 			case "target-short-id":
 				target = target[:12]
 			}
-			if err := runSelfUpdate(context.Background(), cli, target, selfUpdateTestRef, selfUpdateHelperID[:12], nil); err == nil {
+			if err := runSelfUpdate(context.Background(), cli, target, selfUpdateTestRef, "", selfUpdateHelperID[:12], nil); err == nil {
 				t.Fatal("accepted wrong helper identity/image or ambiguous target")
 			}
 			for _, action := range f.actions {
@@ -730,7 +730,7 @@ func TestSelfUpdateHelperIdentityAndImageBoundaries(t *testing.T) {
 func TestSelfUpdateHelperCommitsOnlyAfterHealthy(t *testing.T) {
 	f, cli := newSelfUpdateDocker(t)
 	f.addHelper()
-	if err := runSelfUpdate(context.Background(), cli, selfUpdateOldID, selfUpdateTestRef, selfUpdateHelperID[:12], nil); err != nil {
+	if err := runSelfUpdate(context.Background(), cli, selfUpdateOldID, selfUpdateTestRef, "", selfUpdateHelperID[:12], nil); err != nil {
 		t.Fatal(err)
 	}
 	if f.containers[selfUpdateOldID] != nil || f.containers[selfUpdateNewID] == nil || !f.containers[selfUpdateNewID].State.Running || !f.healthSeen || f.volumeDrop {
@@ -766,7 +766,7 @@ func TestSelfUpdateHelperRollbackFailuresAndCanceledParent(t *testing.T) {
 				defer cancel()
 			}
 			var logs []string
-			err := runSelfUpdate(ctx, cli, selfUpdateOldID, selfUpdateTestRef, selfUpdateHelperID[:12], func(s string) { logs = append(logs, s) })
+			err := runSelfUpdate(ctx, cli, selfUpdateOldID, selfUpdateTestRef, "", selfUpdateHelperID[:12], func(s string) { logs = append(logs, s) })
 			if err == nil {
 				t.Fatal("failure unexpectedly committed")
 			}
@@ -791,7 +791,7 @@ func TestSelfUpdateRollbackDoesNotDeleteForeignContainer(t *testing.T) {
 	f, cli := newSelfUpdateDocker(t)
 	f.addHelper()
 	f.fail = "foreign"
-	if err := runSelfUpdate(context.Background(), cli, selfUpdateOldID, selfUpdateTestRef, selfUpdateHelperID[:12], nil); err == nil {
+	if err := runSelfUpdate(context.Background(), cli, selfUpdateOldID, selfUpdateTestRef, "", selfUpdateHelperID[:12], nil); err == nil {
 		t.Fatal("foreign replacement should require manual recovery")
 	}
 	if f.containers[selfUpdateNewID] == nil || !f.containers[selfUpdateOldID].State.Running || f.volumeDrop {
@@ -803,10 +803,38 @@ func TestSelfUpdateBackupRemoveFailureKeepsHealthyReplacement(t *testing.T) {
 	f, cli := newSelfUpdateDocker(t)
 	f.addHelper()
 	f.fail = "remove-backup"
-	if err := runSelfUpdate(context.Background(), cli, selfUpdateOldID, selfUpdateTestRef, selfUpdateHelperID[:12], nil); err != nil {
+	if err := runSelfUpdate(context.Background(), cli, selfUpdateOldID, selfUpdateTestRef, "", selfUpdateHelperID[:12], nil); err != nil {
 		t.Fatal(err)
 	}
 	if !f.containers[selfUpdateNewID].State.Running || f.containers[selfUpdateOldID].State.Running || f.containers[selfUpdateOldID].HostConfig.RestartPolicy.Name != container.RestartPolicyDisabled || f.volumeDrop {
 		t.Fatal("backup cleanup failure rolled back a healthy service or left an auto-restarting backup")
+	}
+}
+func TestSelfUpdateHelperTagsPulledImageBeforeSwap(t *testing.T) {
+	t.Setenv("DOCKERMAN_SELF_ID", "")
+	for _, mode := range []string{"tag_ok", "tag_fails"} {
+		t.Run(mode, func(t *testing.T) {
+			f, cli := newSelfUpdateDocker(t)
+			f.addHelper()
+			tag := "ghcr.io/team/dockerman:latest"
+			if mode == "tag_fails" {
+				f.fail = "tag"
+			}
+			var logs []string
+			err := runSelfUpdate(context.Background(), cli, selfUpdateOldID, selfUpdateTestRef, tag, selfUpdateHelperID, func(s string) { logs = append(logs, s) })
+			if err != nil {
+				t.Fatalf("tagging blocked the swap: %v", err)
+			}
+			if mode == "tag_ok" {
+				if f.tagRef != tag {
+					t.Fatalf("image was not tagged back: %q", f.tagRef)
+				}
+				if got := f.containers[selfUpdateNewID]; got == nil || got.Config.Image != tag {
+					t.Fatalf("replacement container does not reference the tag: %+v", got)
+				}
+			} else if !strings.Contains(strings.Join(logs, "\n"), "补回镜像标签失败") {
+				t.Fatal("tag failure was silent")
+			}
+		})
 	}
 }
