@@ -9,13 +9,13 @@
   flex-direction: column;
   gap: 12px;
   min-width: 0;
-  padding: 16px;
+  padding: 13px;
   border: 1px solid var(--border);
-  border-radius: var(--radius);
+  border-radius: var(--radius-sm);
   background: var(--surface);
-  transition: border-color .15s ease, box-shadow .15s ease;
+  transition: border-color .15s ease, background-color .15s ease;
 }
-.nav-card:hover { border-color: var(--border-strong); box-shadow: var(--shadow); }
+.nav-card:hover { border-color: var(--border-strong); background: var(--surface-2); }
 
 .nav-card-head {
   display: flex;
@@ -25,10 +25,10 @@
 }
 
 .nav-icon {
-  flex: 0 0 36px;
-  width: 36px;
-  height: 36px;
-  border-radius: 8px;
+  flex: 0 0 32px;
+  width: 32px;
+  height: 32px;
+  border-radius: var(--radius-sm);
   object-fit: cover;
   background: var(--surface-2);
 }
@@ -52,7 +52,7 @@
 .nav-card-title a {
   overflow: hidden;
   color: var(--text);
-  font-size: 16px;
+  font-size: 14px;
   font-weight: 600;
   text-decoration: none;
   text-overflow: ellipsis;
@@ -87,7 +87,7 @@
 .nav-port {
   padding: 2px 8px;
   border: 1px solid var(--border);
-  border-radius: 6px;
+  border-radius: var(--radius-xs);
   background: var(--surface-2);
   color: var(--muted);
   font-family: var(--mono);

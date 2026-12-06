@@ -1,47 +1,50 @@
 .compose-project-list {
   display: flex;
   flex-direction: column;
-  gap: 12px;
+  gap: 10px;
 }
 
 .compose-project-card {
   border: 1px solid var(--border);
-  border-radius: var(--radius);
+  border-radius: var(--radius-sm);
   background: var(--surface);
-  padding: 16px;
+  padding: 13px 14px;
   display: flex;
   flex-direction: column;
-  gap: 12px;
+  gap: 10px;
+  transition: border-color .14s;
 }
+
+.compose-project-card:hover { border-color: var(--border-strong); }
 
 .compose-project-head {
   display: flex;
   align-items: center;
-  gap: 10px;
+  gap: 8px;
   flex-wrap: wrap;
 }
 
 .compose-project-title {
   display: flex;
   align-items: center;
-  gap: 8px;
+  gap: 7px;
   min-width: 0;
   flex-wrap: wrap;
 }
-.compose-project-title > strong { font-size: 16px; font-weight: 650; }
+.compose-project-title > strong { font-size: 14px; font-weight: 600; letter-spacing: -.1px; }
 
 .compose-card-actions {
   margin-left: auto;
   display: flex;
   align-items: center;
-  gap: 6px;
+  gap: 4px;
   flex-wrap: wrap;
 }
 
 .compose-project-meta {
   display: flex;
   align-items: center;
-  gap: 10px;
+  gap: 9px;
   flex-wrap: wrap;
   font-size: 13px;
   color: var(--muted);
@@ -49,7 +52,7 @@
 
 .compose-containers {
   border-top: 1px solid var(--border);
-  padding-top: 10px;
+  padding-top: 8px;
 }
 
 .compose-container-group > summary,
@@ -60,7 +63,7 @@
   display: flex;
   align-items: center;
   gap: 6px;
-  padding: 4px 0;
+  padding: 3px 0;
   color: var(--muted);
   font-size: 13px;
   font-weight: 600;
@@ -74,54 +77,54 @@
   content: '▸';
   color: var(--muted);
   font-size: 13px;
-  width: 12px;
+  width: 11px;
   flex: none;
 }
 .compose-container-group[open] > summary::before,
 .compose-log-details[open] > summary::before { content: '▾'; }
 
 .compose-container {
-  padding: 10px 0;
+  padding: 8px 0;
   border-top: 1px solid var(--border);
   display: flex;
   flex-direction: column;
-  gap: 8px;
+  gap: 7px;
 }
 .compose-container:first-of-type { border-top: 0; }
 
 .compose-container-head {
   display: flex;
   align-items: center;
-  gap: 8px;
+  gap: 7px;
   flex-wrap: wrap;
 }
-.compose-container-head > strong { font-size: 15px; }
+.compose-container-head > strong { font-size: 13.5px; }
 
 .compose-container-info {
   margin: 0;
   display: grid;
-  grid-template-columns: repeat(auto-fit, minmax(170px, 1fr));
-  gap: 10px 16px;
+  grid-template-columns: repeat(auto-fit, minmax(160px, 1fr));
+  gap: 8px 14px;
   align-items: end;
 }
-.compose-container-info > div { display: flex; flex-direction: column; gap: 3px; min-width: 0; }
+.compose-container-info > div { display: flex; flex-direction: column; gap: 2px; min-width: 0; }
 .compose-container-info dt { font-size: 13px; color: var(--muted); }
-.compose-container-info dd { margin: 0; font-size: 15px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.compose-container-info dd { margin: 0; font-size: 13px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 
 .compose-resource-pair {
   display: flex;
   flex-direction: column;
-  gap: 4px;
+  gap: 3px;
   align-items: flex-start;
 }
 
 .compose-resource-pill {
   display: inline-flex;
   align-items: center;
-  gap: 6px;
-  padding: 2px 8px;
+  gap: 5px;
+  padding: 1px 7px;
   border: 1px solid var(--border);
-  border-radius: 6px;
+  border-radius: var(--radius-xs);
   background: var(--surface-2);
   font-size: 13px;
   color: var(--muted);
@@ -135,7 +138,7 @@
 .compose-port-list {
   display: flex;
   flex-direction: column;
-  gap: 2px;
+  gap: 1px;
   white-space: normal;
   overflow: visible;
   text-overflow: clip;
@@ -144,17 +147,17 @@
 .compose-console-grid {
   display: grid;
   grid-template-columns: repeat(2, minmax(0, 1fr));
-  gap: 16px;
+  gap: 14px;
   border-top: 1px solid var(--border);
-  padding-top: 12px;
+  padding-top: 10px;
 }
 
-.compose-console-column { min-width: 0; display: flex; flex-direction: column; gap: 6px; }
+.compose-console-column { min-width: 0; display: flex; flex-direction: column; gap: 5px; }
 
 .compose-console-head {
   display: flex;
   align-items: center;
-  gap: 8px;
+  gap: 7px;
   margin: 0;
   font-size: 13px;
   font-weight: 600;
@@ -170,10 +173,10 @@
 .compose-project-logs .log-body { margin: 0; }
 
 .compose-run-details .log-panel { margin-top: 0; border: 1px solid var(--border); border-radius: var(--radius-sm); background: var(--surface); }
-.compose-run-details .log-head { padding: 10px 12px; }
-.compose-run-details .log-meta { padding: 10px 12px; background: transparent; border-bottom: 1px solid var(--border); }
-.compose-run-details .log-body { padding: 12px; }
-.compose-run-details .log-note { padding: 8px 12px; }
+.compose-run-details .log-head { padding: 9px 11px; }
+.compose-run-details .log-meta { padding: 9px 11px; background: transparent; border-bottom: 1px solid var(--border); }
+.compose-run-details .log-body { padding: 11px; }
+.compose-run-details .log-note { padding: 7px 11px; }
 
 @media (max-width: 900px) {
   .compose-console-grid { grid-template-columns: 1fr; }

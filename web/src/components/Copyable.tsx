@@ -3,10 +3,11 @@ import { shortId } from '../lib'
 import { copyText } from './clipboard'
 import Icon from './Icon'
 
-export default function Copyable({ value, truncate = 0, label }: {
+export default function Copyable({ value, truncate = 0, label, display }: {
   value: string
   truncate?: number
   label?: string
+  display?: string
 }) {
   const [open, setOpen] = useState(false)
   const [copied, setCopied] = useState(false)
@@ -14,7 +15,7 @@ export default function Copyable({ value, truncate = 0, label }: {
   const [failed, setFailed] = useState(false)
   const timer = useRef(0)
   useEffect(() => () => window.clearTimeout(timer.current), [])
-  const display = truncate > 0 ? shortId(value, truncate) : value
+  const shown = display ?? (truncate > 0 ? shortId(value, truncate) : value)
   async function copy() {
     if (busy) return
     setBusy(true)
@@ -28,7 +29,7 @@ export default function Copyable({ value, truncate = 0, label }: {
   }
   return (
     <span className="copyable">
-      <code className="mono" title={value}>{display || '—'}</code>
+      <code className="mono" title={value}>{shown || '—'}</code>
       <button type="button" className="link-btn copy-btn" onClick={(e) => { e.stopPropagation(); void copy() }} disabled={busy || !value} aria-label={label ? `${label}：复制完整值` : '复制完整值'} aria-busy={busy}>
         <Icon name={copied ? 'check' : 'copy'} size={13} />{busy ? '复制中' : copied ? '已复制' : '复制'}
       </button>

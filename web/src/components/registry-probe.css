@@ -9,13 +9,13 @@
 .registry-probe-detail { flex: 1 1 120px; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .registry-add-row { display: flex; align-items: flex-start; gap: 8px; min-width: 0; }
 .registry-add-row > .field { flex: 1 1 auto; min-width: 0; }
-.registry-add-row > .btn { flex: 0 0 auto; margin-top: 25px; }
+.registry-add-row > .btn { flex: 0 0 auto; margin-top: 22px; }
 .registry-daemon-mirrors > .registry-probe-source { padding: 8px 10px; border: 1px solid var(--border); border-radius: var(--radius-sm); }
 .registry-daemon-mirrors > .registry-probe-source > .copyable { flex: 1 1 280px; min-width: 0; flex-wrap: wrap; }
 .registry-daemon-mirrors .copyable code { min-width: 0; overflow-wrap: anywhere; }
 .compose-page .compose-row-actions { flex-wrap: nowrap; gap: 4px; }
 .compose-page .compose-operation-row { display: flex; align-items: center; flex-wrap: wrap; gap: 6px; min-width: 0; margin-block: 12px; }
-.compose-page .compose-operation-row > .btn { padding: 7px 9px; min-height: 40px; }
+.compose-page .compose-operation-row > .btn { padding: 5px 9px; min-height: 32px; }
 @media (max-width: 680px) {
   .registry-settings .registry-probe-source > .registry-source-description { flex-basis: 180px; }
   .registry-settings .registry-probe-source > .registry-probe-result { flex: 1 1 100%; }

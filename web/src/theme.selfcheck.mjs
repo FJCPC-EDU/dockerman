@@ -19,8 +19,8 @@ assert.ok(bootstrap, 'prepaint bootstrap exists')
 assert.deepEqual(THEMES.map((theme) => theme.label), ['Ocean', 'GitHub', 'Nord', 'Dracula', 'Solarized'])
 assert.deepEqual(MODES.map((mode) => mode.id), ['light', 'dark', 'system'])
 assert.doesNotMatch(css, /gradient\(/)
-assert.match(css, /font: 17px\/1\.6/)
-assert.match(css, /--radius: 18px/)
+assert.match(css, /font: 14px\/1\.55/)
+assert.match(css, /--radius: 10px/)
 
 function prepaint(raw, systemDark, blocked = false) {
   const root = { dataset: {}, style: {} }
@@ -95,7 +95,7 @@ const app = readFileSync(new URL('App.tsx', import.meta.url), 'utf8')
 assert.match(app, /<Dashboard cacheKey=\{username\}/)
 assert.match(app, /const username = typeof status\?\.username === 'string' \? status\.username\.trim\(\) : ''/, 'missing account identity must disable cache, not use its display fallback')
 assert.ok((app.match(/clearDashboardCache\(/g) ?? []).length >= 4, 'logout/expired/failed auth clear cache')
-console.log(`THEME_SELFCHECK_PASS: five palettes × three modes; corrupt/blocked storage fallback; appearance-only persistence; bootstrap parity; ${pairs.length * 10} WCAG AA color pairs (minimum ${minimum.toFixed(2)}:1); input boundaries ≥3:1; captions ≥13px; 17px body; no hardcoded surface colors`)
+console.log(`THEME_SELFCHECK_PASS: five palettes × three modes; corrupt/blocked storage fallback; appearance-only persistence; bootstrap parity; ${pairs.length * 10} WCAG AA color pairs (minimum ${minimum.toFixed(2)}:1); input boundaries ≥3:1; captions ≥13px; 14px body; no hardcoded surface colors`)
 
 if (process.argv.includes('--browser')) {
   // Browser checks bundle only in memory and answer every API request with this local fixture.
@@ -119,7 +119,7 @@ if (process.argv.includes('--browser')) {
   async function geometry(page, label, width) {
     const sizes = await page.evaluate(() => ({ doc: document.documentElement.scrollWidth, body: document.body.scrollWidth, font: getComputedStyle(document.body).fontSize, dialogs: [...document.querySelectorAll('dialog[open]')].map((dialog) => { const rect = dialog.getBoundingClientRect(); return { left: rect.left, right: rect.right } }), small: [...document.querySelectorAll('body *')].filter((element) => element.getClientRects().length && [...element.childNodes].some((node) => node.nodeType === 3 && node.textContent.trim()) && parseFloat(getComputedStyle(element).fontSize) < 13).map((element) => element.className) }))
     assert.ok(sizes.doc <= width && sizes.body <= width, `${label} ${width}: document overflow ${JSON.stringify(sizes)}`)
-    assert.equal(sizes.font, '17px')
+    assert.equal(sizes.font, '14px')
     assert.deepEqual(sizes.small, [], `${label}: text below 13px`)
     for (const dialog of sizes.dialogs) assert.ok(dialog.left >= -1 && dialog.right <= width + 1, `${label}: dialog overflow`)
     return sizes

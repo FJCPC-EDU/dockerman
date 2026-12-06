@@ -9,7 +9,7 @@ button.update-tag:hover:not(:disabled) { outline: 1px solid var(--warn); }
 button.update-tag:focus-visible { outline: 2px solid var(--accent); outline-offset: 3px; }
 button.update-tag:disabled { cursor: default; opacity: .65; }
 .resource-meter { min-width: 0; }
-.resource-meter progress { display: block; width: 100%; height: 10px; margin: 12px 0; border: 0; border-radius: var(--radius-sm); overflow: hidden; background: var(--surface-2); accent-color: var(--accent); }
+.resource-meter progress { display: block; width: 100%; height: 6px; margin: 12px 0; border: 0; border-radius: var(--radius-sm); overflow: hidden; background: var(--surface-2); accent-color: var(--accent); }
 .resource-meter progress::-webkit-progress-bar { background: var(--surface-2); border-radius: var(--radius-sm); }
 .resource-meter progress::-webkit-progress-value { background: var(--accent); border-radius: var(--radius-sm); }
 .resource-meter progress::-moz-progress-bar { background: var(--accent); border-radius: var(--radius-sm); }
@@ -23,6 +23,6 @@ button.update-tag:disabled { cursor: default; opacity: .65; }
 .registry-source-option input { flex: 0 0 auto; margin-top: 3px; }
 .registry-source-option > span { min-width: 0; display: grid; gap: 4px; overflow-wrap: anywhere; }
 .registry-daemon dd { min-width: 0; overflow-wrap: anywhere; }
-.cleanup-object-details { margin: 14px 0; padding: 14px; border: 1px solid var(--border); border-radius: var(--radius); background: var(--surface-2); min-width: 0; }
+.cleanup-object-details { margin: 12px 0; padding: 12px; border: 1px solid var(--border); border-radius: var(--radius-sm); background: var(--surface-2); min-width: 0; }
 .cleanup-object-details .page-head { margin-bottom: 10px; }
 @media (max-width: 680px) { .scan-summary { gap: 12px; } .scan-summary > div { flex: 1 1 120px; } .cleanup-object-details { padding: 10px; } }

@@ -83,6 +83,7 @@ export default function App() {
   const username = typeof status?.username === 'string' ? status.username.trim() : ''
   const accountName = username || '账号名称未返回'
   const pageTitle = NAV_ITEMS.find((n) => n.to === location.pathname)?.label ?? '工作区'
+  const pageGroup = NAV.find((group) => group.items.some((item) => item.to === location.pathname))?.title ?? 'Docker 工作区'
 
   const refresh = useCallback(async () => {
     const request = ++authRequest.current
@@ -213,7 +214,7 @@ export default function App() {
       <div className="main-area">
         <header className="topbar">
           <button type="button" className="icon-btn nav-toggle" onClick={() => setNavOpen(true)} aria-label="打开导航菜单" aria-expanded={navOpen} aria-controls="mobile-navigation"><Icon name="menu" /></button>
-          <div className="topbar-title"><span className="eyebrow">Docker 工作区</span><strong>{pageTitle}</strong></div>
+          <div className="topbar-title"><span className="topbar-crumb">{pageGroup}</span><span className="topbar-sep" aria-hidden="true">/</span><strong>{pageTitle}</strong></div>
           <div className="topbar-actions">
             {updating && <button type="button" className="btn btn-secondary btn-sm update-indicator" onClick={() => setAccountOpen(true)}><Icon name="loader" size={15} className="is-spinning" /><span>更新检查中</span></button>}
             <ThemePicker />

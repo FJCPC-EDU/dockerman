@@ -35,8 +35,11 @@ function Sparkline({ samples, field, title, unit }: {
     <svg viewBox={`0 0 ${W} ${H}`} className="spark-svg" role="img" aria-label={`${title}真实时间采样，未知值断开连线`}>
       <path d={path} fill="none" stroke="var(--accent)" strokeWidth="1.8" strokeLinejoin="round" strokeLinecap="round" />
       {coords.map((p, i) => p && <circle key={`${p.at}-${i}`} cx={p.x} cy={p.y} r="1.6" fill="var(--accent)"><title>{fmtTime(p.at)} · {format(p.value)}</title></circle>)}
-    </svg><div className="spark-foot"><span>{vals.length} / {pts.length} 个有效采样</span><span>{unit}</span><span>{fmtTime(start)} → {fmtTime(pts[pts.length - 1].at)}</span></div>
+    </svg><div className="spark-foot"><span>{vals.length} / {pts.length} 有效点</span><span>{unit}</span><span>{fmtTime(start)} → {fmtTime(pts[pts.length - 1].at)}</span></div>
   </div>
+}
+function cores(v: number | null | undefined): string {
+  return typeof v === 'number' && Number.isFinite(v) ? v.toFixed(2) : '未知'
 }
 function StatCard({ label, value, hint }: { label: string; value: string; hint?: string }) {
   return <div className="stat-card"><div className="stat-label">{label}</div><div className="stat-value">{value}</div>{hint && <div className="stat-hint">{hint}</div>}</div>
@@ -91,7 +94,7 @@ export default function Dashboard({ cacheKey = '' }: { cacheKey?: string }) {
       </div>
       <div className="two-col">
         <section className="card-section"><h2>运行容器合计资源</h2><p className="callout callout-info">{st.scope || '运行容器合计（非宿主机整体）'}。JSON null 表示未知，不补 0；网络与 IO 是累计字节数，不是每秒速率。</p>{!st.available ? <StateBlock kind="empty" message="当前无可用统计；数值未知" /> : <div className="stat-grid">
-          <ResourceMeter label="CPU（宿主机基准）" percent={st.host_cpu_percent} hint={`已用 ${fmtNum(st.cpu_cores_used)} 核 / 宿主机 ${fmtNum(st.host_cpus)} 核；累计核基准 ${fmtPercent(st.cpu_percent)}`} /><ResourceMeter label="内存（宿主机基准）" percent={st.host_mem_percent} hint={`${fmtBytes(st.mem_bytes)} / 宿主机 ${fmtBytes(st.host_mem_bytes)}`} /><StatCard label="网络接收（累计）" value={fmtBytes(st.net_rx)} /><StatCard label="网络发送（累计）" value={fmtBytes(st.net_tx)} /><StatCard label="磁盘读取（累计）" value={fmtBytes(st.io_read)} /><StatCard label="磁盘写入（累计）" value={fmtBytes(st.io_write)} />
+          <ResourceMeter label="CPU（宿主机基准）" percent={st.host_cpu_percent} hint={`已用 ${cores(st.cpu_cores_used)} 核 / 宿主机 ${fmtNum(st.host_cpus)} 核；累计核基准 ${fmtPercent(st.cpu_percent)}`} /><ResourceMeter label="内存（宿主机基准）" percent={st.host_mem_percent} hint={`${fmtBytes(st.mem_bytes)} / 宿主机 ${fmtBytes(st.host_mem_bytes)}`} /><StatCard label="网络接收（累计）" value={fmtBytes(st.net_rx)} /><StatCard label="网络发送（累计）" value={fmtBytes(st.net_tx)} /><StatCard label="磁盘读取（累计）" value={fmtBytes(st.io_read)} /><StatCard label="磁盘写入（累计）" value={fmtBytes(st.io_write)} />
         </div>}</section>
         <section className="card-section"><h2>Docker 磁盘占用</h2><p className="callout callout-info">{dk.note || 'Docker 存储占用（非宿主机整个磁盘）'}；后端缓存最长 {DISK_REFRESH_MS / 1000} 秒。</p>{!dk.available ? <StateBlock kind="empty" message="Docker 磁盘占用明细未知" /> : <div className="stat-grid">
           <StatCard label="镜像" value={fmtBytes(dk.images_bytes)} /><StatCard label="容器可写层" value={fmtBytes(dk.containers_bytes)} /><StatCard label="数据卷" value={fmtBytes(dk.volumes_bytes)} /><StatCard label="构建缓存" value={fmtBytes(dk.build_cache_bytes)} /><StatCard label="可回收估算" value={fmtBytes(dk.reclaimable_bytes)} hint="不等于清理实际释放量" />

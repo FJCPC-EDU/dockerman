@@ -144,18 +144,18 @@ export default function Images() {
     { key: 'used', label: '被引用', options: [{ value: 'yes', label: '被容器引用' }, { value: 'no', label: '未使用' }], apply: (i, v) => v === 'yes' ? i.used : !i.used },
   ]
   const columns: Array<Column<ImageRow>> = [
-    { key: 'repo', title: '仓库 / 标签', render: (i) => i.repo_tags?.length ? <div className="cell-stack">{i.repo_tags.map((t) => <div className="repo-tag-line" key={t}><Copyable value={t} truncate={36} />{(i.repo_tags?.length ?? 0) > 1 && <button type="button" className="link-btn" disabled={deleteBusy || runActive} onClick={() => askRemoveTag(i, t)}>移除</button>}</div>)}</div> : <span className="tag tag-warning">无 tag</span>, sortValue: (i) => i.repo_tags?.[0] ?? '' },
-    { key: 'id', title: '镜像 ID', render: (i) => <Copyable value={i.id} truncate={16} label={i.short_id} /> },
-    { key: 'updates', title: '更新状态', render: (i) => <div className="cell-stack">{(i.repo_tags?.length ? i.repo_tags : ['']).map((ref) => {
+    { key: 'repo', title: '仓库 / 标签', width: '318px', render: (i) => i.repo_tags?.length ? <div className="cell-stack">{i.repo_tags.map((t) => <div className="repo-tag-line" key={t}><Copyable value={t} truncate={36} />{(i.repo_tags?.length ?? 0) > 1 && <button type="button" className="link-btn" disabled={deleteBusy || runActive} onClick={() => askRemoveTag(i, t)}>移除</button>}</div>)}</div> : <span className="tag tag-warning">无 tag</span>, sortValue: (i) => i.repo_tags?.[0] ?? '' },
+    { key: 'id', title: '镜像 ID', width: '168px', render: (i) => <span className="mono-id"><Copyable value={i.id} label={i.short_id} display={(i.id || '').replace(/^sha256:/, '').slice(0, 12)} /></span> },
+    { key: 'updates', title: '更新状态', width: '136px', render: (i) => <div className="cell-stack">{(i.repo_tags?.length ? i.repo_tags : ['']).map((ref) => {
       const result = findImageUpdate(i, ref, updates.data?.results ?? [])
       const state = imageUpdateLabel(result)
-      return <div className="image-update-line" key={ref || i.id}><span className={`tag tag-${state.tone}`} title={result?.error || (result?.checked_at ? `检查于 ${fmtTime(result.checked_at)}` : '尚无此引用与镜像 ID 的检查结果')}>{state.label}</span>{(i.repo_tags?.length ?? 0) > 1 && <span className="mono small">{ref}</span>}{result?.error && <span className="small text-danger">{result.error}</span>}</div>
+      return <div className="image-update-line" key={ref || i.id}><span className={`tag tag-${state.tone}`} title={result?.error || (result?.checked_at ? `检查于 ${fmtTime(result.checked_at)}` : '尚无此引用与镜像 ID 的检查结果')}>{state.label}</span>{(i.repo_tags?.length ?? 0) > 1 && <span className="mono small">{ref}</span>}{result?.error && <span className="small text-danger cell-sub" title={result.error}>{result.error}</span>}</div>
     })}</div> },
-    { key: 'size', title: '大小', render: (i) => fmtBytes(i.size), sortValue: (i) => i.size },
-    { key: 'created', title: '创建时间', render: (i) => fmtTime(i.created), sortValue: (i) => i.created },
-    { key: 'dangling', title: '悬空', render: (i) => <StatusTag value={i.dangling} label={i.dangling ? '是' : '否'} /> },
-    { key: 'used', title: '使用情况', render: (i) => <div className="cell-stack">{i.container_names?.length ? i.container_names.map((n) => <span className="tag tag-muted" key={n}>{n}</span>) : <span className="text-muted small">未使用</span>}</div> },
-    { key: 'actions', title: '操作', render: (i) => <div className="row-actions wrap"><button type="button" className="btn btn-danger btn-xs" disabled={deleteBusy || runActive} onClick={() => askDelete(i)}>删除</button></div> },
+    { key: 'size', title: '大小', width: '76px', render: (i) => <span className="cell-nowrap mono">{fmtBytes(i.size)}</span>, sortValue: (i) => i.size },
+    { key: 'created', title: '创建时间', width: '100px', render: (i) => <div className="cell-stack mono"><span className="cell-sub">{fmtTime(i.created).split(' ')[0]}</span><span className="cell-sub text-muted">{fmtTime(i.created).split(' ')[1] ?? ''}</span></div>, sortValue: (i) => i.created },
+    { key: 'dangling', title: '悬空', width: '62px', render: (i) => <StatusTag value={i.dangling} label={i.dangling ? '是' : '否'} /> },
+    { key: 'used', title: '使用情况', width: '96px', render: (i) => i.container_names?.length ? <span className="cell-nowrap" title={i.container_names.join('、')}>{i.container_names.length} 个容器</span> : <span className="text-muted">未使用</span> },
+    { key: 'actions', title: '操作', width: '72px', render: (i) => <div className="row-actions wrap"><button type="button" className="btn btn-danger btn-xs" disabled={deleteBusy || runActive} onClick={() => askDelete(i)}>删除</button></div> },
   ]
 
   return (
