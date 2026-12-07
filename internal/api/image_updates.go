@@ -135,7 +135,19 @@ func (s *Server) scanImageRefs(ctx context.Context) ([]string, error) {
 }
 
 func (s *Server) handleImageUpdates(w http.ResponseWriter, r *http.Request) {
-	writeJSON(w, http.StatusOK, s.updates.State())
+	state := s.updates.State()
+	// Results for references that no deployment and no local tag carries any more are history,
+	// not an actionable update badge (an old registry path after a migration can otherwise stay
+	// "可更新" forever). They keep living in the store; they just leave the panel payload.
+	kept := make([]docker.ImageUpdateResult, 0, len(state.Results))
+	for _, result := range state.Results {
+		if result.Tracked != nil && !*result.Tracked {
+			continue
+		}
+		kept = append(kept, result)
+	}
+	state.Results = kept
+	writeJSON(w, http.StatusOK, state)
 }
 
 func (s *Server) handleImageScan(w http.ResponseWriter, r *http.Request) {

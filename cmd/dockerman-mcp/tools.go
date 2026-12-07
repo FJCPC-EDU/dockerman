@@ -104,6 +104,13 @@ func toolList() []tool {
 			}),
 		},
 		{
+			Name:        "dockerman_scan_images",
+			Description: "立刻跑一轮镜像更新检查（不拉取、不部署），等扫描结束后返回完整结果。用于验收「某镜像是否被误报有更新」。",
+			InputSchema: schema(map[string]any{
+				"timeout_seconds": intProp("等待扫描结束的最长秒数", 600),
+			}),
+		},
+		{
 			Name:        "dockerman_pull_image",
 			Description: "拉取指定镜像（含 ghcr.io 等私有源，走 DockerMan 现有拉取逻辑与镜像源设置），默认等待拉取结束并返回镜像 ID 与日志摘要。",
 			InputSchema: schema(map[string]any{
@@ -361,6 +368,27 @@ func (s *server) callTool(ctx context.Context, name string, args map[string]any)
 			}
 		}
 		out["results"] = kept
+		return out, nil
+
+	case "dockerman_scan_images":
+		var start struct {
+			RunID int64 `json:"run_id"`
+		}
+		if err := s.api.call(ctx, http.MethodPost, "/api/images/scan", nil, &start); err != nil {
+			return nil, err
+		}
+		if start.RunID == 0 {
+			return nil, errors.New("DockerMan 未返回 run_id")
+		}
+		r, err := s.api.waitRun(ctx, start.RunID, time.Duration(intArg(args, "timeout_seconds", 600, 5, 3600))*time.Second)
+		if err != nil {
+			return map[string]any{"run": runSummary(r)}, err
+		}
+		var out map[string]any
+		if err := s.api.call(ctx, http.MethodGet, "/api/images/updates", nil, &out); err != nil {
+			return nil, err
+		}
+		out["run"] = runSummary(r)
 		return out, nil
 
 	case "dockerman_pull_image":

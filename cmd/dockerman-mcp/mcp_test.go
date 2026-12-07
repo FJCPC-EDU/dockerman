@@ -161,8 +161,17 @@ func TestInitializeAndToolList(t *testing.T) {
 	}
 	res, _ = s.handle(rpcRequest{ID: json.RawMessage(`2`), Method: "tools/list"})
 	tools := res.(map[string]any)["tools"].([]tool)
-	if len(tools) != 13 {
-		t.Fatalf("expected 13 tools, got %d", len(tools))
+	if len(tools) != 14 {
+		t.Fatalf("expected 14 tools, got %d", len(tools))
+	}
+	names := map[string]bool{}
+	for _, tl := range tools {
+		names[tl.Name] = true
+	}
+	for _, want := range []string{"dockerman_scan_images", "dockerman_deploy_compose"} {
+		if !names[want] {
+			t.Fatalf("missing tool %q", want)
+		}
 	}
 	for _, tl := range tools {
 		if !strings.HasPrefix(tl.Name, "dockerman_") || tl.Description == "" || tl.InputSchema["type"] != "object" {

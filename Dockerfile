@@ -11,7 +11,7 @@ RUN npm run build
 # ---- 阶段 2：Go 编译。modernc.org/sqlite 是纯 Go，CGO 必须关 ----
 FROM golang:1.23-alpine AS go-builder
 ENV GOPROXY=https://proxy.golang.org,direct
-ARG VERSION=0.8.3
+ARG VERSION=0.8.4
 ARG GIT_COMMIT=unknown
 WORKDIR /src
 COPY go.mod go.sum* ./

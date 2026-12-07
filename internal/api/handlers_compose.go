@@ -352,6 +352,11 @@ func (s *Server) handleComposeOp(w http.ResponseWriter, r *http.Request) {
 			return err
 		}
 		s.compose.NoteLastOp(ctx, dir, in.Op)
+		// up may switch the running image (tag moved, project edited); refresh the update flags
+		// here too, otherwise the panel keeps flagging a deployment that is already current.
+		if in.Op == "up" {
+			s.refreshProjectUpdates(ctx, dir, files, abs, emit)
+		}
 		return nil
 	})
 	if err != nil {

@@ -379,6 +379,33 @@ func TestScannerDedupeConcurrencyAndIncrementalResults(t *testing.T) {
 	}
 }
 
+func TestScannerMarksUntrackedReferences(t *testing.T) {
+	s := NewUpdateScanner(nil, newScannerDB(t))
+	live, err := normalizeImageReference("ghcr.io/new/app:latest")
+	if err != nil {
+		t.Fatal(err)
+	}
+	stale, err := normalizeImageReference("docker.io/old/app:latest")
+	if err != nil {
+		t.Fatal(err)
+	}
+	value := true
+	s.mu.Lock()
+	s.state.Results = []ImageUpdateResult{
+		{Ref: stale.ref, Status: "update", UpdateAvailable: &value, CheckedAt: 1},
+		{Ref: live.ref, Status: "current", UpdateAvailable: &value, CheckedAt: 1},
+	}
+	s.mu.Unlock()
+	s.markUntracked([]imageScanTarget{{key: live.ref, ref: live}})
+	state := s.State()
+	if got := scannerResult(t, state, stale.ref); got.Tracked == nil || *got.Tracked || got.Status != "update" || got.UpdateAvailable == nil || !*got.UpdateAvailable {
+		t.Fatalf("stale reference must be untracked but keep its history: %+v", got)
+	}
+	if got := scannerResult(t, state, live.ref); got.Tracked == nil || !*got.Tracked {
+		t.Fatalf("scanned reference must stay tracked: %+v", got)
+	}
+}
+
 func TestScannerPrivateFailureDoesNotBecomeCurrent(t *testing.T) {
 	var private atomic.Bool
 	platform, _ := engineRegistryPlatform("linux", "amd64")

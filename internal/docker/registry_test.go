@@ -194,6 +194,48 @@ func TestRegistryMultiArchitectureUsesConfigNotListDigest(t *testing.T) {
 	}
 }
 
+func TestRegistryIndexWithoutAMD64IsAnExplicitError(t *testing.T) {
+	doc := registryManifestDocument{SchemaVersion: 2, MediaType: ociIndex}
+	images := map[string]registryTestImage{}
+	for _, platform := range []registryPlatform{{OS: "linux", Architecture: "arm64", Variant: "v8"}, {OS: "linux", Architecture: "arm", Variant: "v7"}} {
+		img := makeRegistryTestImage(t, platform, platform.Architecture)
+		images[img.digest] = img
+		doc.Manifests = append(doc.Manifests, registryDescriptor{MediaType: ociManifest, Digest: img.digest, Size: int64(len(img.manifest)), Platform: platform})
+	}
+	doc.Manifests = append(doc.Manifests, registryDescriptor{MediaType: ociManifest, Digest: "sha256:" + strings.Repeat("f", 64), Size: 50, Platform: registryPlatform{OS: "unknown", Architecture: "unknown"}})
+	index, _ := json.Marshal(doc)
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if strings.HasSuffix(r.URL.Path, "/latest") {
+			writeRegistryTestBody(w, ociIndex, index)
+			return
+		}
+		for _, img := range images {
+			if strings.HasSuffix(r.URL.Path, "/manifests/"+img.digest) {
+				writeRegistryTestBody(w, ociManifest, img.manifest)
+				return
+			}
+			if strings.HasSuffix(r.URL.Path, "/blobs/"+img.configID) {
+				writeRegistryTestBody(w, ociConfig, img.config)
+				return
+			}
+		}
+		w.WriteHeader(http.StatusNotFound)
+	}))
+	defer server.Close()
+	c := registryTestClient(t)
+	platform, err := engineRegistryPlatform("linux", "x86_64")
+	if err != nil {
+		t.Fatal(err)
+	}
+	got, err := c.resolveRoute(context.Background(), registryTestRoute(t, server), platform)
+	if err == nil || !strings.Contains(err.Error(), "no manifest for Docker Engine platform") {
+		t.Fatalf("missing amd64 must be an explicit error, got identity=%+v err=%v", got, err)
+	}
+	if got.imageID != "" || got.manifestDigest != "" {
+		t.Fatalf("partial identity returned on error: %+v", got)
+	}
+}
+
 func TestRegistryBearerAuthenticationAndPrivateUnknown(t *testing.T) {
 	platform, _ := engineRegistryPlatform("linux", "x86_64")
 	img := makeRegistryTestImage(t, platform, "auth")

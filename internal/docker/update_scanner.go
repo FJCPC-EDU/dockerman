@@ -29,6 +29,7 @@ type ImageUpdateResult struct {
 	RemoteImageID   string `json:"remote_image_id"`
 	UpdateAvailable *bool  `json:"update_available"`
 	Status          string `json:"status"`
+	Tracked         *bool  `json:"tracked"`
 	CheckedAt       int64  `json:"checked_at"`
 	Error           string `json:"error"`
 }
@@ -513,6 +514,25 @@ func addContainerSource(sources map[string]map[string]bool, ref, id string) {
 	sources[ref][id] = true
 }
 
+// markUntracked flags cached results for references no Compose project declares and no local tag
+// carries any more (an old registry path after a migration, a removed service). They stay in the
+// history, but the panel must not count them as an update the user can act on.
+func (s *UpdateScanner) markUntracked(targets []imageScanTarget) {
+	if len(targets) >= maxScanRefs {
+		return // truncated inventory: absence is not proof the reference is gone
+	}
+	live := make(map[string]bool, len(targets))
+	for _, target := range targets {
+		live[target.key] = true
+	}
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	for i := range s.state.Results {
+		tracked := live[s.state.Results[i].Ref]
+		s.state.Results[i].Tracked = &tracked
+	}
+}
+
 func (s *UpdateScanner) scanTargets(ctx context.Context, c *client.Client, extraRefs []string) ([]imageScanTarget, error) {
 	if len(extraRefs) > maxScanRefs {
 		return nil, errors.New("at most 2000 extra image references per scan")
@@ -702,6 +722,9 @@ func (s *UpdateScanner) scan(ctx context.Context, extraRefs []string, onlyRefere
 	if targets == nil && inventoryErr != nil {
 		return inventoryErr
 	}
+	if !onlyReferences {
+		s.markUntracked(targets)
+	}
 	settings := s.RegistrySettings()
 	registry, err := newRegistryClient(settings)
 	if err != nil {
@@ -724,6 +747,8 @@ func (s *UpdateScanner) scan(ctx context.Context, extraRefs []string, onlyRefere
 			defer workers.Done()
 			for target := range jobs {
 				result := checkImageUpdate(ctx, c, registry, settings, platform, platformErr, target)
+				tracked := true
+				result.Tracked = &tracked
 				s.mu.Lock()
 				s.putResultLocked(result)
 				s.mu.Unlock()

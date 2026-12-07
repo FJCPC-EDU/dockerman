@@ -66,30 +66,36 @@ func (s *Server) updateProject(ctx context.Context, dir string, files compose.Fi
 	if err := s.upPulledProject(ctx, files, abs, emit); err != nil {
 		return err
 	}
-	// The deployment succeeded; ancillary inspection failures must not masquerade as rollback.
+	s.refreshProjectUpdates(ctx, dir, files, abs, emit)
+	cleanCtx, cancel := context.WithTimeout(ctx, 20*time.Second)
+	defer cancel()
+	s.docker.RemoveReplacedImages(cleanCtx, previous, emit)
+	return nil
+}
+
+// refreshProjectUpdates re-reads the Compose image set and rescans it, so the panel never keeps
+// showing an update flag that the deployment just consumed. Ancillary failures only clear the
+// cached project images; they never fail a deployment that already succeeded.
+func (s *Server) refreshProjectUpdates(ctx context.Context, dir string, files compose.Files, abs string, emit func(string)) {
 	s.invalidateProjectImages(dir)
 	s.projectRefsMu.RLock()
 	version := s.projectRefsVersion
 	s.projectRefsMu.RUnlock()
 	refs, err := projectImages(ctx, files, abs)
 	if err != nil {
-		emit("更新成功；重新解析项目镜像未完成：" + common.Redact(err.Error()))
-	} else {
-		s.projectRefsMu.Lock()
-		if version == s.projectRefsVersion {
-			s.projectRefs[dir] = projectImageRefs{Refs: refs}
-		}
-		s.projectRefsMu.Unlock()
-		checkCtx, cancel := context.WithTimeout(ctx, 45*time.Second)
-		if err := s.updates.RefreshReferences(checkCtx, refs, emit); err != nil {
-			// A timed-out scan gate must not expose the previous deployment's update flag.
-			s.invalidateProjectImages(dir)
-			emit("更新成功；镜像状态复查未完成：" + common.Redact(err.Error()))
-		}
-		cancel()
+		emit("部署成功；重新解析项目镜像未完成：" + common.Redact(err.Error()))
+		return
 	}
-	cleanCtx, cancel := context.WithTimeout(ctx, 20*time.Second)
+	s.projectRefsMu.Lock()
+	if version == s.projectRefsVersion {
+		s.projectRefs[dir] = projectImageRefs{Refs: refs}
+	}
+	s.projectRefsMu.Unlock()
+	checkCtx, cancel := context.WithTimeout(ctx, 45*time.Second)
 	defer cancel()
-	s.docker.RemoveReplacedImages(cleanCtx, previous, emit)
-	return nil
+	if err := s.updates.RefreshReferences(checkCtx, refs, emit); err != nil {
+		// A timed-out scan gate must not expose the previous deployment's update flag.
+		s.invalidateProjectImages(dir)
+		emit("部署成功；镜像状态复查未完成：" + common.Redact(err.Error()))
+	}
 }

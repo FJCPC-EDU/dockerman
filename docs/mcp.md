@@ -40,6 +40,7 @@ echo '{"jsonrpc":"2.0","id":1,"method":"initialize","params":{"protocolVersion":
 | `dockerman_container_action` | 启动 / 停止 / 重启（不提供删除） |
 | `dockerman_list_images` | 本地镜像与占用情况 |
 | `dockerman_image_updates` | 镜像远程更新检查结果（不拉取） |
+| `dockerman_scan_images` | 立刻跑一轮更新检查并等扫描结束，返回完整结果 |
 | `dockerman_pull_image` | 拉取镜像（含 ghcr 私有源），默认等到结束并回读镜像 ID |
 | `dockerman_list_compose_projects` | Compose 项目列表（项目名 = 目录名） |
 | `dockerman_deploy_compose` | **核心**：对项目执行 pull → up -d，完成后回读版本、提交、每服务镜像、容器健康 |

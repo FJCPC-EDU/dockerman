@@ -2,6 +2,7 @@
 
 # DockerMan
 
+**v0.8.4** 修镜像更新误报：检测口径统一为平台 config digest——远端先取 index/manifest 再按 linux/amd64 选 child 取 `config.digest`，本地取 `docker image inspect .Id`，并补齐「index 里没有 amd64 必须明确报错」的用例；Compose 的 up/更新部署成功后立刻复查该项目的镜像状态，不再保留部署前的旧标记；面板不再显示已不被任何项目或本地标签引用的历史记录（如迁移前的旧 registry 引用）。新增 MCP 工具 `dockerman_scan_images` 触发并等待一轮扫描。
 **v0.8.3** 新增 MCP 服务：`cmd/dockerman-mcp` 把现有 `/api` 薄封装成 13 个 MCP 工具（拉镜像、部署 Compose 项目、容器启停、镜像/容器查询、自更新检查与执行），让 Agent 能把新镜像直接更新上线；登录沿用管理员账号换 Cookie + CSRF，密码只从环境变量/密钥库读取。用法见 [docs/mcp.md](docs/mcp.md)。
 
 **v0.8.2** 标签补回交给更新助手：拉取按不可变摘要进行，Docker 只写 RepoDigest 不写 RepoTag，所以运行镜像本来永远没有标签。现在把用户填写的引用（如 `ghcr.io/wjma-git/dockerman:latest`）作为参数传给更新助手，由助手在换容器前给新镜像打回标签，新容器的镜像字段也写成这个可读引用；标签逻辑因此始终与即将运行的版本一致，不会出现"上一版代码修下一版问题"的错位。
