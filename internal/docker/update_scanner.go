@@ -507,11 +507,18 @@ type imageScanTarget struct {
 	extra   bool
 }
 
-func addContainerSource(sources map[string]map[string]bool, ref, id string) {
+func addContainerSource(sources map[string]map[string]bool, running map[string]map[string]bool, ref, id string, isRunning bool) {
 	if sources[ref] == nil {
 		sources[ref] = map[string]bool{}
 	}
 	sources[ref][id] = true
+	if !isRunning {
+		return
+	}
+	if running[ref] == nil {
+		running[ref] = map[string]bool{}
+	}
+	running[ref][id] = true
 }
 
 // markUntracked flags cached results for references no Compose project declares and no local tag
@@ -571,6 +578,7 @@ func (s *UpdateScanner) scanTargets(ctx context.Context, c *client.Client, extra
 	}
 	containers, containerErr := s.dm.ListContainers(ctx)
 	sources := map[string]map[string]bool{}
+	running := map[string]map[string]bool{}
 	missing := map[string]bool{}
 	for key, target := range targets {
 		if target.extra && target.imageID == "" {
@@ -580,7 +588,7 @@ func (s *UpdateScanner) scanTargets(ctx context.Context, c *client.Client, extra
 	for _, row := range containers {
 		configured, refErr := normalizeImageReference(row.Image)
 		if refErr == nil {
-			addContainerSource(sources, configured.ref, row.ImageID)
+			addContainerSource(sources, running, configured.ref, row.ImageID, row.State == "running")
 		}
 		// Docker replaces summary.Image with the old ID when a configured tag is moved or removed.
 		needsInspect := refErr != nil && len(targets) > 0
@@ -602,12 +610,18 @@ func (s *UpdateScanner) scanTargets(ctx context.Context, c *client.Client, extra
 			continue
 		}
 		if configured, err := normalizeImageReference(actual.Config.Image); err == nil {
-			addContainerSource(sources, configured.ref, actual.Image)
+			addContainerSource(sources, running, configured.ref, actual.Image, row.State == "running")
 		}
 	}
 	out := make([]imageScanTarget, 0, len(targets))
 	for key, target := range targets {
-		if ids := sources[key]; len(ids) == 1 {
+		ids := sources[key]
+		// A stopped container still pins the old image after a redeploy (the self-update helper
+		// does exactly that), so the running container alone decides which image is current.
+		if len(ids) > 1 && len(running[key]) == 1 {
+			ids = running[key]
+		}
+		if len(ids) == 1 {
 			for id := range ids {
 				target.imageID = id
 				if !validSHA256(id) {

@@ -238,7 +238,7 @@ func TestScannerActualContainerImageIDAndMissingComposeTags(t *testing.T) {
 		}
 	}))
 	defer server.Close()
-	for _, source := range []string{"tag-new-container-old", "tag-new-container-summary-id", "local-tag-new-container-summary-id", "summary-id-inspect-failed", "deleted-tag-summary-ref", "deleted-tag-container-config", "ambiguous-containers", "ambiguous-container-summary-ids", "local-inspect-digest", "invalid-container-id"} {
+	for _, source := range []string{"tag-new-container-old", "tag-new-container-summary-id", "local-tag-new-container-summary-id", "summary-id-inspect-failed", "deleted-tag-summary-ref", "deleted-tag-container-config", "ambiguous-containers", "ambiguous-container-summary-ids", "running-container-beats-stopped-helper", "local-inspect-digest", "invalid-container-id"} {
 		t.Run(source, func(t *testing.T) {
 			f, m := newScannerDocker(t)
 			extra := []string{"alpine"}
@@ -270,6 +270,10 @@ func TestScannerActualContainerImageIDAndMissingComposeTags(t *testing.T) {
 			case "ambiguous-containers":
 				f.images = []image.Summary{{ID: remote.configID, RepoTags: []string{"alpine:latest"}}}
 				f.containers = []types.Container{{ID: "app", Image: "alpine", ImageID: oldID}, {ID: "app2", Image: "alpine:latest", ImageID: remote.configID}}
+			case "running-container-beats-stopped-helper":
+				// The self-update helper stays behind as an exited container on the previous image.
+				f.images = []image.Summary{{ID: remote.configID, RepoTags: []string{"alpine:latest"}}, {ID: oldID}}
+				f.containers = []types.Container{{ID: "helper", Image: "alpine:latest", ImageID: oldID, State: "exited"}, {ID: "app", Image: "alpine:latest", ImageID: remote.configID, State: "running"}}
 			case "invalid-container-id":
 				f.images = []image.Summary{{ID: remote.configID, RepoTags: []string{"alpine:latest"}}}
 				f.containers = []types.Container{{ID: "app", Image: "alpine:latest", ImageID: "broken-id"}}
@@ -302,6 +306,10 @@ func TestScannerActualContainerImageIDAndMissingComposeTags(t *testing.T) {
 			case "local-inspect-digest":
 				if got.Status != "pinned" || got.UpdateAvailable != nil || got.ImageID != oldID {
 					t.Fatalf("digest pin was compared/identity lost %+v", got)
+				}
+			case "running-container-beats-stopped-helper":
+				if got.Status != "current" || got.ImageID != remote.configID || got.UpdateAvailable == nil || *got.UpdateAvailable {
+					t.Fatalf("stopped helper container shadowed the running image %+v", got)
 				}
 			default:
 				if got.Status != "update" || got.ImageID != oldID || got.RemoteImageID != remote.configID || got.UpdateAvailable == nil || !*got.UpdateAvailable {
@@ -664,7 +672,7 @@ func TestScannerMirrorPullOrderConfigVerificationAndRetag(t *testing.T) {
 					f.containerJSON["app"] = types.ContainerJSON{ContainerJSONBase: &types.ContainerJSONBase{ID: "app", Image: oldID}, Config: &container.Config{Image: "alpine:latest"}}
 				}
 				if mode == "ambiguous-container-summary-ids" {
-					f.containers = append(f.containers, types.Container{ID: "app2", Image: "alpine:latest", ImageID: img.configID})
+					f.containers = append(f.containers, types.Container{ID: "app2", Image: "alpine:latest", ImageID: img.configID, State: "running"})
 				}
 			}
 			f.mu.Unlock()
