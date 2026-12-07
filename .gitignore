@@ -1,6 +1,7 @@
 /data/
 /toolchain/
 /.toolchain/
+/bin/
 .env
 .env.*
 *.db

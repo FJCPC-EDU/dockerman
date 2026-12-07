@@ -2,6 +2,8 @@
 
 # DockerMan
 
+**v0.8.3** 新增 MCP 服务：`cmd/dockerman-mcp` 把现有 `/api` 薄封装成 13 个 MCP 工具（拉镜像、部署 Compose 项目、容器启停、镜像/容器查询、自更新检查与执行），让 Agent 能把新镜像直接更新上线；登录沿用管理员账号换 Cookie + CSRF，密码只从环境变量/密钥库读取。用法见 [docs/mcp.md](docs/mcp.md)。
+
 **v0.8.2** 标签补回交给更新助手：拉取按不可变摘要进行，Docker 只写 RepoDigest 不写 RepoTag，所以运行镜像本来永远没有标签。现在把用户填写的引用（如 `ghcr.io/wjma-git/dockerman:latest`）作为参数传给更新助手，由助手在换容器前给新镜像打回标签，新容器的镜像字段也写成这个可读引用；标签逻辑因此始终与即将运行的版本一致，不会出现"上一版代码修下一版问题"的错位。
 
 **v0.8.1** 无标签镜像不再删不掉：自更新拉取后把用户配置的标签（如 `ghcr.io/wjma-git/dockerman:latest`）补回到新镜像上，运行镜像不再是一行没有标签的记录；仍被容器引用的镜像删除时直接拒绝并点名容器（`镜像仍被容器引用（dockerman、dockerman-self-update）`），不再抛出 Docker 的英文 conflict；镜像页对这类行显示「无标签 · 使用中」并收起删除按钮。
