@@ -32,7 +32,7 @@ func composeOpArgs(op string, tail int) ([]string, bool) {
 		return []string{"restart"}, true
 	case "down":
 		return []string{"down"}, true
-	case "clean":
+	case "clean", "delete":
 		return []string{"down", "--rmi", "all", "--volumes", "--remove-orphans"}, true
 	case "ps":
 		return []string{"ps"}, true
@@ -52,6 +52,30 @@ func (s *Server) handleProjects(w http.ResponseWriter, r *http.Request) {
 		list = []compose.Project{}
 	}
 	writeJSON(w, http.StatusOK, map[string]any{"root": s.compose.Root, "projects": list})
+}
+
+func (s *Server) handleProjectCreate(w http.ResponseWriter, r *http.Request) {
+	var in struct {
+		Name    string `json:"name"`
+		Content string `json:"content"`
+	}
+	if err := decode(r, &in); err != nil {
+		fail(w, http.StatusBadRequest, err.Error())
+		return
+	}
+	unlock, ok := s.lockResource("compose_create", in.Name)
+	if !ok {
+		fail(w, http.StatusConflict, "该项目已有操作正在执行")
+		return
+	}
+	defer unlock()
+	project, err := s.compose.Create(r.Context(), strings.TrimSpace(in.Name), in.Content)
+	if err != nil {
+		fail(w, http.StatusBadRequest, err.Error())
+		return
+	}
+	s.invalidateProjectImages(project.Dir)
+	writeJSON(w, http.StatusCreated, map[string]any{"project": project})
 }
 
 func (s *Server) handleProjectDetail(w http.ResponseWriter, r *http.Request) {
@@ -294,8 +318,9 @@ func (s *Server) handleComposePS(w http.ResponseWriter, r *http.Request) {
 
 func (s *Server) handleComposeOp(w http.ResponseWriter, r *http.Request) {
 	var in struct {
-		Op   string `json:"op"`
-		Tail int    `json:"tail"`
+		Op      string `json:"op"`
+		Tail    int    `json:"tail"`
+		Confirm bool   `json:"confirm"`
 	}
 	if err := decode(r, &in); err != nil {
 		fail(w, http.StatusBadRequest, err.Error())
@@ -303,6 +328,10 @@ func (s *Server) handleComposeOp(w http.ResponseWriter, r *http.Request) {
 	}
 	if !validComposeOp(in.Op) {
 		fail(w, http.StatusBadRequest, "未知 Compose 操作："+in.Op)
+		return
+	}
+	if (in.Op == "clean" || in.Op == "delete") && !in.Confirm {
+		fail(w, http.StatusBadRequest, "清理或删除项目必须明确确认")
 		return
 	}
 	dir := r.PathValue("dir")
@@ -338,9 +367,8 @@ func (s *Server) handleComposeOp(w http.ResponseWriter, r *http.Request) {
 			if in.Op == "down" {
 				emit("down 默认保留卷与项目目录，不附加 --volumes / --remove-orphans")
 			}
-			if in.Op == "clean" {
-				emit("清理：停止并删除本项目的容器与网络，同时删除项目声明的数据卷、容器匿名卷与全部镜像。")
-				emit("保留：项目目录与 compose 文件；宿主机 bind 挂载里的文件不会被删除。")
+			if in.Op == "clean" || in.Op == "delete" {
+				emit("移除本项目容器、Compose 网络、声明卷及项目镜像；宿主机 bind mount 数据不会删除。")
 			}
 			args, ok := composeOpArgs(in.Op, tail)
 			if !ok {
@@ -350,6 +378,13 @@ func (s *Server) handleComposeOp(w http.ResponseWriter, r *http.Request) {
 		}
 		if err != nil {
 			return err
+		}
+		if in.Op == "delete" {
+			if err := os.RemoveAll(abs); err != nil {
+				return fmt.Errorf("运行资源已移除，但项目目录删除失败：%w", err)
+			}
+			emit("Compose 项目目录已删除：" + abs)
+			return nil
 		}
 		s.compose.NoteLastOp(ctx, dir, in.Op)
 		// up may switch the running image (tag moved, project edited); refresh the update flags
@@ -368,7 +403,7 @@ func (s *Server) handleComposeOp(w http.ResponseWriter, r *http.Request) {
 
 func validComposeOp(op string) bool {
 	switch op {
-	case "config", "up", "start", "stop", "restart", "pull", "update", "down", "clean", "ps", "logs":
+	case "config", "up", "start", "stop", "restart", "pull", "update", "down", "clean", "delete", "ps", "logs":
 		return true
 	}
 	return false

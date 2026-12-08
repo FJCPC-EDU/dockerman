@@ -1,3 +1,4 @@
+import { useEffect, useState } from 'react'
 import { Modal } from './Modal'
 
 export interface ConfirmSpec {
@@ -15,6 +16,8 @@ export default function ConfirmDialog({ spec, busy, onCancel, onConfirm }: {
   onCancel: () => void
   onConfirm: () => void
 }) {
+  const [acknowledged, setAcknowledged] = useState(false)
+  useEffect(() => { setAcknowledged(false) }, [spec?.title])
   return (
     <Modal
       open={spec !== null}
@@ -24,8 +27,8 @@ export default function ConfirmDialog({ spec, busy, onCancel, onConfirm }: {
       footer={
         <>
           <button type="button" className="btn btn-secondary" onClick={onCancel} disabled={busy}>取消</button>
-          <button type="button" className="btn btn-danger" onClick={onConfirm} disabled={busy} aria-busy={busy}>
-            {busy ? '处理中…' : spec?.confirmLabel ?? '确认执行'}
+          <button type="button" className="btn btn-danger" onClick={() => { if (spec?.deletesData && !acknowledged) setAcknowledged(true); else onConfirm() }} disabled={busy} aria-busy={busy}>
+            {busy ? '处理中…' : spec?.deletesData && !acknowledged ? '我已阅读影响，继续确认' : spec?.confirmLabel ?? '确认执行'}
           </button>
         </>
       }

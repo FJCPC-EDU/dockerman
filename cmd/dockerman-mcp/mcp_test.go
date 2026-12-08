@@ -59,6 +59,7 @@ func fakeDockerMan(t *testing.T) *httptest.Server {
 	mux.HandleFunc("GET /api/health/ready", func(w http.ResponseWriter, r *http.Request) {
 		_, _ = w.Write([]byte(`{"ready":true,"checks":[{"name":"docker","ok":true}]}`))
 	})
+	mux.HandleFunc("GET /api/mcp/settings", guard(func(w http.ResponseWriter, r *http.Request) { _, _ = w.Write([]byte(`{"enabled":true}`)) }))
 	mux.HandleFunc("GET /api/system", guard(func(w http.ResponseWriter, r *http.Request) {
 		_, _ = w.Write([]byte(`{"version":"0.8.2","commit":"abc123","self_update":{"current_image":"ghcr.io/wjma-git/dockerman:latest"}}`))
 	}))
@@ -161,8 +162,8 @@ func TestInitializeAndToolList(t *testing.T) {
 	}
 	res, _ = s.handle(rpcRequest{ID: json.RawMessage(`2`), Method: "tools/list"})
 	tools := res.(map[string]any)["tools"].([]tool)
-	if len(tools) != 14 {
-		t.Fatalf("expected 14 tools, got %d", len(tools))
+	if len(tools) != 18 {
+		t.Fatalf("expected 18 tools, got %d", len(tools))
 	}
 	names := map[string]bool{}
 	for _, tl := range tools {

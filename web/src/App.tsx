@@ -24,6 +24,8 @@ import Volumes from './pages/Volumes'
 import Ports from './pages/Ports'
 import Cleanup from './pages/Cleanup'
 import Notify from './pages/Notify'
+import MCPSettings from './pages/MCPSettings'
+import HostFiles from './pages/HostFiles'
 
 interface NavItem { to: string; label: string; icon: IconName; end?: boolean }
 interface NavGroup { title: string; items: NavItem[] }
@@ -46,6 +48,8 @@ const NAV: NavGroup[] = [
   { title: '运维与设置', items: [
     { to: '/cleanup', label: '空间清理', icon: 'cleanup' },
     { to: '/notify', label: '通知设置', icon: 'notify' },
+    { to: '/mcp', label: 'MCP 设置', icon: 'key' },
+    { to: '/host-files', label: '宿主机文件', icon: 'folder' },
   ] },
 ]
 
@@ -235,6 +239,8 @@ export default function App() {
             <Route path="/ports" element={<Ports />} />
             <Route path="/cleanup" element={<Cleanup />} />
             <Route path="/notify" element={<Notify />} />
+            <Route path="/mcp" element={<MCPSettings />} />
+            <Route path="/host-files" element={<HostFiles />} />
             <Route path="/forbidden" element={<Forbidden />} />
             <Route path="*" element={<NotFound />} />
           </Routes>

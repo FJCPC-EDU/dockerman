@@ -2,6 +2,7 @@
 
 # DockerMan
 
+**v0.8.6** MCP 扩展至 18 个工具。Compose 项目支持新建、彻底删除和保留配置的资源清理；容器文件支持 multipart 流式上传（最大 1 GiB）；新增受限于已挂载 Compose 根目录的宿主机文件浏览/上传/下载，以及 MCP 工具目录与启停设置。
 **v0.8.5** 同一引用被多个容器指向时以「运行中」的容器为准：自更新助手这类已退出的旧容器继续挂着上一版镜像，过去会让 `dockerman` 自身的更新检查掉进「maps to multiple current container image IDs」的 unknown；现在只有运行中的容器决定当前镜像，仍有两个运行中容器指向不同镜像时才判 unknown。
 **v0.8.4** 修镜像更新误报：检测口径统一为平台 config digest——远端先取 index/manifest 再按 linux/amd64 选 child 取 `config.digest`，本地取 `docker image inspect .Id`，并补齐「index 里没有 amd64 必须明确报错」的用例；Compose 的 up/更新部署成功后立刻复查该项目的镜像状态，不再保留部署前的旧标记；面板不再显示已不被任何项目或本地标签引用的历史记录（如迁移前的旧 registry 引用）。新增 MCP 工具 `dockerman_scan_images` 触发并等待一轮扫描。
 **v0.8.3** 新增 MCP 服务：`cmd/dockerman-mcp` 把现有 `/api` 薄封装成 13 个 MCP 工具（拉镜像、部署 Compose 项目、容器启停、镜像/容器查询、自更新检查与执行），让 Agent 能把新镜像直接更新上线；登录沿用管理员账号换 Cookie + CSRF，密码只从环境变量/密钥库读取。用法见 [docs/mcp.md](docs/mcp.md)。

@@ -48,7 +48,7 @@ export function isComposeRunTerminal(run: Run, context: ComposeRunContext | null
 
 const QUICK_OPS = [
   { op: 'edit', label: '编辑' },
-  { op: 'down', label: '删除' },
+  { op: 'delete', label: '删除项目' },
   { op: 'clean', label: '清理' },
   { op: 'up', label: '启动' },
   { op: 'stop', label: '停止' },
@@ -68,6 +68,10 @@ export default function Compose() {
   const lastRuns = useComposeLastRuns()
   const [selfUpdateDir, setSelfUpdateDir] = useState<string | null>(null)
   const [scanBusy, setScanBusy] = useState(false)
+  const [createOpen, setCreateOpen] = useState(false)
+  const [createName, setCreateName] = useState('')
+  const [createContent, setCreateContent] = useState('')
+  const [createBusy, setCreateBusy] = useState(false)
   const [editingFile, setEditingFile] = useState<string | null>(null)
   const [fileView, setFileView] = useState<FileView | null>(null)
   const [content, setContent] = useState('')
@@ -195,6 +199,17 @@ export default function Compose() {
   }
   function closeEditor() { if (!fileBusy) discardDraft(clearEditor) }
 
+  async function createProject() {
+    if (createBusy || !createName.trim()) return
+    setCreateBusy(true)
+    try {
+      await api.post('/api/compose/projects', { name: createName.trim(), content: createContent })
+      setCreateOpen(false); setCreateName(''); setCreateContent('')
+      refreshProjects(); notify('Compose 项目已创建', 'success')
+    } catch (e) { notify(e instanceof Error ? e.message : '创建失败', 'error') }
+    finally { setCreateBusy(false) }
+  }
+
   async function scan() {
     if (scanBusy) return
     setScanBusy(true)
@@ -277,7 +292,7 @@ export default function Compose() {
     try {
       if (operation === 'update' && !await readUpdateTarget(dir)) return
       if (id !== opRequest.current || !alive.current) return
-      const r = await api.post<RunIdResp>(`/api/compose/projects/${seg(dir)}/op`, { op: operation, tail: 200 })
+      const r = await api.post<RunIdResp>(`/api/compose/projects/${seg(dir)}/op`, { op: operation, tail: 200, confirm: operation === 'delete' || operation === 'clean' })
       if (id !== opRequest.current || !alive.current) return
       if (!Number.isSafeInteger(r?.run_id) || r.run_id <= 0) throw new Error('操作提交回执缺少有效 run_id，请刷新列表确认实际状态')
       lastRuns.setLatest(dir, r.run_id)
@@ -293,13 +308,13 @@ export default function Compose() {
     if (self && action !== 'edit') { notify('DockerMan 自身项目请使用账户面板的更新入口；其它操作已禁用', 'warning'); return }
     if (action === 'edit') { startEdit(p); return }
     const label = QUICK_OPS.find((o) => o.op === action)?.label || action
-    if (action === 'down') {
-      setConfirm({ title: '移除 Compose 项目容器', objects: [`项目 ${p.files?.project || p.dir}`], impact: '停止并移除该项目的容器和网络，容器可写层将丢失；默认保留数据卷、镜像与项目目录。', deletesData: true, confirmLabel: '确认删除' })
-      setConfirmAction(() => () => void op(p.dir, 'down', label))
+    if (action === 'delete') {
+      setConfirm({ title: '彻底删除 Compose 项目', objects: [`项目 ${p.files?.project || p.dir}`, '项目容器、网络、声明卷、匿名卷和项目镜像', p.path || p.dir], impact: '执行 Compose down --rmi all --volumes --remove-orphans，并删除项目目录及其配置。bind mount 指向的宿主机数据目录保留。', deletesData: true, confirmLabel: '彻底删除项目', extra: '项目配置和命名卷会永久删除；请确认重要数据已备份。' })
+      setConfirmAction(() => () => void op(p.dir, 'delete', label))
       return
     }
     if (action === 'clean') {
-      setConfirm({ title: '清理项目运行资源', objects: [`项目 ${p.files?.project || p.dir}`, '全部服务容器与项目网络', '项目声明的命名数据卷与容器匿名卷', '全部镜像（含基础镜像）'], impact: '停止并删除该项目除 Compose 配置外的全部运行资源，数据卷内的数据一并删除且无法恢复。镜像、项目目录与 Compose 文件会被删除；宿主机 bind 挂载里的文件不会被删除。', deletesData: true, confirmLabel: '确认清理', extra: '下次启动会从镜像仓库重新拉取并创建空数据卷，请确认已备份需要保留的数据。' })
+      setConfirm({ title: '清理项目镜像与数据卷', objects: [`项目 ${p.files?.project || p.dir}`, '项目声明的数据卷、匿名卷和服务镜像'], impact: '停止并移除项目容器和网络，删除 Compose 声明卷及该项目镜像；项目目录、Compose 配置及宿主机 bind mount 数据保留。', deletesData: true, confirmLabel: '确认清理', extra: '卷内数据会删除；后续启动需重新拉取镜像并创建空卷。' })
       setConfirmAction(() => () => void op(p.dir, 'clean', label))
       return
     }
@@ -347,7 +362,7 @@ export default function Compose() {
           {self && <span className="tag tag-warning">DockerMan 自身</span>}
         </div>
         <div className="compose-card-actions" role="group" aria-label={`${p.files?.project || p.dir} 操作`}>
-          {QUICK_OPS.map((o) => <button key={o.op} type="button" className={`btn btn-xs ${o.op === 'down' || o.op === 'clean' ? 'btn-danger' : o.op === 'update' ? 'btn-primary' : 'btn-secondary'}`} disabled={busy || (o.op !== 'edit' && self)} title={self && o.op !== 'edit' ? 'DockerMan 自身项目已禁用' : undefined} onClick={() => askOp(p, o.op)}>{o.label}</button>)}
+          {QUICK_OPS.map((o) => <button key={o.op} type="button" className={`btn btn-xs ${o.op === 'delete' || o.op === 'clean' ? 'btn-danger' : o.op === 'update' ? 'btn-primary' : 'btn-secondary'}`} disabled={busy || (o.op !== 'edit' && self)} title={self && o.op !== 'edit' ? 'DockerMan 自身项目已禁用' : undefined} onClick={() => askOp(p, o.op)}>{o.label}</button>)}
         </div>
       </div>
       <div className="compose-project-meta"><CopyText value={p.path || p.dir} className="compose-path" mono /> <span className="text-muted small">服务 {fmtNum(p.running)}/{fmtNum(p.total)} · 最近操作 {p.last_op || '—'}</span></div>
@@ -367,8 +382,9 @@ export default function Compose() {
   return (
     <div className="page-body compose-page">
       <div className="page-head">
-        <div><h1>Compose 项目</h1><p className="text-muted">项目根目录：<CopyText value={list.data?.root ?? '—'} mono />。保存配置 ≠ 部署；删除仅移除容器，保留数据卷与项目目录；清理会连同数据卷一起删除。</p></div>
+        <div><h1>Compose 项目</h1><p className="text-muted">项目根目录：<CopyText value={list.data?.root ?? '—'} mono />。保存配置 ≠ 部署；删除会彻底移除项目目录与运行资源；清理仅移除项目镜像和数据卷并保留配置目录。</p></div>
         <div className="head-actions">
+          <button type="button" className="btn btn-primary btn-sm" onClick={() => setCreateOpen(true)}>新建项目</button>
           <button type="button" className="btn btn-secondary btn-sm" disabled={list.loading || scanBusy} onClick={refreshProjects}>刷新列表</button>
           <button type="button" className="btn btn-primary btn-sm" disabled={scanBusy || list.loading} onClick={() => void scan()}>{scanBusy ? '扫描中…' : '重新扫描'}</button>
         </div>
@@ -383,7 +399,14 @@ export default function Compose() {
         </div></div>
         {list.error ? <StateBlock kind={classifyError(list.error) ?? 'error'} message={list.error.message} onRetry={refreshProjects} /> : list.loading && !list.data ? <StateBlock kind="loading" /> : filteredProjects.length ? <div className="compose-project-list">{filteredProjects.map(projectCard)}</div> : <StateBlock kind="empty" message={projects.length ? '当前筛选下没有项目，切换到「全部」查看' : '未发现 Compose 项目，可重新扫描'} />}
       </section>
-      <Modal open={editingFile !== null} title={`编辑文件 · ${editingFile ?? ''}`} onClose={closeEditor} wide footer={<>
+      <Modal open={createOpen} title="新建 Compose 项目" onClose={() => { if (!createBusy) setCreateOpen(false) }} footer={<>
+        <button type="button" className="btn btn-secondary" disabled={createBusy} onClick={() => setCreateOpen(false)}>取消</button>
+        <button type="button" className="btn btn-primary" disabled={createBusy || !createName.trim()} onClick={() => void createProject()}>{createBusy ? '创建中…' : '创建项目'}</button>
+      </>}>
+        <Field label="项目名" hint="根目录下一级目录名；仅字母、数字、下划线、连字符，最长 64 位" htmlFor="compose-project-name"><input id="compose-project-name" className="input" value={createName} onChange={(e) => setCreateName(e.target.value)} autoFocus /></Field>
+        <Field label="Compose 内容" hint="留空时创建 nginx:alpine 空白服务模板；创建后可编辑" htmlFor="compose-project-content"><textarea id="compose-project-content" className="input mono code-editor" rows={12} value={createContent} onChange={(e) => setCreateContent(e.target.value)} spellCheck={false} placeholder={'services:\n  app:\n    image: nginx:alpine'} /></Field>
+      </Modal>
+      <Modal open={editingFile !== null} title={`编辑文件 · ${editingFile ?? ''}`}  onClose={closeEditor} wide footer={<>
         <button type="button" className="btn btn-secondary" disabled={fileBusy} onClick={closeEditor}>关闭</button>
         {fileView?.sensitive && <button type="button" className="btn btn-secondary" disabled={fileBusy || dirty} title={dirty ? '先保存当前编辑，再切换敏感内容可见性' : undefined} onClick={() => void toggleReveal()}>{reveal ? '隐藏敏感内容' : '显示敏感内容（reveal=1）'}</button>}
         <button type="button" className="btn btn-primary" disabled={!canSave} onClick={() => void saveFile()}>{fileBusy ? '处理中…' : '保存（仅配置，未部署）'}</button>

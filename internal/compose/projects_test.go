@@ -77,6 +77,30 @@ func TestConfigureSelection(t *testing.T) {
 	}
 }
 
+func TestCreateProject(t *testing.T) {
+	ms, root := newProjectStore(t)
+	ctx := context.Background()
+	p, err := ms.Create(ctx, "new_stack", "services:\n  web:\n    image: nginx:alpine\n")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if p.Dir != "new_stack" || p.Path != filepath.Join(root, "new_stack") {
+		t.Fatalf("unexpected project: %+v", p)
+	}
+	if got, err := os.ReadFile(filepath.Join(root, "new_stack", "docker-compose.yml")); err != nil || string(got) != "services:\n  web:\n    image: nginx:alpine\n" {
+		t.Fatalf("compose file=%q err=%v", got, err)
+	}
+	if _, err := ms.Create(ctx, "new_stack", "services: {}\n"); err == nil {
+		t.Fatal("existing directory must be rejected")
+	}
+	if _, err := ms.Create(ctx, "../escape", "services: {}\n"); err == nil {
+		t.Fatal("traversal name must be rejected")
+	}
+	if _, err := ms.Create(ctx, "bad", "services: [\n"); err == nil {
+		t.Fatal("invalid YAML must be rejected")
+	}
+}
+
 func TestSelectionSingleMain(t *testing.T) {
 	ms, root := newProjectStore(t)
 	ctx := context.Background()

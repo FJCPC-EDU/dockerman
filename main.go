@@ -103,7 +103,7 @@ func main() {
 		Addr:              addr,
 		Handler:           mux,
 		ReadHeaderTimeout: 10 * time.Second,
-		ReadTimeout:       30 * time.Second,
+		ReadTimeout:       30 * time.Minute,
 		IdleTimeout:       60 * time.Second,
 	}
 	go func() {

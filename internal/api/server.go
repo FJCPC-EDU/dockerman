@@ -121,6 +121,7 @@ func (s *Server) Routes(mux *http.ServeMux) {
 	mux.HandleFunc("POST /api/runs/{id}/cancel", g(s.handleRunCancel))
 
 	mux.HandleFunc("GET /api/compose/projects", g(s.handleProjects))
+	mux.HandleFunc("POST /api/compose/projects", g(s.handleProjectCreate))
 	mux.HandleFunc("POST /api/compose/scan", g(s.handleProjects))
 	mux.HandleFunc("GET /api/compose/projects/{dir}", g(s.handleProjectDetail))
 	mux.HandleFunc("POST /api/compose/projects/{dir}/configure", g(s.handleConfigure))
@@ -154,6 +155,11 @@ func (s *Server) Routes(mux *http.ServeMux) {
 	mux.HandleFunc("PUT /api/docker/settings", g(s.handleDockerSettingsPut))
 	mux.HandleFunc("POST /api/docker/settings/test", g(s.handleRegistryProbe))
 
+	mux.HandleFunc("GET /api/host/files", g(s.handleHostFiles))
+	mux.HandleFunc("GET /api/host/file", g(s.handleHostFileDownload))
+	mux.HandleFunc("POST /api/host/files/upload", g(s.handleHostFileUpload))
+	mux.HandleFunc("GET /api/mcp/settings", g(s.handleMCPSettings))
+	mux.HandleFunc("PUT /api/mcp/settings", g(s.handleMCPSettingsPut))
 	mux.HandleFunc("GET /api/navigation", g(s.handleNavigation))
 	mux.HandleFunc("PUT /api/navigation", g(s.handleNavigationPut))
 

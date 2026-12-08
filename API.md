@@ -60,6 +60,7 @@ status 取值：`running|success|failure|canceled|interrupted`。
 ## Compose
 `dir` 为项目目录名（相对根，URL 编码）。
 - `GET /api/compose/projects` → `{root:string, projects:[Project]}`
+- `POST /api/compose/projects` body `{name,content?}` → `{project:Project}`；创建根目录下一级项目并写 Compose YAML
   `Project` = `{dir,path,files:Files,services:number,status,issue,last_op,running,total}`
   `Files` = `{mains:[],overrides:[],selected:[],profile:[],project:string}`
   status: `running|stopped|partial|unknown|needs_selection|error`
@@ -71,11 +72,20 @@ status 取值：`running|success|failure|canceled|interrupted`。
 - `PUT /api/compose/projects/{dir}/file` body `{name,content,baseHash}` → `{hash,backup}`（保存≠部署）
 - `GET /api/compose/projects/{dir}/backups` → `{backups:[string]}`
 - `POST /api/compose/projects/{dir}/restore` body `{backup}` → `{ok:true}`
-- `POST /api/compose/projects/{dir}/op` body `{op, tail?:number}` → `{run_id:number}`
-  op: `config|up|start|stop|restart|pull|update|down|ps|logs`
+- `POST /api/compose/projects/{dir}/op` body `{op, tail?:number, confirm?:boolean}` → `{run_id:number}`；clean/delete 要求 confirm=true，delete 在 Compose 资源清理任务成功后移除项目目录。clean 保留项目配置目录。
+  op: `config|up|start|stop|restart|pull|update|down|clean|delete|ps|logs`
   （up=部署 `up -d`；update=先 pull 再 `up -d --pull never`，成功后重查并持久刷新镜像更新状态，再非强制回收无引用的旧 ImageID；复查/回收失败写警告而不回滚成功部署；down 默认保留卷）
 - `GET /api/compose/projects/{dir}/logs?tail=` → `{text:string}`（命令失败返回非2xx，即使已有部分输出）
 - `GET /api/compose/projects/{dir}/ps` → `{services:[{name,image,state,status}],text:string}`（真实 `ps --all --format json`，兼容 JSON 数组和逐行 JSON）
+
+## MCP 设置
+- `GET /api/mcp/settings` → `{enabled:boolean}`（未配置默认 true）
+- `PUT /api/mcp/settings` body `{enabled:boolean}` → `{enabled:boolean}`
+
+## 宿主机挂载目录文件
+- `GET /api/host/files?path=` → `{root,path,entries:[{name,path,is_dir,size}]}`
+- `GET /api/host/file?path=` 下载；`POST /api/host/files/upload` multipart 字段 `path` 与 `file`
+- 访问根限定在已挂载的 Compose 根目录；宿主机 `/` 和其他未挂载目录不在容器可见范围。
 
 ## 容器
 - `GET /api/containers` → `{connected:bool, error:string, containers:[ContainerRow]}`

@@ -316,6 +316,54 @@ func validProjectName(s string) bool {
 	return true
 }
 
+// Create creates one direct-child project and its primary compose file.
+func (m *ManagerStore) Create(ctx context.Context, name, content string) (Project, error) {
+	if !validProjectName(name) {
+		return Project{}, errors.New("项目目录名不合法：仅允许 1-64 位字母、数字、下划线和连字符")
+	}
+	if strings.TrimSpace(content) == "" {
+		content = "services:\n  app:\n    image: nginx:alpine\n"
+	}
+	if err := validateYAML([]byte(content)); err != nil {
+		return Project{}, fmt.Errorf("Compose YAML 无效：%w", err)
+	}
+	if err := os.Mkdir(filepath.Join(m.Root, name), 0755); err != nil {
+		if os.IsExist(err) {
+			return Project{}, errors.New("项目目录已存在")
+		}
+		return Project{}, err
+	}
+	created := filepath.Join(m.Root, name)
+	ok := false
+	defer func() {
+		if !ok {
+			_ = os.RemoveAll(created)
+		}
+	}()
+	file, err := os.OpenFile(filepath.Join(created, "docker-compose.yml"), os.O_WRONLY|os.O_CREATE|os.O_EXCL, 0644)
+	if err != nil {
+		return Project{}, err
+	}
+	if _, err = file.WriteString(content); err == nil {
+		err = file.Sync()
+	}
+	closeErr := file.Close()
+	if err != nil {
+		return Project{}, err
+	}
+	if closeErr != nil {
+		return Project{}, closeErr
+	}
+	ok = true
+	files := Files{Mains: []string{"docker-compose.yml"}, Overrides: []string{}, Selected: []string{"docker-compose.yml"}, Profile: []string{}, Project: name}
+	if err := m.saveMeta(name, files); err != nil {
+		_ = os.RemoveAll(created)
+		return Project{}, err
+	}
+	m.db.Audit(ctx, "admin", "compose.create", name, "success")
+	return Project{Dir: name, Path: created, Files: files, Status: "stopped"}, nil
+}
+
 // Selection returns the confirmed files or a clear error (never silently guesses).
 func (m *ManagerStore) Selection(ctx context.Context, dir string) (Files, string, error) {
 	abs, err := m.ProjectDir(dir)

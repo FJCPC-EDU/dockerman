@@ -8,6 +8,7 @@ import (
 	"net/url"
 	"os"
 	"sort"
+	"strconv"
 	"strings"
 	"time"
 )
@@ -25,8 +26,12 @@ func schema(props map[string]any, required ...string) map[string]any {
 	}
 	return out
 }
-func strProp(desc string) map[string]any  { return map[string]any{"type": "string", "description": desc} }
-func boolProp(desc string) map[string]any { return map[string]any{"type": "boolean", "description": desc} }
+func strProp(desc string) map[string]any {
+	return map[string]any{"type": "string", "description": desc}
+}
+func boolProp(desc string) map[string]any {
+	return map[string]any{"type": "boolean", "description": desc}
+}
 func intProp(desc string, def int) map[string]any {
 	return map[string]any{"type": "integer", "description": desc, "default": def}
 }
@@ -90,6 +95,21 @@ func toolList() []tool {
 			}, "container", "action"),
 		},
 		{
+			Name:        "dockerman_container_logs",
+			Description: "读取容器最近日志行。",
+			InputSchema: schema(map[string]any{"container": strProp("容器 ID 或名称"), "tail": intProp("日志行数", 200)}, "container"),
+		},
+		{
+			Name:        "dockerman_container_stats",
+			Description: "读取容器 CPU、内存、网络和 I/O 统计。",
+			InputSchema: schema(map[string]any{"container": strProp("容器 ID 或名称")}, "container"),
+		},
+		{
+			Name:        "dockerman_container_exec",
+			Description: "在容器内执行命令并返回输出（DockerMan 受保护容器沿用服务端保护规则）。",
+			InputSchema: schema(map[string]any{"container": strProp("容器 ID 或名称"), "command": strProp("容器内命令"), "timeout_seconds": intProp("超时秒数", 60)}, "container", "command"),
+		},
+		{
 			Name:        "dockerman_list_images",
 			Description: "列出本地镜像（引用、镜像 ID、大小、是否被容器使用）。",
 			InputSchema: schema(map[string]any{
@@ -120,6 +140,11 @@ func toolList() []tool {
 			}, "ref"),
 		},
 		{
+			Name:        "dockerman_create_compose_project",
+			Description: "在 Compose 根目录新建项目并写入 docker-compose.yml。",
+			InputSchema: schema(map[string]any{"name": strProp("项目目录名"), "content": strProp("Compose YAML；空字符串创建默认 nginx 模板")}, "name"),
+		},
+		{
 			Name:        "dockerman_list_compose_projects",
 			Description: "列出 Compose 项目（目录名、文件组合、服务数、运行状态）。项目名即目录名，部署时用它。",
 			InputSchema: schema(map[string]any{}),
@@ -138,7 +163,8 @@ func toolList() []tool {
 			Description: "对 Compose 项目执行其他操作：up（部署不拉取）、start/stop/restart、pull（只拉取）、down（保留卷）、ps/logs/config。",
 			InputSchema: schema(map[string]any{
 				"project":         strProp("Compose 项目目录名"),
-				"action":          enumProp("要执行的操作", "up", "start", "stop", "restart", "pull", "down", "ps", "logs", "config"),
+				"action":          enumProp("要执行的操作", "up", "start", "stop", "restart", "pull", "down", "clean", "delete", "ps", "logs", "config"),
+				"confirm":         boolProp("执行 clean/delete 时必须显式 true；会删除项目数据"),
 				"tail":            intProp("logs 的尾部行数", 200),
 				"timeout_seconds": intProp("等待执行的最长秒数", 600),
 			}, "project", "action"),
@@ -210,8 +236,8 @@ func runSummary(r run) map[string]any {
 	}
 }
 
-func (s *server) startComposeOp(ctx context.Context, project, op string, tail int) (int64, error) {
-	body := map[string]any{"op": op}
+func (s *server) startComposeOp(ctx context.Context, project, op string, tail int, confirm bool) (int64, error) {
+	body := map[string]any{"op": op, "confirm": confirm}
 	if tail > 0 {
 		body["tail"] = tail
 	}
@@ -257,6 +283,17 @@ func registryBody(body map[string]any) {
 }
 
 func (s *server) callTool(ctx context.Context, name string, args map[string]any) (any, error) {
+	if name != "dockerman_status" {
+		var settings struct {
+			Enabled bool `json:"enabled"`
+		}
+		if err := s.api.call(ctx, http.MethodGet, "/api/mcp/settings", nil, &settings); err != nil {
+			return nil, err
+		}
+		if !settings.Enabled {
+			return nil, errors.New("DockerMan MCP 已在面板设置中停用")
+		}
+	}
 	switch name {
 	case "dockerman_status":
 		var health, ready, system map[string]any
@@ -330,6 +367,38 @@ func (s *server) callTool(ctx context.Context, name string, args map[string]any)
 			}
 		}
 		return map[string]any{"ok": true, "action": action, "note": "容器已执行操作，但列表里未找到它（可能已退出或被移除）"}, nil
+
+	case "dockerman_container_logs":
+		id := strArg(args, "container")
+		if id == "" {
+			return nil, errors.New("缺少 container 参数")
+		}
+		var out map[string]any
+		if err := s.api.call(ctx, http.MethodGet, "/api/containers/"+url.PathEscape(id)+"/logs?tail="+strconv.Itoa(intArg(args, "tail", 200, 1, 2000)), nil, &out); err != nil {
+			return nil, err
+		}
+		return out, nil
+	case "dockerman_container_stats":
+		id := strArg(args, "container")
+		if id == "" {
+			return nil, errors.New("缺少 container 参数")
+		}
+		var out map[string]any
+		if err := s.api.call(ctx, http.MethodGet, "/api/containers/"+url.PathEscape(id)+"/stats", nil, &out); err != nil {
+			return nil, err
+		}
+		return out, nil
+	case "dockerman_container_exec":
+		id, command := strArg(args, "container"), strArg(args, "command")
+		if id == "" || command == "" {
+			return nil, errors.New("缺少 container 或 command 参数")
+		}
+		var out map[string]any
+		body := map[string]any{"command": command, "timeout_seconds": intArg(args, "timeout_seconds", 60, 1, 900)}
+		if err := s.api.call(ctx, http.MethodPost, "/api/containers/"+url.PathEscape(id)+"/exec", body, &out); err != nil {
+			return nil, err
+		}
+		return out, nil
 
 	case "dockerman_list_images":
 		var out map[string]any
@@ -452,6 +521,17 @@ func (s *server) callTool(ctx context.Context, name string, args map[string]any)
 		}
 		return result, nil
 
+	case "dockerman_create_compose_project":
+		name := strArg(args, "name")
+		if name == "" {
+			return nil, errors.New("缺少 name 参数")
+		}
+		var out map[string]any
+		if err := s.api.call(ctx, http.MethodPost, "/api/compose/projects", map[string]any{"name": name, "content": strArg(args, "content")}, &out); err != nil {
+			return nil, err
+		}
+		return out, nil
+
 	case "dockerman_list_compose_projects":
 		var out map[string]any
 		if err := s.api.call(ctx, http.MethodGet, "/api/compose/projects", nil, &out); err != nil {
@@ -474,7 +554,10 @@ func (s *server) callTool(ctx context.Context, name string, args map[string]any)
 			return nil, fmt.Errorf("action %q 不是 DockerMan 支持的 Compose 操作", action)
 		}
 		tail := intArg(args, "tail", 200, 1, 2000)
-		runID, err := s.startComposeOp(ctx, project, action, tail)
+		if (action == "clean" || action == "delete") && !boolArg(args, "confirm", false) {
+			return nil, errors.New("clean/delete 需要明确传 confirm=true")
+		}
+		runID, err := s.startComposeOp(ctx, project, action, tail, boolArg(args, "confirm", false))
 		if err != nil {
 			return nil, err
 		}

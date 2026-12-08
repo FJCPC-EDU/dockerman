@@ -23,8 +23,9 @@ import (
 const (
 	// ContainerFileMaxBytes is also enforced by the HTTP layer. Base64 expands
 	// the request, so keep the decoded ceiling explicit and modest.
-	ContainerFileMaxBytes = 4 << 20
-	containerPathTimeout  = 30 * time.Second
+	ContainerFileMaxBytes   = 4 << 20
+	ContainerUploadMaxBytes = 1 << 30
+	containerPathTimeout    = 30 * time.Second
 )
 
 type ContainerFileEntry struct {
@@ -333,38 +334,44 @@ func (m *Manager) ReadContainerFile(ctx context.Context, id, p string) (Containe
 }
 
 func (m *Manager) WriteContainerFile(ctx context.Context, id, p string, data []byte) error {
+	return m.WriteContainerFileReader(ctx, id, p, int64(len(data)), bytes.NewReader(data))
+}
+
+func (m *Manager) WriteContainerFileReader(ctx context.Context, id, p string, size int64, src io.Reader) error {
 	c, err := m.raw()
 	if err != nil {
 		return err
 	}
-	if len(data) > ContainerFileMaxBytes {
-		return fmt.Errorf("文件超过 %d MiB 上限", ContainerFileMaxBytes>>20)
+	if size < 0 || size > ContainerUploadMaxBytes {
+		return fmt.Errorf("文件超过 %d MiB 上限", ContainerUploadMaxBytes>>20)
 	}
 	p = containerPath(p)
 	if p == "/" {
 		return errors.New("路径不能是根目录")
 	}
-	var buf bytes.Buffer
-	tw := tar.NewWriter(&buf)
-	hdr := &tar.Header{
-		Typeflag: tar.TypeReg,
-		Name:     path.Base(p),
-		Mode:     0644,
-		Size:     int64(len(data)),
-		ModTime:  time.Now(),
-	}
-	if err := tw.WriteHeader(hdr); err != nil {
-		return err
-	}
-	if _, err := tw.Write(data); err != nil {
-		return err
-	}
-	if err := tw.Close(); err != nil {
-		return err
-	}
-	ctx, cancel := context.WithTimeout(ctx, containerPathTimeout)
+	pr, pw := io.Pipe()
+	ctx, cancel := context.WithTimeout(ctx, 30*time.Minute)
 	defer cancel()
-	return c.CopyToContainer(ctx, id, path.Dir(p), &buf, container.CopyToContainerOptions{})
+	writeErr := make(chan error, 1)
+	go func() {
+		tw := tar.NewWriter(pw)
+		err := tw.WriteHeader(&tar.Header{Typeflag: tar.TypeReg, Name: path.Base(p), Mode: 0644, Size: size, ModTime: time.Now()})
+		if err == nil {
+			_, err = io.CopyN(tw, src, size)
+		}
+		if closeErr := tw.Close(); err == nil {
+			err = closeErr
+		}
+		_ = pw.CloseWithError(err)
+		writeErr <- err
+	}()
+	copyErr := c.CopyToContainer(ctx, id, path.Dir(p), pr, container.CopyToContainerOptions{})
+	_ = pr.CloseWithError(copyErr)
+	streamErr := <-writeErr
+	if copyErr != nil {
+		return copyErr
+	}
+	return streamErr
 }
 
 func (m *Manager) MakeContainerDir(ctx context.Context, id, p string) error {

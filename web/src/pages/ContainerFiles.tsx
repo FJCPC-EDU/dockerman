@@ -1,6 +1,6 @@
 import { useMemo, useRef, useState } from 'react'
 import {
-  api, qs, seg, ApiError,
+  api, qs, seg, getCsrf, ApiError,
   type ContainerFilesResp, type ContainerFileEntry, type ContainerFileResp, type ContainersResp,
 } from '../api'
 import { fmtBytes, fmtTime, notify, useLoad } from '../lib'
@@ -101,10 +101,12 @@ export default function ContainerFiles() {
     if (!activeId || !file || current?.protected) return
     setBusy(true); setError('')
     try {
-      const bytes = new Uint8Array(await file.arrayBuffer())
       const target = joinPath(activePath, file.name)
-      await api.put(`/api/containers/${seg(activeId)}/file`, { path: target, content_base64: toBase64(bytes) })
-      notify(`已上传 ${target}`, 'success'); files.reload()
+      const form = new FormData(); form.set('path', target); form.set('file', file, file.name)
+      const started = performance.now()
+      const response = await fetch(`/api/containers/${seg(activeId)}/file`, { method: 'PUT', credentials: 'same-origin', headers: { 'X-CSRF-Token': getCsrf(), 'X-File-Size': String(file.size) }, body: form })
+      if (!response.ok) { const body = await response.json().catch(() => ({})); throw new Error(body.error || `上传失败（HTTP ${response.status}）`) }
+      notify(`已上传 ${target} · ${fmtBytes(file.size)} · ${((performance.now() - started) / 1000).toFixed(1)} 秒`, 'success'); files.reload()
     } catch (err) { setError(err instanceof Error ? err.message : '上传失败') }
     finally { setBusy(false); if (uploadRef.current) uploadRef.current.value = '' }
   }
