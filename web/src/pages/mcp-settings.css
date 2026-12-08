@@ -7,6 +7,8 @@
 .mcp-config-heading { display: flex; align-items: flex-start; justify-content: space-between; gap: 12px; margin: 16px 0 10px; }
 .mcp-config-heading > div { min-width: 0; display: flex; flex-direction: column; gap: 5px; }
 .mcp-config-heading > button { flex: none; }
+.mcp-config-tabs { display: flex; flex-wrap: wrap; gap: 8px; margin: 12px 0 8px; }
+.mcp-config-file { margin: 0 0 8px; }
 .mcp-config-code, .mcp-tool-example pre { padding: 12px; margin: 0; background: var(--surface-2); border: 1px solid var(--border); border-radius: var(--radius-sm); font: 12px/1.65 var(--mono); overflow: auto; tab-size: 2; }
 .mcp-config-note { margin-top: 12px; font-size: 13px; }
 .mcp-build-details { margin-top: 14px; font-size: 13px; }

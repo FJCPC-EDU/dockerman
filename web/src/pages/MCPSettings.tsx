@@ -10,27 +10,34 @@ import './mcp-settings.css'
 type ToolInfo = { name: string; description: string; example: Record<string, unknown> }
 type ToolResponse = { tools: ToolInfo[] }
 type Settings = { enabled: boolean }
+type ConfigTarget = 'generic' | 'claude' | 'codex'
+
+const configTargets: { id: ConfigTarget; label: string; file: string; hint: string }[] = [
+  { id: 'generic', label: '通用 JSON', file: 'mcpServers JSON', hint: '适用于支持 mcpServers 的 stdio MCP 客户端。' },
+  { id: 'claude', label: 'Claude Code', file: '.mcp.json', hint: '保存为项目根目录的 .mcp.json，或合并到现有 mcpServers 对象。' },
+  { id: 'codex', label: 'Codex', file: 'config.toml', hint: '将此段合并到 ~/.codex/config.toml。' },
+]
+
+const tomlString = (value: string) => JSON.stringify(value)
 
 export default function MCPSettings() {
   const settings = useLoad<Settings>(() => api.get<Settings>('/api/mcp/settings'))
   const tools = useLoad<ToolResponse>(() => api.get<ToolResponse>('/api/mcp/tools'))
   const [busy, setBusy] = useState(false)
   const [copiedConfig, setCopiedConfig] = useState(false)
+  const [configTarget, setConfigTarget] = useState<ConfigTarget>('generic')
   const enabled = settings.data?.enabled ?? false
   const origin = window.location.origin
-  const config = JSON.stringify({
-    mcpServers: {
-      dockerman: {
-        command: '<本机 dockerman-mcp 可执行文件绝对路径>',
-        args: [],
-        env: {
-          DOCKERMAN_URL: origin,
-          DOCKERMAN_USERNAME: '<DockerMan 管理员用户名>',
-          ['DOCKERMAN_' + 'PASSWORD']: '<本机管理员密码；仅保存在客户端私密配置中>',
-        },
-      },
-    },
-  }, null, 2)
+  const command = '<本机 dockerman-mcp 可执行文件绝对路径>'
+  const env = {
+    DOCKERMAN_URL: origin,
+    DOCKERMAN_USERNAME: '<DockerMan 管理员用户名>',
+    ['DOCKERMAN_' + 'PASSWORD']: '<本机管理员密码；仅保存在客户端私密配置中>',
+  }
+  const config = configTarget === 'codex'
+    ? `[mcp_servers.dockerman]\ncommand = ${tomlString(command)}\nargs = []\n\n[mcp_servers.dockerman.env]\nDOCKERMAN_URL = ${tomlString(origin)}\nDOCKERMAN_USERNAME = ${tomlString(env.DOCKERMAN_USERNAME)}\nDOCKERMAN_PASSWORD = ${tomlString(env['DOCKERMAN_' + 'PASSWORD'])}`
+    : JSON.stringify({ mcpServers: { dockerman: { command, args: [], env } } }, null, 2)
+  const selectedTarget = configTargets.find((target) => target.id === configTarget)!
 
   async function toggle(next: boolean) {
     setBusy(true)
@@ -63,9 +70,11 @@ export default function MCPSettings() {
         <div><span className="mcp-label">认证</span><span>管理员用户名 + 密码；进程自动登录并维护 Cookie / CSRF</span></div>
         <div><span className="mcp-label">客户端要求</span><span>客户端机器需安装并能运行 <code>dockerman-mcp</code>，且可访问上方地址。</span></div>
       </div>
-      <div className="mcp-config-heading"><div><strong>通用 stdio JSON 配置</strong><span className="text-muted small">Claude Desktop 等支持 <code>mcpServers</code> 的客户端可用。填好可执行文件路径与本机凭据后再粘贴。</span></div>
+      <div className="mcp-config-heading"><div><strong>{selectedTarget.label} 配置</strong><span className="text-muted small">{selectedTarget.hint} 复制后填写可执行文件路径与本机凭据，再粘贴到客户端配置。</span></div>
         <button type="button" className="btn btn-secondary btn-sm" onClick={() => void copyConfig()}><Icon name={copiedConfig ? 'check' : 'copy'} size={15} />{copiedConfig ? '已复制' : '复制配置'}</button>
       </div>
+      <div className="mcp-config-tabs" role="group" aria-label="MCP 客户端配置格式">{configTargets.map((target) => <button key={target.id} type="button" aria-pressed={configTarget === target.id} className={`btn btn-sm ${configTarget === target.id ? 'btn-primary' : 'btn-secondary'}`} onClick={() => { setConfigTarget(target.id); setCopiedConfig(false) }}>{target.label}</button>)}</div>
+      <p className="text-muted small mcp-config-file">目标：<code>{selectedTarget.file}</code></p>
       <pre className="mcp-config-code"><code>{config}</code></pre>
       <div className="callout callout-info mcp-config-note">密码字段仅显示占位值；请在本机客户端私密配置中替换，切勿分享或提交含真实密码的配置。服务通过 DockerMan 登录接口换取会话 Cookie 并自动附加 CSRF；地址按当前浏览器访问的主机与端口生成。</div>
       <details className="mcp-build-details"><summary>尚未安装 MCP 可执行文件？</summary><p>在 DockerMan 仓库根目录构建适配当前客户端操作系统的二进制文件，再把其绝对路径填入 <code>command</code>：</p><pre className="mcp-config-code"><code>go build -trimpath -ldflags "-s -w" -o bin/dockerman-mcp.exe ./cmd/dockerman-mcp</code></pre><p className="text-muted small">Windows 将 <code>command</code> 指向 <code>dockerman-mcp.exe</code>；Linux/macOS 指向对应平台构建的可执行文件。</p></details>
