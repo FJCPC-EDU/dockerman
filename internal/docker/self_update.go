@@ -477,7 +477,7 @@ func clearFinishedSelfUpdateHelper(ctx context.Context, c *client.Client, old ty
 	return c.ContainerRemove(ctx, j.ID, container.RemoveOptions{RemoveVolumes: false})
 }
 
-func selfUpdateConfigs(old types.ContainerJSON, ref, imageID string) (*container.Config, *container.HostConfig, *network.NetworkingConfig, error) {
+func selfUpdateConfigs(old types.ContainerJSON, ref, imageID string, imageLabels map[string]string) (*container.Config, *container.HostConfig, *network.NetworkingConfig, error) {
 	b, err := json.Marshal(old)
 	if err != nil {
 		return nil, nil, nil, err
@@ -499,6 +499,16 @@ func selfUpdateConfigs(old types.ContainerJSON, ref, imageID string) (*container
 	}
 	if cfg.Labels == nil {
 		cfg.Labels = map[string]string{}
+	}
+	for key := range cfg.Labels {
+		if strings.HasPrefix(key, "org.opencontainers.image.") {
+			delete(cfg.Labels, key)
+		}
+	}
+	for key, value := range imageLabels {
+		if strings.HasPrefix(key, "org.opencontainers.image.") {
+			cfg.Labels[key] = value
+		}
 	}
 	cfg.Labels[selfUpdatePreviousLabel] = old.ID
 	if _, ok := cfg.Labels["com.docker.compose.image"]; ok {
@@ -630,7 +640,7 @@ func runSelfUpdate(ctx context.Context, c *client.Client, targetID, ref, tag, he
 			imageRef = tag
 		}
 	}
-	cfg, host, nets, err := selfUpdateConfigs(old, imageRef, img.ID)
+	cfg, host, nets, err := selfUpdateConfigs(old, imageRef, img.ID, img.Config.Labels)
 	if err != nil {
 		return fmt.Errorf("复制原容器配置失败：%w", err)
 	}

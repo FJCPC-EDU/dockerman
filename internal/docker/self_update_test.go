@@ -51,7 +51,7 @@ func selfUpdateFixture() types.ContainerJSON {
 			Entrypoint: []string{selfUpdateBinary}, Cmd: []string{"serve"}, WorkingDir: "/app",
 			ExposedPorts: nat.PortSet{"10001/tcp": {}}, StopSignal: "SIGTERM",
 			Healthcheck: &container.HealthConfig{Test: []string{"CMD", "wget", "-qO-", "http://127.0.0.1:10001/api/health"}, Interval: 30 * time.Second, Timeout: 5 * time.Second, StartPeriod: 20 * time.Second, Retries: 3},
-			Labels:      map[string]string{labelProject: "dockerman", labelService: "dockerman", "com.docker.compose.config-hash": "unchanged", "com.docker.compose.image": "old-image", "custom": "preserved"},
+			Labels:      map[string]string{labelProject: "dockerman", labelService: "dockerman", "com.docker.compose.config-hash": "unchanged", "com.docker.compose.image": "old-image", "org.opencontainers.image.revision": "old-revision", "org.opencontainers.image.description": "stale", "custom": "preserved"},
 		},
 		Mounts: []types.MountPoint{
 			{Type: mount.TypeBind, Source: "/srv/dockerman/data", Destination: "/data", RW: true, Propagation: mount.PropagationRPrivate},
@@ -422,7 +422,7 @@ func TestSelfUpdateConfigPreservesMountsAndSettings(t *testing.T) {
 		types.MountPoint{Type: mount.TypeTmpfs, Destination: "/tmp", RW: true},
 	)
 	before, _ := json.Marshal(old)
-	cfg, host, nets, err := selfUpdateConfigs(old, selfUpdateTestRef, selfUpdateImageID)
+	cfg, host, nets, err := selfUpdateConfigs(old, selfUpdateTestRef, selfUpdateImageID, map[string]string{"org.opencontainers.image.revision": "new-revision", "org.opencontainers.image.version": "0.8.7"})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -434,12 +434,15 @@ func TestSelfUpdateConfigPreservesMountsAndSettings(t *testing.T) {
 		t.Fatal("replacement config changed user/env/command/health/ports or retained old automatic hostname")
 	}
 	for key, value := range old.Config.Labels {
-		if key != "com.docker.compose.image" && cfg.Labels[key] != value {
+		if key != "com.docker.compose.image" && !strings.HasPrefix(key, "org.opencontainers.image.") && cfg.Labels[key] != value {
 			t.Errorf("lost label %s", key)
 		}
 	}
-	if cfg.Labels["com.docker.compose.image"] != selfUpdateImageID || cfg.Labels[selfUpdatePreviousLabel] != old.ID {
-		t.Fatal("missing compose image or rollback ownership label")
+	if cfg.Labels["com.docker.compose.image"] != selfUpdateImageID || cfg.Labels[selfUpdatePreviousLabel] != old.ID || cfg.Labels["org.opencontainers.image.revision"] != "new-revision" || cfg.Labels["org.opencontainers.image.version"] != "0.8.7" {
+		t.Fatal("replacement must use new image provenance and retain compose/rollback labels")
+	}
+	if _, exists := cfg.Labels["org.opencontainers.image.description"]; exists {
+		t.Fatal("stale OCI image label survived replacement")
 	}
 	wantBinds := append([]string{}, old.HostConfig.Binds...)
 	wantBinds[len(wantBinds)-1] = "real-anonymous-bind:/anonymous-bind"
@@ -465,7 +468,7 @@ func TestSelfUpdateConfigResetsExplicitOldIdentityAndKeepsAssignedPort(t *testin
 	old.Config.Env = append(old.Config.Env, "DOCKERMAN_SELF_ID="+old.ID)
 	old.HostConfig.PortBindings["10001/tcp"] = []nat.PortBinding{{HostPort: "0"}}
 	old.NetworkSettings.Ports = nat.PortMap{"10001/tcp": {{HostIP: "0.0.0.0", HostPort: "49153"}}}
-	cfg, host, _, err := selfUpdateConfigs(old, selfUpdateTestRef, selfUpdateImageID)
+	cfg, host, _, err := selfUpdateConfigs(old, selfUpdateTestRef, selfUpdateImageID, nil)
 	if err != nil {
 		t.Fatal(err)
 	}
