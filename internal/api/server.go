@@ -159,6 +159,7 @@ func (s *Server) Routes(mux *http.ServeMux) {
 	mux.HandleFunc("GET /api/host/file", g(s.handleHostFileDownload))
 	mux.HandleFunc("POST /api/host/files/upload", g(s.handleHostFileUpload))
 	mux.HandleFunc("GET /api/mcp/settings", g(s.handleMCPSettings))
+	mux.HandleFunc("GET /api/mcp/tools", g(s.handleMCPTools))
 	mux.HandleFunc("PUT /api/mcp/settings", g(s.handleMCPSettingsPut))
 	mux.HandleFunc("GET /api/navigation", g(s.handleNavigation))
 	mux.HandleFunc("PUT /api/navigation", g(s.handleNavigationPut))

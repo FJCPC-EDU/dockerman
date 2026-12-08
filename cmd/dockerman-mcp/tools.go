@@ -65,7 +65,7 @@ func intArg(args map[string]any, key string, def, min, max int) int {
 }
 
 func toolList() []tool {
-	return []tool{
+	tools := []tool{
 		{
 			Name:        "dockerman_status",
 			Description: "查看 DockerMan 实例状态：版本、提交、Docker 是否就绪、自身更新能力。无需参数，适合每次部署前后调用。",
@@ -160,7 +160,7 @@ func toolList() []tool {
 		},
 		{
 			Name:        "dockerman_compose_action",
-			Description: "对 Compose 项目执行其他操作：up（部署不拉取）、start/stop/restart、pull（只拉取）、down（保留卷）、ps/logs/config。",
+			Description: "对 Compose 项目执行其他操作：up（部署不拉取）、start/stop/restart、pull（只拉取）、down（保留卷）、ps/logs/config；clean/delete 必须显式传 confirm=true。",
 			InputSchema: schema(map[string]any{
 				"project":         strProp("Compose 项目目录名"),
 				"action":          enumProp("要执行的操作", "up", "start", "stop", "restart", "pull", "down", "clean", "delete", "ps", "logs", "config"),
@@ -194,6 +194,7 @@ func toolList() []tool {
 			}),
 		},
 	}
+	return tools
 }
 
 type containerRow struct {

@@ -1,13 +1,81 @@
-import { useEffect, useState } from 'react'
+import { useState } from 'react'
 import { api } from '../api'
-import { notify } from '../lib'
+import { notify, useLoad } from '../lib'
+import Copyable from '../components/Copyable'
+import Icon from '../components/Icon'
+import StateBlock from '../components/StateBlock'
+import { copyText } from '../components/clipboard'
+import './mcp-settings.css'
 
-const tools = [
-  ['dockerman_status','版本、提交、Docker 健康与自更新状态'],['dockerman_list_containers','容器列表与筛选'],['dockerman_container_detail','容器详情、挂载、网络与端口'],['dockerman_container_logs','读取容器日志'],['dockerman_container_stats','容器资源统计'],['dockerman_container_exec','容器内执行命令'],['dockerman_container_action','启动、停止、重启容器'],['dockerman_list_images','镜像列表与使用状态'],['dockerman_image_updates','查询更新结果'],['dockerman_scan_images','立即扫描镜像更新'],['dockerman_pull_image','拉取镜像并返回任务结果'],['dockerman_list_compose_projects','Compose 项目列表'],['dockerman_create_compose_project','新建 Compose 项目'],['dockerman_deploy_compose','更新部署项目'],['dockerman_compose_action','up/down/restart/pull/logs/config/clean/delete'],['dockerman_get_run','查询任务状态与日志'],['dockerman_check_self_update','检查 DockerMan 更新'],['dockerman_apply_self_update','执行 DockerMan 自更新'],
-]
+type ToolInfo = { name: string; description: string; example: Record<string, unknown> }
+type ToolResponse = { tools: ToolInfo[] }
+type Settings = { enabled: boolean }
+
 export default function MCPSettings() {
-  const [enabled,setEnabled]=useState(false); const [busy,setBusy]=useState(false)
-  useEffect(()=>{ void api.get<{enabled:boolean}>('/api/mcp/settings').then(x=>setEnabled(x.enabled)).catch(e=>notify(e.message,'error')) },[])
-  async function toggle(next:boolean){setBusy(true);try{const r=await api.put<{enabled:boolean}>('/api/mcp/settings',{enabled:next});setEnabled(r.enabled);notify(`MCP 已${r.enabled?'启用':'停用'}`,'success')}catch(e){notify(e instanceof Error?e.message:'保存失败','error')}finally{setBusy(false)}}
-  return <div className="page-body"><div className="page-head"><div><h1>MCP 设置</h1><p className="text-muted">管理本机 stdio MCP 服务状态，并查看注册工具目录。</p></div></div><section className="card-section"><label className="check-row"><input type="checkbox" checked={enabled} disabled={busy} onChange={e=>void toggle(e.target.checked)}/>启用 DockerMan MCP</label><p className="text-muted small">关闭后，MCP 端点停止接受新工具调用；现存连接在下次请求时检查状态。</p></section><section className="card-section"><h2>工具清单</h2><div className="table-scroll"><table className="table"><thead><tr><th>工具</th><th>说明</th></tr></thead><tbody>{tools.map(([n,d])=><tr key={n}><td className="mono">{n}</td><td>{d}</td></tr>)}</tbody></table></div></section></div>
+  const settings = useLoad<Settings>(() => api.get<Settings>('/api/mcp/settings'))
+  const tools = useLoad<ToolResponse>(() => api.get<ToolResponse>('/api/mcp/tools'))
+  const [busy, setBusy] = useState(false)
+  const [copiedConfig, setCopiedConfig] = useState(false)
+  const enabled = settings.data?.enabled ?? false
+  const origin = window.location.origin
+  const config = JSON.stringify({
+    mcpServers: {
+      dockerman: {
+        command: '<本机 dockerman-mcp 可执行文件绝对路径>',
+        args: [],
+        env: {
+          DOCKERMAN_URL: origin,
+          DOCKERMAN_USERNAME: '<DockerMan 管理员用户名>',
+          ['DOCKERMAN_' + 'PASSWORD']: '<本机管理员密码；仅保存在客户端私密配置中>',
+        },
+      },
+    },
+  }, null, 2)
+
+  async function toggle(next: boolean) {
+    setBusy(true)
+    try { settings.setData(await api.put<Settings>('/api/mcp/settings', { enabled: next })); notify(`MCP 已${next ? '启用' : '停用'}`, 'success') }
+    catch (e) { notify(e instanceof Error ? e.message : '保存失败', 'error') }
+    finally { setBusy(false) }
+  }
+
+  async function copyConfig() {
+    try { await copyText(config); setCopiedConfig(true); window.setTimeout(() => setCopiedConfig(false), 1400) }
+    catch (e) { notify(e instanceof Error ? e.message : '复制失败，请手动选择配置', 'error') }
+  }
+
+  return <div className="page-body mcp-settings-page">
+    <div className="page-head"><div><h1>MCP 设置</h1><p className="text-muted">将 DockerMan 工具接入支持 MCP stdio 的桌面客户端。</p></div></div>
+
+    <section className="card-section mcp-status-card">
+      <div className="mcp-section-title"><div><h2>服务状态</h2><p>启停控制与 MCP 进程配置相互独立。</p></div>
+        {settings.loading ? <span className="tag tag-muted">读取中…</span> : settings.error ? <span className="tag tag-danger">状态读取失败</span> : <span className={`tag ${enabled ? 'tag-success' : 'tag-muted'}`}>{enabled ? '已启用' : '已停用'}</span>}
+      </div>
+      {settings.error ? <StateBlock kind="error" message={settings.error.message} onRetry={settings.reload} /> : settings.loading ? <StateBlock kind="loading" message="正在读取 MCP 设置…" /> : <label className="check-row"><input type="checkbox" checked={enabled} disabled={busy} onChange={(e) => void toggle(e.target.checked)} />启用 DockerMan MCP 工具调用</label>}
+      <p className="text-muted small">停用后，MCP 客户端仍可连接，但除状态查询外的工具调用会被服务端拦截。</p>
+    </section>
+
+    <section className="card-section mcp-config-card">
+      <div className="mcp-section-title"><div><h2>MCP 配置</h2><p>当前实现为本地 <code>stdio</code> 服务；DockerMan 网页本身没有 HTTP/SSE MCP endpoint。</p></div><span className="tag tag-muted">stdio · 本地进程</span></div>
+      <div className="mcp-connection-grid">
+        <div><span className="mcp-label">DockerMan 服务地址</span><Copyable value={origin} label="DockerMan 服务地址" /></div>
+        <div><span className="mcp-label">传输方式</span><code>stdio</code></div>
+        <div><span className="mcp-label">认证</span><span>管理员用户名 + 密码；进程自动登录并维护 Cookie / CSRF</span></div>
+        <div><span className="mcp-label">客户端要求</span><span>客户端机器需安装并能运行 <code>dockerman-mcp</code>，且可访问上方地址。</span></div>
+      </div>
+      <div className="mcp-config-heading"><div><strong>通用 stdio JSON 配置</strong><span className="text-muted small">Claude Desktop 等支持 <code>mcpServers</code> 的客户端可用。填好可执行文件路径与本机凭据后再粘贴。</span></div>
+        <button type="button" className="btn btn-secondary btn-sm" onClick={() => void copyConfig()}><Icon name={copiedConfig ? 'check' : 'copy'} size={15} />{copiedConfig ? '已复制' : '复制配置'}</button>
+      </div>
+      <pre className="mcp-config-code"><code>{config}</code></pre>
+      <div className="callout callout-info mcp-config-note">密码字段仅显示占位值；请在本机客户端私密配置中替换，切勿分享或提交含真实密码的配置。服务通过 DockerMan 登录接口换取会话 Cookie 并自动附加 CSRF；地址按当前浏览器访问的主机与端口生成。</div>
+      <details className="mcp-build-details"><summary>尚未安装 MCP 可执行文件？</summary><p>在 DockerMan 仓库根目录构建适配当前客户端操作系统的二进制文件，再把其绝对路径填入 <code>command</code>：</p><pre className="mcp-config-code"><code>go build -trimpath -ldflags "-s -w" -o bin/dockerman-mcp.exe ./cmd/dockerman-mcp</code></pre><p className="text-muted small">Windows 将 <code>command</code> 指向 <code>dockerman-mcp.exe</code>；Linux/macOS 指向对应平台构建的可执行文件。</p></details>
+    </section>
+
+    <section className="card-section mcp-tools-card"><div className="mcp-section-title"><div><h2>工具与最小调用参数</h2><p>以下清单来自服务端 MCP manifest；示例对应 MCP <code>tools/call</code> 的 <code>name</code> 与 <code>arguments</code>。</p></div></div>
+      {tools.error ? <StateBlock kind="error" message={tools.error.message} onRetry={tools.reload} /> : tools.loading ? <StateBlock kind="loading" message="正在读取工具目录…" /> : <div className="mcp-tool-list">{tools.data?.tools.map((tool) => {
+        const example = JSON.stringify({ name: tool.name, arguments: tool.example }, null, 2)
+        return <details className="mcp-tool-item" key={tool.name}><summary><code>{tool.name}</code><span>{tool.description}</span></summary><div className="mcp-tool-example"><pre><code>{example}</code></pre><button type="button" className="btn btn-secondary btn-xs" onClick={() => void copyText(example).then(() => notify(`已复制 ${tool.name} 示例`, 'success')).catch((e: unknown) => notify(e instanceof Error ? e.message : '复制失败', 'error'))}><Icon name="copy" size={14} />复制调用示例</button></div></details>
+      })}</div>}
+    </section>
+  </div>
 }

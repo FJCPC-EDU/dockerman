@@ -81,6 +81,7 @@ status 取值：`running|success|failure|canceled|interrupted`。
 ## MCP 设置
 - `GET /api/mcp/settings` → `{enabled:boolean}`（未配置默认 true）
 - `PUT /api/mcp/settings` body `{enabled:boolean}` → `{enabled:boolean}`
+- `GET /api/mcp/tools` → `{tools:[{name,description,example}]}`（与 stdio MCP 工具目录共享 manifest）
 
 ## 宿主机挂载目录文件
 - `GET /api/host/files?path=` → `{root,path,entries:[{name,path,is_dir,size}]}`

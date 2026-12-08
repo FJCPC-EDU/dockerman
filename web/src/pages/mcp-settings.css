@@ -1,0 +1,25 @@
+.mcp-section-title { display: flex; justify-content: space-between; align-items: flex-start; gap: 12px; margin-bottom: 14px; }
+.mcp-section-title h2 { font-size: 14px; font-weight: 600; margin: 0; }
+.mcp-section-title p { color: var(--muted); font-size: 13px; margin: 5px 0 0; overflow-wrap: anywhere; }
+.mcp-connection-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 16px; padding-bottom: 16px; border-bottom: 1px solid var(--border); }
+.mcp-connection-grid > div { min-width: 0; display: flex; flex-direction: column; align-items: flex-start; gap: 5px; font-size: 13px; overflow-wrap: anywhere; }
+.mcp-label { color: var(--muted); font-size: 12px; }
+.mcp-config-heading { display: flex; align-items: flex-start; justify-content: space-between; gap: 12px; margin: 16px 0 10px; }
+.mcp-config-heading > div { min-width: 0; display: flex; flex-direction: column; gap: 5px; }
+.mcp-config-heading > button { flex: none; }
+.mcp-config-code, .mcp-tool-example pre { padding: 12px; margin: 0; background: var(--surface-2); border: 1px solid var(--border); border-radius: var(--radius-sm); font: 12px/1.65 var(--mono); overflow: auto; tab-size: 2; }
+.mcp-config-note { margin-top: 12px; font-size: 13px; }
+.mcp-build-details { margin-top: 14px; font-size: 13px; }
+.mcp-build-details summary, .mcp-tool-item summary { cursor: pointer; }
+.mcp-build-details p { margin: 10px 0; }
+.mcp-tool-item { border-top: 1px solid var(--border); padding: 12px 0; }
+.mcp-tool-item summary { font-size: 13px; overflow-wrap: anywhere; }
+.mcp-tool-item summary code { color: var(--text); }
+.mcp-tool-item summary span { display: block; color: var(--muted); margin-top: 5px; }
+.mcp-tool-example { display: flex; flex-direction: column; align-items: flex-start; gap: 8px; margin-top: 12px; }
+.mcp-tool-example pre { width: 100%; box-sizing: border-box; }
+@media (max-width: 640px) {
+  .mcp-connection-grid { grid-template-columns: 1fr; }
+  .mcp-config-heading { flex-wrap: wrap; }
+  .mcp-section-title { flex-wrap: wrap; }
+}

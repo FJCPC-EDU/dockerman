@@ -8,6 +8,8 @@ import (
 	"strings"
 	"testing"
 	"time"
+
+	"dockerman/internal/mcpmanifest"
 )
 
 // fakeDockerMan mimics the parts of the real /api the MCP layer touches:
@@ -174,7 +176,24 @@ func TestInitializeAndToolList(t *testing.T) {
 			t.Fatalf("missing tool %q", want)
 		}
 	}
+	manifest := map[string]mcpmanifest.Tool{}
+	for _, item := range mcpmanifest.Tools() {
+		manifest[item.Name] = item
+	}
+	if len(manifest) != len(tools) {
+		t.Fatalf("manifest has %d tools, MCP has %d", len(manifest), len(tools))
+	}
 	for _, tl := range tools {
+		item, ok := manifest[tl.Name]
+		if !ok || tl.Description != item.Description || item.Example == nil {
+			t.Fatalf("tool %q is missing from the settings manifest", tl.Name)
+		}
+		required, _ := tl.InputSchema["required"].([]string)
+		for _, key := range required {
+			if _, exists := item.Example[key]; !exists {
+				t.Fatalf("tool %q example misses required argument %q", tl.Name, key)
+			}
+		}
 		if !strings.HasPrefix(tl.Name, "dockerman_") || tl.Description == "" || tl.InputSchema["type"] != "object" {
 			t.Fatalf("tool %q is not usable: %+v", tl.Name, tl)
 		}

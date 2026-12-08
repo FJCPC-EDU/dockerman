@@ -3,6 +3,8 @@ package api
 import (
 	"net/http"
 	"strings"
+
+	"dockerman/internal/mcpmanifest"
 )
 
 func (s *Server) handleMCPSettings(w http.ResponseWriter, r *http.Request) {
@@ -13,6 +15,10 @@ func (s *Server) handleMCPSettings(w http.ResponseWriter, r *http.Request) {
 	}
 	enabled := v == "" || strings.EqualFold(v, "true")
 	writeJSON(w, http.StatusOK, map[string]any{"enabled": enabled})
+}
+
+func (s *Server) handleMCPTools(w http.ResponseWriter, _ *http.Request) {
+	writeJSON(w, http.StatusOK, map[string]any{"tools": mcpmanifest.Tools()})
 }
 
 func (s *Server) handleMCPSettingsPut(w http.ResponseWriter, r *http.Request) {
