@@ -2,6 +2,7 @@
 
 # DockerMan
 
+**v0.8.8** 恢复「同时更新多个」并发能力：镜像拉取的全局单槽信号量改为可配置并发上限（`DOCKERMAN_MAX_CONCURRENT_PULLS`，默认 4，上限 16）的加权信号量，跨项目可并行拉取/更新，同镜像引用按引用互斥、扫描仍独占全部配额；Compose 页面把全局忙碌态改为按项目区分的忙碌态，不同项目可同时操作，同一项目仍互斥。
 **v0.8.7** 自更新后的新容器现在继承新镜像中的 `org.opencontainers.image.*` 标签，容器详情的 revision/version 不再残留旧版本元数据。
 **v0.8.6** MCP 扩展至 18 个工具。Compose 项目支持新建、彻底删除和保留配置的资源清理；容器文件支持 multipart 流式上传（最大 1 GiB）；新增受限于已挂载 Compose 根目录的宿主机文件浏览/上传/下载，以及 MCP 工具目录与启停设置。
 **v0.8.5** 同一引用被多个容器指向时以「运行中」的容器为准：自更新助手这类已退出的旧容器继续挂着上一版镜像，过去会让 `dockerman` 自身的更新检查掉进「maps to multiple current container image IDs」的 unknown；现在只有运行中的容器决定当前镜像，仍有两个运行中容器指向不同镜像时才判 unknown。

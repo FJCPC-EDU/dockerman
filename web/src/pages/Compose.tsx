@@ -85,12 +85,14 @@ export default function Compose() {
   const fileRequest = useRef(0)
   const [confirm, setConfirm] = useState<ConfirmSpec | null>(null)
   const [confirmAction, setConfirmAction] = useState<(() => void) | null>(null)
-  const [opBusy, setOpBusy] = useState<string | null>(null)
+  const [busyDirs, setBusyDirs] = useState<Record<string, boolean>>({})
   const [runIds, setRunIds] = useState<Record<string, number>>({})
   const [autoOpenRuns, setAutoOpenRuns] = useState<Record<string, number>>({})
   const [runningFilter, setRunningFilter] = useState<string>('all')
   const alive = useRef(true)
   const opRequest = useRef(0)
+  const opRequestByDir = useRef<Record<string, number>>({})
+  const busyDirsRef = useRef<Record<string, boolean>>({})
   const projects = [...(list.data?.projects ?? [])].sort((a, b) => Number(b.running > 0) - Number(a.running > 0))
   const filteredProjects = projects.filter((p) => runningFilter === 'all' ? true : runningFilter === 'running' ? (p.running ?? 0) > 0 : (p.running ?? 0) === 0)
   const projectsRef = useRef(projects)
@@ -286,21 +288,28 @@ export default function Compose() {
   }
 
   async function op(dir: string, operation: string, label: string) {
-    if (opBusy) return
+    if (busyDirsRef.current[dir]) return
     const id = ++opRequest.current
-    setOpBusy(dir)
+    opRequestByDir.current[dir] = id
+    busyDirsRef.current[dir] = true
+    setBusyDirs((prev) => ({ ...prev, [dir]: true }))
     try {
       if (operation === 'update' && !await readUpdateTarget(dir)) return
-      if (id !== opRequest.current || !alive.current) return
+      if (id !== opRequestByDir.current[dir] || !alive.current) return
       const r = await api.post<RunIdResp>(`/api/compose/projects/${seg(dir)}/op`, { op: operation, tail: 200, confirm: operation === 'delete' || operation === 'clean' })
-      if (id !== opRequest.current || !alive.current) return
+      if (id !== opRequestByDir.current[dir] || !alive.current) return
       if (!Number.isSafeInteger(r?.run_id) || r.run_id <= 0) throw new Error('操作提交回执缺少有效 run_id，请刷新列表确认实际状态')
       lastRuns.setLatest(dir, r.run_id)
       setRunIds((prev) => ({ ...prev, [dir]: r.run_id }))
       setAutoOpenRuns((prev) => ({ ...prev, [dir]: r.run_id }))
       notify(`已提交「${label}」，执行 ID ${r.run_id}`, 'info')
-    } catch (e) { if (id === opRequest.current && alive.current) notify(e instanceof Error ? e.message : '操作提交失败', 'error') }
-    finally { if (id === opRequest.current && alive.current) setOpBusy(null) }
+    } catch (e) { if (id === opRequestByDir.current[dir] && alive.current) notify(e instanceof Error ? e.message : '操作提交失败', 'error') }
+    finally {
+      if (id === opRequestByDir.current[dir]) {
+        delete busyDirsRef.current[dir]
+        if (alive.current) setBusyDirs((prev) => { const next = { ...prev }; delete next[dir]; return next })
+      }
+    }
   }
 
   function askOp(p: ComposeProject, action: QuickOp) {
@@ -351,7 +360,7 @@ export default function Compose() {
     const update = updates.data?.projects.find((u) => u.dir === p.dir)
     const unknown = !!update?.error || update?.update_available === null || !!update?.images?.some((i) => i.status === 'unknown')
     const updateAvailable = hasComposeUpdate(update)
-    const busy = opBusy !== null || scanBusy || confirm !== null
+    const busy = !!busyDirs[p.dir] || scanBusy || confirm !== null
     const lastRunId = runIds[p.dir] ?? lastRuns.byDir[p.dir] ?? null
     return <article className="compose-project-card" key={p.dir}>
       <div className="compose-project-head">
@@ -423,7 +432,7 @@ export default function Compose() {
           {alignMsg && <div className={`callout ${alignMsg.startsWith('对齐校验通过') ? 'callout-info' : 'callout-warn'}`} role="status">{alignMsg}</div>}
         </>}
       </Modal>
-      <ConfirmDialog spec={confirm} busy={opBusy !== null} onCancel={() => { setConfirm(null); setConfirmAction(null) }} onConfirm={() => { const a = confirmAction; setConfirm(null); setConfirmAction(null); a?.() }} />
+      <ConfirmDialog spec={confirm} busy={Object.values(busyDirs).some(Boolean)} onCancel={() => { setConfirm(null); setConfirmAction(null) }} onConfirm={() => { const a = confirmAction; setConfirm(null); setConfirmAction(null); a?.() }} />
     </div>
   )
 }

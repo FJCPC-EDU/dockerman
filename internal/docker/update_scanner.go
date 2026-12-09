@@ -4,8 +4,11 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"io"
+	"os"
 	"sort"
+	"strconv"
 	"strings"
 	"sync"
 	"time"
@@ -21,7 +24,144 @@ const (
 	registrySettingsKey = "registry_settings"
 	maxScanRefs         = 2000
 	scanWorkers         = 4
+	// defaultMaxConcurrentPulls is how many independent image pulls (across different
+	// Compose projects) may run at once. A scan needs the whole budget so it never compares
+	// a tag another pull is replacing.
+	defaultMaxConcurrentPulls = 4
+	maxConcurrentPullsCeiling = 16
 )
+
+// maxConcurrentPulls reads the configurable pull budget (DOCKERMAN_MAX_CONCURRENT_PULLS).
+func maxConcurrentPulls() int {
+	n := defaultMaxConcurrentPulls
+	if raw := strings.TrimSpace(os.Getenv("DOCKERMAN_MAX_CONCURRENT_PULLS")); raw != "" {
+		if v, err := strconv.Atoi(raw); err == nil && v >= 1 {
+			if v > maxConcurrentPullsCeiling {
+				v = maxConcurrentPullsCeiling
+			}
+			n = v
+		}
+	}
+	return n
+}
+
+// errPullBudgetBusy is returned by a non-blocking gate acquisition when the budget is taken.
+var errPullBudgetBusy = errors.New("image scan or pull is already running")
+
+// weightedGate is a context-aware counting semaphore. Its capacity is the pull budget;
+// a pull reserves one unit, a scan reserves the whole capacity.
+type weightedGate struct {
+	mu      sync.Mutex
+	cap     int
+	used    int
+	changed chan struct{}
+}
+
+func newWeightedGate(capacity int) *weightedGate {
+	if capacity < 1 {
+		capacity = 1
+	}
+	return &weightedGate{cap: capacity, changed: make(chan struct{})}
+}
+
+func (g *weightedGate) capacity() int { return g.cap }
+
+// acquire reserves n units. With wait=false it fails fast instead of queueing.
+func (g *weightedGate) acquire(ctx context.Context, n int, wait bool) error {
+	for {
+		g.mu.Lock()
+		if n > g.cap {
+			g.mu.Unlock()
+			return fmt.Errorf("requested %d gate units exceeds capacity %d", n, g.cap)
+		}
+		if g.used+n <= g.cap {
+			g.used += n
+			g.mu.Unlock()
+			return nil
+		}
+		if !wait {
+			g.mu.Unlock()
+			return errPullBudgetBusy
+		}
+		changed := g.changed
+		g.mu.Unlock()
+		select {
+		case <-changed:
+		case <-ctx.Done():
+			return ctx.Err()
+		}
+	}
+}
+
+func (g *weightedGate) release(n int) {
+	g.mu.Lock()
+	g.used -= n
+	if g.used < 0 {
+		g.used = 0
+	}
+	close(g.changed)
+	g.changed = make(chan struct{})
+	g.mu.Unlock()
+}
+
+// keyedMutex serialises work that targets the same key (an image reference) while letting
+// different keys run in parallel. Entries are reference-counted so the map does not grow.
+type keyedMutex struct {
+	mu sync.Mutex
+	m  map[string]*keyedEntry
+}
+
+type keyedEntry struct {
+	sem  chan struct{}
+	refs int
+}
+
+func (k *keyedMutex) lock(ctx context.Context, key string) error {
+	k.mu.Lock()
+	if k.m == nil {
+		k.m = map[string]*keyedEntry{}
+	}
+	e := k.m[key]
+	if e == nil {
+		e = &keyedEntry{sem: make(chan struct{}, 1)}
+		k.m[key] = e
+	}
+	e.refs++
+	k.mu.Unlock()
+	select {
+	case e.sem <- struct{}{}:
+		return nil
+	case <-ctx.Done():
+		k.releaseRef(key, e)
+		return ctx.Err()
+	}
+}
+
+func (k *keyedMutex) unlock(key string) {
+	k.mu.Lock()
+	e := k.m[key]
+	k.mu.Unlock()
+	if e == nil {
+		return
+	}
+	<-e.sem
+	k.releaseRef(key, e)
+}
+
+func (k *keyedMutex) releaseRef(key string, e *keyedEntry) {
+	k.mu.Lock()
+	e.refs--
+	if e.refs <= 0 && k.m[key] == e {
+		delete(k.m, key)
+	}
+	k.mu.Unlock()
+}
+
+// activeWork tracks one in-flight scan or pull so Stop can cancel and await all of them.
+type activeWork struct {
+	cancel context.CancelFunc
+	done   chan struct{}
+}
 
 type ImageUpdateResult struct {
 	Ref             string `json:"ref"`
@@ -50,7 +190,9 @@ type UpdateScanState struct {
 }
 
 // UpdateScanner owns its own lifecycle; it never changes daemon configuration.
-// Scan and Pull share a gate so a scan cannot compare a tag being replaced by this scanner.
+// Scans and pulls share a weighted gate: a pull reserves one unit (so different projects can
+// update in parallel up to the budget), a scan reserves the whole budget (so it never compares
+// a tag another pull is replacing). Same-reference pulls are additionally serialised.
 type UpdateScanner struct {
 	dm *Manager
 	db *store.DB
@@ -62,13 +204,13 @@ type UpdateScanner struct {
 	running  bool
 	stopping bool
 	wake     chan struct{}
-	gate     chan struct{}
+	gate     *weightedGate
+	pullRefs *keyedMutex
+	works    map[*activeWork]struct{}
 
 	lifecycleMu sync.Mutex
 	cancel      context.CancelFunc
 	done        chan struct{}
-	workCancel  context.CancelFunc
-	workDone    chan struct{}
 }
 
 func NewUpdateScanner(dm *Manager, db *store.DB) *UpdateScanner {
@@ -76,7 +218,10 @@ func NewUpdateScanner(dm *Manager, db *store.DB) *UpdateScanner {
 		dm: dm, db: db,
 		state:    UpdateScanState{Settings: ScanSettings{Enabled: true, IntervalMinutes: 60}, Results: []ImageUpdateResult{}},
 		registry: RegistrySettings{DockerHubMirrors: []string{}, GHCRMirrors: []string{}},
-		wake:     make(chan struct{}, 1), gate: make(chan struct{}, 1),
+		wake:     make(chan struct{}, 1),
+		gate:     newWeightedGate(maxConcurrentPulls()),
+		pullRefs: &keyedMutex{},
+		works:    map[*activeWork]struct{}{},
 	}
 	if db == nil {
 		s.state.Error = "scanner database is unavailable"
@@ -261,7 +406,7 @@ func (s *UpdateScanner) SaveScanSettings(ctx context.Context, in ScanSettings) e
 		return errors.New("scanner database is unavailable")
 	}
 	next := s.next
-	if !in.Enabled || !s.running || s.workDone != nil {
+	if !in.Enabled || !s.running || len(s.works) > 0 {
 		next = time.Time{}
 	} else if !s.state.Settings.Enabled || s.state.Settings.IntervalMinutes != in.IntervalMinutes || next.IsZero() {
 		next = time.Now().Add(time.Duration(in.IntervalMinutes) * time.Minute)
@@ -319,7 +464,7 @@ func (s *UpdateScanner) Start(ctx context.Context, refs func(context.Context) ([
 	done := make(chan struct{})
 	s.cancel, s.done, s.running, s.stopping = cancel, done, true, false
 	s.next = time.Time{}
-	if s.state.Settings.Enabled && s.workDone == nil {
+	if s.state.Settings.Enabled && len(s.works) == 0 {
 		s.next = time.Now()
 	}
 	s.state.NextScanAt = unixTimePointer(s.next)
@@ -332,21 +477,25 @@ func (s *UpdateScanner) Stop() {
 	defer s.lifecycleMu.Unlock()
 	s.mu.Lock()
 	s.stopping = true
-	cancel, done, workCancel, workDone := s.cancel, s.done, s.workCancel, s.workDone
+	cancel, done := s.cancel, s.done
+	works := make([]*activeWork, 0, len(s.works))
+	for work := range s.works {
+		works = append(works, work)
+	}
 	s.next, s.state.NextScanAt = time.Time{}, nil
 	s.mu.Unlock()
 	if cancel != nil {
 		cancel()
 	}
-	if workCancel != nil {
-		workCancel()
+	for _, work := range works {
+		work.cancel()
 	}
 	s.notify()
 	if done != nil {
 		<-done
 	}
-	if workDone != nil {
-		<-workDone
+	for _, work := range works {
+		<-work.done
 	}
 	s.mu.Lock()
 	s.running, s.cancel, s.done = false, nil, nil
@@ -414,7 +563,7 @@ func (s *UpdateScanner) run(ctx context.Context, done chan struct{}, refs func(c
 
 func (s *UpdateScanner) backgroundFailure(err error) {
 	s.mu.Lock()
-	if s.workDone != nil {
+	if len(s.works) > 0 {
 		s.mu.Unlock()
 		return // A concurrent manual scan/pull now owns the state and next deadline.
 	}
@@ -431,31 +580,28 @@ func (s *UpdateScanner) backgroundFailure(err error) {
 }
 
 func (s *UpdateScanner) beginWork(ctx context.Context, scanning, wait bool) (context.Context, func(), error) {
-	if wait {
-		select {
-		case s.gate <- struct{}{}:
-		case <-ctx.Done():
-			return nil, nil, ctx.Err()
-		}
-	} else {
-		select {
-		case s.gate <- struct{}{}:
-		default:
-			return nil, nil, errors.New("image scan or pull is already running")
-		}
+	need := 1
+	if scanning {
+		need = s.gate.capacity()
+	}
+	if err := s.gate.acquire(ctx, need, wait); err != nil {
+		return nil, nil, err
 	}
 	s.mu.Lock()
 	if s.stopping || ctx.Err() != nil {
 		s.mu.Unlock()
-		<-s.gate
+		s.gate.release(need)
 		if ctx.Err() != nil {
 			return nil, nil, ctx.Err()
 		}
 		return nil, nil, errors.New("image scanner is stopped")
 	}
 	workCtx, cancel := context.WithCancel(ctx)
-	done := make(chan struct{})
-	s.workCancel, s.workDone = cancel, done
+	work := &activeWork{cancel: cancel, done: make(chan struct{})}
+	if s.works == nil {
+		s.works = map[*activeWork]struct{}{}
+	}
+	s.works[work] = struct{}{}
 	s.next, s.state.NextScanAt = time.Time{}, nil
 	if scanning {
 		s.state.Scanning, s.state.StartedAt, s.state.Error = true, unixTimePointer(time.Now()), ""
@@ -465,14 +611,14 @@ func (s *UpdateScanner) beginWork(ctx context.Context, scanning, wait bool) (con
 	finish := func() {
 		cancel()
 		s.mu.Lock()
-		s.workCancel, s.workDone = nil, nil
+		delete(s.works, work)
 		if scanning {
 			s.state.Scanning = false
 		}
 		s.scheduleAfterLocked(time.Now())
 		s.mu.Unlock()
-		close(done)
-		<-s.gate
+		close(work.done)
+		s.gate.release(need)
 		s.notify()
 	}
 	return workCtx, finish, nil
@@ -855,6 +1001,12 @@ func (s *UpdateScanner) pullImage(ctx context.Context, raw string, emit func(str
 		return err
 	}
 	defer finish()
+	// Same image reference waits its turn even across different projects, so one tag is never
+	// retagged by two pulls at once; different references keep running in parallel.
+	if err := s.pullRefs.lock(ctx, ref.ref); err != nil {
+		return err
+	}
+	defer s.pullRefs.unlock(ref.ref)
 	ctx, cancel := context.WithTimeout(ctx, 20*time.Minute)
 	defer cancel()
 	send := func(line string) {
