@@ -84,7 +84,11 @@ func TestCreateProject(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if p.Dir != "new_stack" || p.Path != filepath.Join(root, "new_stack") {
+	expectedPath, err := filepath.EvalSymlinks(filepath.Join(root, "new_stack"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if p.Dir != "new_stack" || p.Path != expectedPath {
 		t.Fatalf("unexpected project: %+v", p)
 	}
 	if got, err := os.ReadFile(filepath.Join(root, "new_stack", "docker-compose.yml")); err != nil || string(got) != "services:\n  web:\n    image: nginx:alpine\n" {
@@ -116,6 +120,19 @@ func TestSelectionSingleMain(t *testing.T) {
 	}
 	if _, _, err := ms.Selection(ctx, "empty"); err == nil || !strings.Contains(err.Error(), "没有受支持的 Compose 文件") {
 		t.Errorf("空目录应报错: %v", err)
+	}
+}
+
+func TestScanRejectsOversizedComposeFile(t *testing.T) {
+	ms, root := newProjectStore(t)
+	writeProjectFile(t, root, "oversized", "compose.yaml", "services: {}\n#"+strings.Repeat("x", maxFileBytes))
+
+	projects, err := ms.Scan(context.Background(), nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(projects) != 1 || projects[0].Status != "error" || !strings.Contains(projects[0].Issue, "上限") {
+		t.Fatalf("oversized Compose file should be reported as an error: %+v", projects)
 	}
 }
 

@@ -15,7 +15,11 @@ func TestResolveHostPathBoundary(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if filepath.Dir(got) != filepath.Join(root, "inside") {
+	expectedDir, err := filepath.EvalSymlinks(filepath.Join(root, "inside"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if filepath.Dir(got) != expectedDir {
 		t.Fatalf("resolved path escaped: %s", got)
 	}
 	for _, p := range []string{"../outside", "../../etc/passwd"} {

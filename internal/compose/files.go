@@ -6,6 +6,7 @@ import (
 	"encoding/hex"
 	"errors"
 	"fmt"
+	"io"
 	"os"
 	"path"
 	"path/filepath"
@@ -19,6 +20,23 @@ import (
 
 const maxFileBytes = 2 << 20
 const maxBackups = 10
+
+func readComposeFile(name string) ([]byte, error) {
+	f, err := os.Open(name)
+	if err != nil {
+		return nil, err
+	}
+	defer f.Close()
+
+	b, err := io.ReadAll(io.LimitReader(f, maxFileBytes+1))
+	if err != nil {
+		return nil, err
+	}
+	if len(b) > maxFileBytes {
+		return nil, fmt.Errorf("Compose 文件超过 %d 字节上限", maxFileBytes)
+	}
+	return b, nil
+}
 
 // 备份名 <name>.<YYYYMMDD-HHMMSS.mmm>.bak；stamp 自带点，不能用 LastIndex(".") 解析。
 var backupNameRE = regexp.MustCompile(`^(.+)\.\d{8}-\d{6}\.\d{3}$`)
@@ -48,7 +66,7 @@ func (m *ManagerStore) ReadFile(ctx context.Context, dir, name string, reveal bo
 	if info.IsDir() || info.Size() > maxFileBytes {
 		return FileView{}, errors.New("文件过大或不是普通文件")
 	}
-	b, err := os.ReadFile(abs)
+	b, err := readComposeFile(abs)
 	if err != nil {
 		return FileView{}, err
 	}
@@ -85,7 +103,7 @@ func (m *ManagerStore) SaveFile(ctx context.Context, dir, name, content, baseHas
 	if err := ValidateContent(name, newBytes); err != nil {
 		return "", fmt.Errorf("校验失败，原文件未改动：%w", err)
 	}
-	old, statErr := os.ReadFile(abs)
+	old, statErr := readComposeFile(abs)
 	if statErr == nil {
 		if baseHash == "" || hashOf(old) != baseHash {
 			return "", errors.New("文件在宿主机被外部修改，已拒绝覆盖；请重新读取后再保存")
@@ -179,7 +197,7 @@ func (m *ManagerStore) RestoreBackup(ctx context.Context, dir, backup string) er
 	if err != nil {
 		return err
 	}
-	b, err := os.ReadFile(src)
+	b, err := readComposeFile(src)
 	if err != nil {
 		return err
 	}

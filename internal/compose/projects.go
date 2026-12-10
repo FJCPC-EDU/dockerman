@@ -205,7 +205,7 @@ func filterExisting(list, names []string) []string {
 }
 
 func countServices(p string) int {
-	b, err := os.ReadFile(p)
+	b, err := readComposeFile(p)
 	if err != nil {
 		return 0
 	}
@@ -219,7 +219,7 @@ func countServices(p string) int {
 }
 
 func firstLines(p string) string {
-	b, err := os.ReadFile(p)
+	b, err := readComposeFile(p)
 	if err != nil {
 		return ""
 	}
@@ -235,7 +235,7 @@ func validateYAMLFiles(dir string, files []string) error {
 		return errors.New("没有选定 Compose 主文件")
 	}
 	for _, f := range files {
-		b, err := os.ReadFile(filepath.Join(dir, f))
+		b, err := readComposeFile(filepath.Join(dir, f))
 		if err != nil {
 			return err
 		}
@@ -323,6 +323,9 @@ func (m *ManagerStore) Create(ctx context.Context, name, content string) (Projec
 	}
 	if strings.TrimSpace(content) == "" {
 		content = "services:\n  app:\n    image: nginx:alpine\n"
+	}
+	if len(content) > maxFileBytes {
+		return Project{}, fmt.Errorf("Compose 文件超过 %d 字节上限", maxFileBytes)
 	}
 	if err := validateYAML([]byte(content)); err != nil {
 		return Project{}, fmt.Errorf("Compose YAML 无效：%w", err)

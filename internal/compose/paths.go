@@ -27,14 +27,14 @@ func New(root string) (*Manager, error) {
 	if err != nil {
 		return nil, err
 	}
-	real, err := filepath.EvalSymlinks(abs)
-	if err == nil {
-		abs = real
-	}
 	if err := os.MkdirAll(abs, 0755); err != nil {
 		return nil, err
 	}
-	return &Manager{Root: abs}, nil
+	real, err := filepath.EvalSymlinks(abs)
+	if err != nil {
+		return nil, err
+	}
+	return &Manager{Root: real}, nil
 }
 
 // Resolve rejects traversal and symlink escape by resolving the real target of every component.
