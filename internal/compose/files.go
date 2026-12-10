@@ -169,7 +169,10 @@ func (m *ManagerStore) Backups(ctx context.Context, dir string) ([]string, error
 
 // RestoreBackup only restores configuration files; it never claims to restore DB/app state.
 func (m *ManagerStore) RestoreBackup(ctx context.Context, dir, backup string) error {
-	if !strings.HasPrefix(backup, path.Join(".dockerman-backups", dir)+"/") {
+	if _, err := m.ProjectDir(dir); err != nil {
+		return err
+	}
+	if path.Dir(backup) != path.Join(".dockerman-backups", dir) || path.Clean(backup) != backup {
 		return errors.New("备份路径不属于该项目")
 	}
 	src, err := m.Resolve(backup)

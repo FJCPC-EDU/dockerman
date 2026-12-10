@@ -126,6 +126,12 @@ func (s *Server) handleConfigure(w http.ResponseWriter, r *http.Request) {
 		fail(w, http.StatusBadRequest, err.Error())
 		return
 	}
+	unlock, ok := s.lockResource("compose_configure", r.PathValue("dir"))
+	if !ok {
+		fail(w, http.StatusConflict, "项目已有操作正在执行")
+		return
+	}
+	defer unlock()
 	files, err := s.compose.Configure(r.Context(), r.PathValue("dir"), in)
 	if err != nil {
 		fail(w, http.StatusBadRequest, err.Error())
@@ -198,6 +204,12 @@ func (s *Server) handleFilePut(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	dir := r.PathValue("dir")
+	unlock, ok := s.lockResource("compose_save", dir)
+	if !ok {
+		fail(w, http.StatusConflict, "项目已有操作正在执行")
+		return
+	}
+	defer unlock()
 	backup, err := s.compose.SaveFile(r.Context(), dir, in.Name, in.Content, in.BaseHash)
 	if err != nil {
 		// baseHash conflicts are a 409 so the UI keeps the edited content.
@@ -238,6 +250,12 @@ func (s *Server) handleRestore(w http.ResponseWriter, r *http.Request) {
 		fail(w, http.StatusBadRequest, err.Error())
 		return
 	}
+	unlock, ok := s.lockResource("compose_restore", r.PathValue("dir"))
+	if !ok {
+		fail(w, http.StatusConflict, "项目已有操作正在执行")
+		return
+	}
+	defer unlock()
 	if err := s.compose.RestoreBackup(r.Context(), r.PathValue("dir"), in.Backup); err != nil {
 		fail(w, http.StatusBadRequest, err.Error())
 		return

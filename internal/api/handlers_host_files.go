@@ -3,6 +3,7 @@ package api
 import (
 	"errors"
 	"io"
+	"mime"
 	"net/http"
 	"os"
 	"path/filepath"
@@ -108,8 +109,26 @@ func (s *Server) handleHostFileDownload(w http.ResponseWriter, r *http.Request) 
 		fail(w, 404, "文件不存在")
 		return
 	}
+	// Host files are downloads, never executable content on the admin origin.
+	w.Header().Set("Content-Disposition", mime.FormatMediaType("attachment", map[string]string{"filename": filepath.Base(p)}))
+	w.Header().Set("Content-Type", "application/octet-stream")
+	w.Header().Set("X-Content-Type-Options", "nosniff")
 	http.ServeFile(w, r, p)
 }
+
+// copyHostUpload always closes the file and reports overflow independently of Close.
+func copyHostUpload(dst io.WriteCloser, src io.Reader, limit int64) (int64, error) {
+	written, err := io.Copy(dst, io.LimitReader(src, limit+1))
+	closeErr := dst.Close()
+	if written > limit {
+		return written, &http.MaxBytesError{Limit: limit}
+	}
+	if err != nil {
+		return written, err
+	}
+	return written, closeErr
+}
+
 func (s *Server) handleHostFileUpload(w http.ResponseWriter, r *http.Request) {
 	r.Body = http.MaxBytesReader(w, r.Body, 1<<30+(1<<20))
 	mr, err := r.MultipartReader()
@@ -169,14 +188,14 @@ func (s *Server) handleHostFileUpload(w http.ResponseWriter, r *http.Request) {
 		fail(w, 500, err.Error())
 		return
 	}
-	written, copyErr := io.Copy(file, io.LimitReader(partFile, 1<<30+1))
-	closeErr := file.Close()
-	if copyErr != nil || written > 1<<30 || closeErr != nil {
+	written, copyErr := copyHostUpload(file, partFile, 1<<30)
+	if copyErr != nil {
 		_ = os.Remove(full)
-		if copyErr != nil {
-			fail(w, 413, copyErr.Error())
+		var tooLarge *http.MaxBytesError
+		if errors.As(copyErr, &tooLarge) {
+			fail(w, http.StatusRequestEntityTooLarge, "文件超过 1024 MiB 上限")
 		} else {
-			fail(w, 500, closeErr.Error())
+			fail(w, http.StatusInternalServerError, copyErr.Error())
 		}
 		return
 	}
