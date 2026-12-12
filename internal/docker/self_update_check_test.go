@@ -188,8 +188,8 @@ func TestSelfUpdateCheckedPullBindsVerifiedConfigID(t *testing.T) {
 			}
 			helper := f.containers[selfUpdateHelperID]
 			if mode == "matching" {
-				if !strings.Contains(f.pullRef, ":tmp-") {
-					t.Fatalf("self-update daemon pull did not use a temporary tag: %s", f.pullRef)
+				if f.pullRef != checked.PullRef || strings.Contains(f.pullRef, ":tmp-") {
+					t.Fatalf("self-update daemon pull did not use the checked published ref: got %q want %q", f.pullRef, checked.PullRef)
 				}
 				if helper == nil || helper.Config.Image != checked.RemoteImageID || len(helper.Config.Cmd) != 4 || helper.Config.Cmd[3] != f.image.ID {
 					t.Fatal("helper did not bind the verified immutable image")

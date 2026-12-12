@@ -957,9 +957,38 @@ func daemonPullRoute(ref imageReference, route registryRoute, daemonMirrors []st
 	}
 }
 
-func temporaryPullRoute(route registryRoute) registryRoute {
+// temporaryLocalImageRoute creates a local rollback alias. Never pass its ref to
+// ImagePull: the generated tag does not exist in the remote registry.
+func temporaryLocalImageRoute(route registryRoute) registryRoute {
 	route.selector = fmt.Sprintf("tmp-%x", time.Now().UnixNano())
 	return route
+}
+
+func redactDaemonMessage(value string) string {
+	value = redactErr(errors.New(value))
+	for _, prefix := range []string{"http://", "https://", "bearer ", "basic "} {
+		for {
+			i := strings.Index(strings.ToLower(value), prefix)
+			if i < 0 {
+				break
+			}
+			end := i + len(prefix)
+			for end < len(value) && !strings.ContainsRune(" \t\r\n\"'<>()", rune(value[end])) {
+				end++
+			}
+			value = value[:i] + "[redacted]" + value[end:]
+		}
+	}
+	value = strings.Map(func(r rune) rune {
+		if r < 32 || r == 127 {
+			return ' '
+		}
+		return r
+	}, value)
+	if len(value) > 400 {
+		value = value[:400] + "…"
+	}
+	return value
 }
 
 func verifyPulledIdentity(pulled types.ImageInspect, expected registryIdentity) error {
@@ -981,10 +1010,11 @@ func removeTemporaryImageTag(ctx context.Context, c *client.Client, ref string) 
 	_, _ = c.ImageRemove(ctx, ref, image.RemoveOptions{Force: false, PruneChildren: false})
 }
 
-func streamScannerPull(ctx context.Context, c *client.Client, ref, platform string, emit func(string)) error {
+func streamScannerPull(ctx context.Context, c *client.Client, ref, platform string, contextCap time.Duration, emit func(string)) error {
+	request := fmt.Sprintf("Docker Engine API ImagePull ref=%q platform=%q context-cap=%s", ref, platform, contextCap)
 	r, err := c.ImagePull(ctx, ref, image.PullOptions{Platform: platform})
 	if err != nil {
-		return errors.New("daemon image pull: " + redactRegistryMessage(err.Error()))
+		return fmt.Errorf("%s: %s", request, redactDaemonMessage(err.Error()))
 	}
 	defer r.Close()
 	limited := &io.LimitedReader{R: r, N: (8 << 20) + 1}
@@ -1008,10 +1038,10 @@ func streamScannerPull(ctx context.Context, c *client.Client, ref, platform stri
 			return nil
 		}
 		if err != nil {
-			return errors.New("daemon pull progress: " + redactRegistryMessage(err.Error()))
+			return fmt.Errorf("Docker Engine pull stream ref=%q: %s", ref, redactDaemonMessage(err.Error()))
 		}
 		if event.Error != "" || event.ErrorDetail.Message != "" {
-			return errors.New("daemon image pull: " + redactRegistryMessage(event.Error+" "+event.ErrorDetail.Message))
+			return fmt.Errorf("Docker Engine pull stream ref=%q: %s", ref, redactDaemonMessage(event.Error+" "+event.ErrorDetail.Message))
 		}
 		line := redactRegistryMessage(strings.TrimSpace(event.Status + " " + event.ID + " " + event.Progress))
 		if line != "" && line != last && emit != nil && emitted < 256 {
@@ -1052,7 +1082,7 @@ func (s *UpdateScanner) pullImage(ctx context.Context, raw string, emit func(str
 	defer cancel()
 	send := func(line string) {
 		if emit != nil {
-			emit(redactRegistryMessage(line))
+			emit(redactDaemonMessage(line))
 		}
 	}
 	if s.dm == nil {
@@ -1116,54 +1146,72 @@ func (s *UpdateScanner) pullImage(ctx context.Context, raw string, emit func(str
 			send(last.Error())
 			continue
 		}
-		tempRef := pullRoute.pullRef()
-		if !ref.pinned {
-			tempRef = temporaryPullRoute(pullRoute).pullRef()
-		}
-		cleanupTemp := func() {
-			if tempRef != pullRoute.pullRef() {
-				removeTemporaryImageTag(ctx, c, tempRef)
+		pullRef := pullRoute.pullRef()
+		backupRef, previousID := "", ""
+		if !ref.pinned && pullRef == ref.ref {
+			if previous, _, inspectErr := c.ImageInspectWithRaw(ctx, pullRef); inspectErr == nil && validSHA256(previous.ID) {
+				previousID = previous.ID
+				backupRef = temporaryLocalImageRoute(pullRoute).pullRef()
+				if err := c.ImageTag(ctx, previousID, backupRef); err != nil {
+					return fmt.Errorf("backup local image tag before daemon pull: %s", redactDaemonMessage(err.Error()))
+				}
 			}
+		}
+		cleanupBackup := func(restore bool) error {
+			if backupRef == "" {
+				return nil
+			}
+			if restore {
+				if err := c.ImageTag(ctx, previousID, ref.ref); err != nil {
+					return fmt.Errorf("restore original image tag (backup retained at %q): %s", backupRef, redactDaemonMessage(err.Error()))
+				}
+			}
+			removeTemporaryImageTag(ctx, c, backupRef)
+			return nil
 		}
 		pullPlatform := ""
 		if platformErr == nil {
 			pullPlatform = platform.pullPlatform()
 		}
-		send("daemon pull " + tempRef + "; application HTTP proxy is only used for registry checks")
-		if err := streamScannerPull(ctx, c, tempRef, pullPlatform, send); err != nil {
-			cleanupTemp()
-			last = err
-			send(err.Error())
+		pullCap := 20 * time.Minute
+		send(fmt.Sprintf("Docker Engine API ImagePull ref=%q platform=%q context-cap=%s registry-auth=daemon-default", pullRef, pullPlatform, pullCap))
+		failPull := func(pullErr error) error {
+			if restoreErr := cleanupBackup(true); restoreErr != nil {
+				return fmt.Errorf("%w; %v", pullErr, restoreErr)
+			}
+			return pullErr
+		}
+		if err := streamScannerPull(ctx, c, pullRef, pullPlatform, pullCap, send); err != nil {
+			last = failPull(err)
+			send(last.Error())
 			continue
 		}
-		pulled, _, err := c.ImageInspectWithRaw(ctx, tempRef)
+		pulled, _, err := c.ImageInspectWithRaw(ctx, pullRef)
 		if err != nil {
-			cleanupTemp()
-			last = errors.New("pulled image identity is unavailable; original tag was preserved")
+			last = failPull(fmt.Errorf("pulled image identity is unavailable: %s", redactDaemonMessage(err.Error())))
 			send(last.Error())
 			continue
 		}
 		if identity.imageID != "" {
 			if err := verifyPulledIdentity(pulled, identity); err != nil {
-				cleanupTemp()
-				last = errors.New(err.Error() + "; original tag was preserved")
+				last = failPull(errors.New(err.Error() + "; original tag was restored"))
 				send(last.Error())
 				continue
 			}
 		}
 		if expected != "" && pulled.ID != expected {
-			cleanupTemp()
-			last = errors.New("pulled config ID differs from registry metadata; original tag was preserved")
+			last = failPull(errors.New("pulled config ID differs from registry metadata; original tag was restored"))
 			send(last.Error())
 			continue
 		}
 		if !ref.pinned {
 			if err := c.ImageTag(ctx, pulled.ID, ref.ref); err != nil {
-				cleanupTemp()
-				return errors.New("update original image tag: " + redactRegistryMessage(err.Error()))
+				return failPull(fmt.Errorf("update original image tag: %s", redactDaemonMessage(err.Error())))
 			}
 		}
-		cleanupTemp()
+		if err := cleanupBackup(false); err != nil {
+			return err
+		}
 		result := ImageUpdateResult{Ref: ref.ref, ImageID: pulled.ID, RemoteImageID: expected, Status: "unknown", Error: "registry identity is unknown; daemon pull and local config ID were verified"}
 		if ref.pinned {
 			result.Status, result.Error = "pinned", ""

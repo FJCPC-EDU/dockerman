@@ -719,8 +719,8 @@ func TestScannerMirrorPullOrderConfigVerificationAndRetag(t *testing.T) {
 				if len(pulls) != 2 || !strings.HasPrefix(pulls[0], firstRoute.base.Host+"/") || !strings.HasPrefix(pulls[1], secondRoute.base.Host+"/") || len(tags) != 1 || tags[0] != key+"="+img.configID {
 					t.Fatalf("wrong route order/original tag pulls=%v tags=%v", pulls, tags)
 				}
-				if !strings.Contains(pulls[1], ":tmp-") {
-					t.Fatalf("verified pull did not use a temporary tag: %s", pulls[1])
+				if strings.Contains(pulls[0], ":tmp-") || strings.Contains(pulls[1], ":tmp-") || !strings.HasSuffix(pulls[1], ":latest") {
+					t.Fatalf("daemon pull must request the published tag: %v", pulls)
 				}
 			}
 			got := scannerResult(t, s.State(), key)
@@ -775,8 +775,8 @@ func TestScannerUsesDaemonDockerHubMirrorForPull(t *testing.T) {
 	}
 	f.mu.Lock()
 	defer f.mu.Unlock()
-	if len(f.pulls) != 1 || !strings.HasPrefix(f.pulls[0], "docker.io/linzixuanzz/daidai-panel:tmp-") {
-		t.Fatalf("daemon pull did not preserve Docker Hub tag reference for configured mirror: got %v", f.pulls)
+	if len(f.pulls) != 1 || f.pulls[0] != "docker.io/linzixuanzz/daidai-panel:latest" {
+		t.Fatalf("daemon pull did not request the published Docker Hub tag: got %v", f.pulls)
 	}
 }
 
@@ -800,5 +800,34 @@ func TestDaemonPullRouteUsesConfiguredDockerHubMirrorBoundary(t *testing.T) {
 	ghcrRoute := registryRoutes(ghcr, RegistrySettings{UseMirrors: true, GHCRMirrors: []string{"https://app-mirror.example"}})[0]
 	if got := daemonPullRoute(ghcr, ghcrRoute, []string{"https://fnos-mirror.example"}).pullRef(); !strings.HasPrefix(got, "app-mirror.example/") {
 		t.Fatalf("Docker Hub daemon mirror incorrectly rewrote GHCR route: %s", got)
+	}
+}
+
+func TestScannerReportsExactDaemonPullError(t *testing.T) {
+	platform, _ := engineRegistryPlatform("linux", "amd64")
+	img := makeRegistryTestImage(t, platform, "daemon-error")
+	metadata := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if strings.Contains(r.URL.Path, "/blobs/") {
+			writeRegistryTestBody(w, ociConfig, img.config)
+			return
+		}
+		writeRegistryTestBody(w, ociManifest, img.manifest)
+	}))
+	defer metadata.Close()
+	f, manager := newScannerDocker(t)
+	f.daemonMirrors = []string{"https://fnos-mirror.example"}
+	f.pullErrors["docker.io"] = "manifest unknown: requested tag does not exist"
+	s := NewUpdateScanner(manager, newScannerDB(t))
+	setScannerMirrors(t, s, metadata.URL)
+	var logs []string
+	err := s.PullImageSingle(context.Background(), "docker.io/linzixuanzz/daidai-panel:latest", func(line string) { logs = append(logs, line) })
+	if err == nil || !strings.Contains(err.Error(), "manifest unknown") || strings.Contains(err.Error(), "连接镜像注册表超时") {
+		t.Fatalf("daemon cause was hidden: %v", err)
+	}
+	joined := strings.Join(logs, " ")
+	for _, expected := range []string{`ref="docker.io/linzixuanzz/daidai-panel:latest"`, `platform="linux/amd64"`, "context-cap=20m", "manifest unknown"} {
+		if !strings.Contains(joined, expected) {
+			t.Fatalf("pull receipt lacks %q: %s", expected, joined)
+		}
 	}
 }

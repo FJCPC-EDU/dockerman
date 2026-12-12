@@ -230,20 +230,35 @@ func (m *Manager) StartSelfUpdate(ctx context.Context, ref, registryUsername, re
 		secrets = append(secrets, auth)
 	}
 	pullRef := ref
-	if !pull.pinned {
-		pullRoutes := registryRoutes(pull, RegistrySettings{})
-		pullRef = temporaryPullRoute(pullRoutes[len(pullRoutes)-1]).pullRef()
+	if checked != nil && checked.PullRef != "" {
+		pullRef = checked.PullRef
 	}
-	removeTemp := func() {
-		if pullRef != ref {
-			removeTemporaryImageTag(ctx, c, pullRef)
+	backupRef := ""
+	if !pull.pinned && old.Config != nil {
+		if currentRef, currentErr := normalizeImageReference(old.Config.Image); currentErr == nil && currentRef.ref == pullRef {
+			backupRef = temporaryLocalImageRoute(registryRoutes(pull, RegistrySettings{})[0]).pullRef()
+			if err := c.ImageTag(ctx, old.Image, backupRef); err != nil {
+				return fmt.Errorf("backup local self-update tag: %s", redactDaemonMessage(err.Error()))
+			}
 		}
 	}
-	defer removeTemp()
-	send("正在通过临时标签拉取 DockerMan 新镜像；旧服务保持运行")
+	pullCommitted := false
+	defer func() {
+		if backupRef == "" {
+			return
+		}
+		if !pullCommitted {
+			if restoreErr := c.ImageTag(ctx, old.Image, ref); restoreErr != nil {
+				err = fmt.Errorf("%w; restore current self-update tag failed; backup retained at %q: %s", err, backupRef, redactDaemonMessage(restoreErr.Error()))
+				return
+			}
+		}
+		removeTemporaryImageTag(ctx, c, backupRef)
+	}()
+	send(fmt.Sprintf("Docker Engine API ImagePull ref=%q platform=<daemon-default> context-cap=20m registry-auth=%t", pullRef, auth != ""))
 	r, err := c.ImagePull(ctx, pullRef, image.PullOptions{RegistryAuth: auth})
 	if err != nil {
-		return fmt.Errorf("拉取镜像失败：%w", err)
+		return fmt.Errorf("Docker Engine API ImagePull ref=%q platform=<daemon-default> context-cap=20m: %s", pullRef, redactDaemonMessage(err.Error()))
 	}
 	defer r.Close()
 	limited := &io.LimitedReader{R: r, N: 32 << 20}
@@ -258,15 +273,15 @@ func (m *Manager) StartSelfUpdate(ctx context.Context, ref, registryUsername, re
 		}
 		if err := dec.Decode(&ev); err != nil {
 			if limited.N == 0 {
-				return errors.New("镜像拉取进度超过 32 MiB 上限，旧服务保持运行")
+				return fmt.Errorf("Docker Engine pull stream ref=%q exceeded 32 MiB progress limit; old service remains running", pullRef)
 			}
 			if err == io.EOF {
 				break
 			}
-			return fmt.Errorf("读取镜像拉取进度失败：%w", err)
+			return fmt.Errorf("Docker Engine pull stream ref=%q: %s", pullRef, redactDaemonMessage(err.Error()))
 		}
 		if ev.Error != "" || ev.Detail.Message != "" {
-			return fmt.Errorf("拉取镜像失败：%s %s", ev.Error, ev.Detail.Message)
+			return fmt.Errorf("Docker Engine pull stream ref=%q: %s", pullRef, redactDaemonMessage(ev.Error+" "+ev.Detail.Message))
 		}
 		if ev.Status != "" {
 			send(ev.Status)
@@ -282,6 +297,7 @@ func (m *Manager) StartSelfUpdate(ctx context.Context, ref, registryUsername, re
 	if checked != nil && (img.ID != checked.RemoteImageID || img.ID == old.Image) {
 		return errors.New("已拉取镜像与更新检查结果不同；请重新检查更新，旧服务保持运行")
 	}
+	pullCommitted = true
 	// 拉取用的是不可变摘要（可能还落在镜像站域名上），Docker 只写 RepoDigest 不写 RepoTag，
 	// 运行中的镜像会永远没有标签，在镜像页显示成一条"无标签/悬空"记录。
 	// 标签交给 helper 补：helper 运行的是新镜像里的代码，标签逻辑永远与即将运行的版本一致。
