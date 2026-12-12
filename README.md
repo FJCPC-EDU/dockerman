@@ -2,6 +2,7 @@
 
 # DockerMan
 
+**v0.8.13** 修复自更新 helper 残留导致的「检查更新」误报 409：当容器在自更新之外被重建（如 `docker compose up -d --force-recreate`）后，若残留一个指向已不存在目标容器的 helper，面板不再永久报「同名 helper 属于其他目标容器」，改为核验其目标容器已消失即视为可清理的陈旧 helper（检查更新放行、下次自更新自动清除），仍在的面板外容器 helper 依旧保留不动。
 **v0.8.12** 镜像更新与自更新向 daemon 请求 registry 中真实存在的 tag；本地临时 tag 仅用于回滚备份。拉取后校验 config digest 与 registry 元数据一致，才更新正式标签或启动独立更新 helper。daemon 原始拉取错误会保留诊断细节并脱敏；自更新 helper 锁定已核验的 config digest，原容器继续作为健康检查失败时的回滚副本。
 **v0.8.10** 修复镜像更新与自更新的拉取路由：元数据仍可走应用配置的镜像源，但 daemon 拉取 Docker Hub 镜像时保留原始 `docker.io` 引用，强制交给飞牛 registry mirror，恢复强制更新并避免 `Client.Timeout exceeded while awaiting headers`。
 **v0.8.9** 修复主机文件下载内联执行风险、上传超限错误处理、Compose 备份路径越界和配置写入与部署并发冲突；更新 Compose 页面自测以匹配当前操作与确认行为。

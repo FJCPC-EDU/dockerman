@@ -101,7 +101,7 @@ func (m *Manager) SelfUpdateInfo(ctx context.Context) SelfUpdateStatus {
 	if err == nil {
 		if !ownedSelfUpdateHelper(helper) || helper.State == nil {
 			status.Reason = "同名更新 helper 身份或状态未确认"
-		} else if target := helper.Config.Labels[selfUpdateTargetLabel]; target != old.ID && target != old.Config.Labels[selfUpdatePreviousLabel] {
+		} else if target := helper.Config.Labels[selfUpdateTargetLabel]; target != old.ID && target != old.Config.Labels[selfUpdatePreviousLabel] && !selfUpdateTargetGone(ctx, c, target) {
 			status.Reason = "同名 helper 属于其他目标容器"
 		} else if helper.State.Running || helper.State.Restarting || (helper.State.Status != "exited" && helper.State.Status != "dead") {
 			status.Reason = "更新 helper 尚未结束；请等待其退出后核验新容器"
@@ -496,6 +496,17 @@ func ownedSelfUpdateHelper(j types.ContainerJSON) bool {
 		selfUpdateContainerID.MatchString(j.Config.Labels[selfUpdateTargetLabel]) && len(j.Config.Entrypoint) == 1 && j.Config.Entrypoint[0] == selfUpdateBinary
 }
 
+// selfUpdateTargetGone reports whether the container a stale helper was created for no longer
+// exists — e.g. the app container was recreated outside self-update (compose --force-recreate).
+// Such a helper can never complete against a live target, so it must not block the panel forever.
+func selfUpdateTargetGone(ctx context.Context, c *client.Client, target string) bool {
+	if len(target) != 64 || !selfUpdateContainerID.MatchString(target) {
+		return false
+	}
+	_, err := c.ContainerInspect(ctx, target)
+	return errdefs.IsNotFound(err)
+}
+
 func clearFinishedSelfUpdateHelper(ctx context.Context, c *client.Client, old types.ContainerJSON) error {
 	j, err := c.ContainerInspect(ctx, selfUpdateHelperName)
 	if errdefs.IsNotFound(err) {
@@ -507,7 +518,7 @@ func clearFinishedSelfUpdateHelper(ctx context.Context, c *client.Client, old ty
 	if !ownedSelfUpdateHelper(j) || j.State == nil || j.State.Running || j.State.Restarting || (j.State.Status != "exited" && j.State.Status != "dead") {
 		return errors.New("更新 helper 已运行或同名容器并非本服务 helper；请查看容器状态")
 	}
-	if target := j.Config.Labels[selfUpdateTargetLabel]; target != old.ID && target != old.Config.Labels[selfUpdatePreviousLabel] {
+	if target := j.Config.Labels[selfUpdateTargetLabel]; target != old.ID && target != old.Config.Labels[selfUpdatePreviousLabel] && !selfUpdateTargetGone(ctx, c, target) {
 		return errors.New("同名 helper 属于其他目标容器，已保留该 helper")
 	}
 	return c.ContainerRemove(ctx, j.ID, container.RemoveOptions{RemoveVolumes: false})

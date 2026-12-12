@@ -127,6 +127,14 @@ func (f *selfUpdateFakeDocker) addHelper() {
 	}
 }
 
+// addForeignContainer adds a live, unrelated container used as a genuinely foreign helper target.
+func (f *selfUpdateFakeDocker) addForeignContainer() {
+	f.containers[selfUpdateNewID] = &types.ContainerJSON{
+		ContainerJSONBase: &types.ContainerJSONBase{ID: selfUpdateNewID, Name: "/other-service", State: &types.ContainerState{Status: "running", Running: true}},
+		Config:            &container.Config{},
+	}
+}
+
 func (f *selfUpdateFakeDocker) find(id string) *types.ContainerJSON {
 	if id == "" {
 		return nil
@@ -543,7 +551,7 @@ func TestSelfUpdateInfoAndTargetBoundaries(t *testing.T) {
 
 func TestSelfUpdateInfoChecksHelperWithoutMutation(t *testing.T) {
 	t.Setenv("DOCKERMAN_SELF_ID", "")
-	for _, mode := range []string{"absent", "running", "created", "restarting", "running-previous", "stopped", "stopped-previous", "dead", "foreign", "foreign-target", "no-state", "helper-inspect"} {
+	for _, mode := range []string{"absent", "running", "created", "restarting", "running-previous", "stopped", "stopped-previous", "dead", "foreign", "foreign-target", "stale-target", "no-state", "helper-inspect"} {
 		t.Run(mode, func(t *testing.T) {
 			f, cli := newSelfUpdateDocker(t)
 			if mode != "absent" {
@@ -571,12 +579,18 @@ func TestSelfUpdateInfoChecksHelperWithoutMutation(t *testing.T) {
 					delete(helper.Config.Labels, selfUpdateHelperLabel)
 				}
 				if mode == "foreign-target" {
+					f.addForeignContainer()
+					helper.Config.Labels[selfUpdateTargetLabel] = selfUpdateNewID
+				}
+				if mode == "stale-target" {
+					// Target container was recreated outside self-update and no longer exists.
+					helper.State.Running, helper.State.Status = false, "exited"
 					helper.Config.Labels[selfUpdateTargetLabel] = selfUpdateNewID
 				}
 			}
 			before, _ := json.Marshal(f.containers)
 			status := (&Manager{cli: cli, selfID: selfUpdateOldID[:12]}).SelfUpdateInfo(context.Background())
-			wantAvailable := mode == "absent" || mode == "stopped" || mode == "stopped-previous" || mode == "dead"
+			wantAvailable := mode == "absent" || mode == "stopped" || mode == "stopped-previous" || mode == "dead" || mode == "stale-target"
 			if status.Available != wantAvailable || (status.Reason == "") != wantAvailable || status.ContainerID != selfUpdateOldID || status.CurrentImageID != f.containers[selfUpdateOldID].Image {
 				t.Fatalf("wrong helper status: %+v", status)
 			}
@@ -673,6 +687,9 @@ func TestSelfUpdateHelperLockAndStartUncertainty(t *testing.T) {
 			if mode == "running" || mode == "foreign" || mode == "foreign-target" || mode == "finished" || mode == "finished-previous" {
 				f.addHelper()
 				if mode == "foreign-target" || mode == "finished-previous" {
+					if mode == "foreign-target" {
+						f.addForeignContainer()
+					}
 					f.containers[selfUpdateHelperID].Config.Labels[selfUpdateTargetLabel] = selfUpdateNewID
 					if mode == "finished-previous" {
 						f.containers[selfUpdateOldID].Config.Labels[selfUpdatePreviousLabel] = selfUpdateNewID
