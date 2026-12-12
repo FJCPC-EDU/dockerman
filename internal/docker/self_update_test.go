@@ -78,14 +78,15 @@ type selfUpdateFakeDocker struct {
 	image         types.ImageInspect
 	daemonMirrors []string
 	actions       []string
-	fail       string
-	health     string
-	auth       string
-	tagRef     string
-	helperBody string
-	deleted    []string
-	volumeDrop bool
-	healthSeen bool
+	fail          string
+	health        string
+	auth          string
+	pullRef       string
+	tagRef        string
+	helperBody    string
+	deleted       []string
+	volumeDrop    bool
+	healthSeen    bool
 }
 
 func newSelfUpdateDocker(t *testing.T) (*selfUpdateFakeDocker, *client.Client) {
@@ -191,6 +192,11 @@ func (f *selfUpdateFakeDocker) serve(w http.ResponseWriter, r *http.Request) {
 	}
 	if p == "/images/create" {
 		f.auth = r.Header.Get(registry.AuthHeader)
+		separator := ":"
+		if strings.HasPrefix(r.URL.Query().Get("tag"), "sha256:") {
+			separator = "@"
+		}
+		f.pullRef = r.URL.Query().Get("fromImage") + separator + r.URL.Query().Get("tag")
 		if f.fail == "pull" {
 			reply(map[string]string{"error": "credential echo registry-user registry-user-long-password private-env-token"})
 		} else {
@@ -610,7 +616,7 @@ func TestSelfUpdateStartPassesCredentialsOnlyToPull(t *testing.T) {
 		}
 	}
 	helper := f.containers[selfUpdateHelperID]
-	if helper.Config.Image != f.image.ID || !reflect.DeepEqual([]string(helper.Config.Cmd), []string{"--self-update", "apply", selfUpdateOldID, selfUpdateTestRef}) || helper.HostConfig.Mounts[0].Source != "/run/real-docker.sock" || helper.HostConfig.Mounts[0].Target != selfUpdateSocketPath || helper.Config.Healthcheck.Test[0] != "NONE" {
+	if helper.Config.Image != f.image.ID || !reflect.DeepEqual([]string(helper.Config.Cmd), []string{"--self-update", "apply", selfUpdateOldID, f.image.ID}) || helper.HostConfig.Mounts[0].Source != "/run/real-docker.sock" || helper.HostConfig.Mounts[0].Target != selfUpdateSocketPath || helper.Config.Healthcheck.Test[0] != "NONE" {
 		t.Fatal("helper did not use the pulled immutable image, fixed CLI and actual socket")
 	}
 	if !f.containers[selfUpdateOldID].State.Running || strings.Contains(strings.Join(f.actions, "\n"), selfUpdateOldID+"/stop") || f.volumeDrop {

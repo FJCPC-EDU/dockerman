@@ -20,20 +20,21 @@ import (
 )
 
 type scannerDockerFixture struct {
-	mu             sync.Mutex
-	images         []image.Summary
-	containers     []types.Container
-	inspects       map[string]types.ImageInspect
-	containerJSON  map[string]types.ContainerJSON
-	pullIDs        map[string]string
-	pullErrors     map[string]string
-	pullBody       string
-	daemonMirrors  []string
-	pulls          []string
-	tags           []string
-	imageListError bool
-	containerError bool
-	architecture   string
+	mu              sync.Mutex
+	images          []image.Summary
+	containers      []types.Container
+	inspects        map[string]types.ImageInspect
+	containerJSON   map[string]types.ContainerJSON
+	pullIDs         map[string]string
+	pullRepoDigests []string
+	pullErrors      map[string]string
+	pullBody        string
+	daemonMirrors   []string
+	pulls           []string
+	tags            []string
+	imageListError  bool
+	containerError  bool
+	architecture    string
 }
 
 func newScannerDocker(t *testing.T) (*scannerDockerFixture, *Manager) {
@@ -51,8 +52,8 @@ func newScannerDocker(t *testing.T) (*scannerDockerFixture, *Manager) {
 		switch {
 		case path == "/info":
 			json.NewEncoder(w).Encode(map[string]any{
-				"OSType": "linux",
-				"Architecture": f.architecture,
+				"OSType":         "linux",
+				"Architecture":   f.architecture,
 				"RegistryConfig": map[string]any{"Mirrors": f.daemonMirrors},
 			})
 		case path == "/images/json":
@@ -102,7 +103,7 @@ func newScannerDocker(t *testing.T) (*scannerDockerFixture, *Manager) {
 				json.NewEncoder(w).Encode(map[string]string{"error": "fixture source missing"})
 				return
 			}
-			f.inspects[ref.ref] = types.ImageInspect{ID: id, Os: "linux", Architecture: "amd64"}
+			f.inspects[ref.ref] = types.ImageInspect{ID: id, RepoDigests: append([]string{}, f.pullRepoDigests...), Os: "linux", Architecture: "amd64"}
 			if f.pullBody != "" {
 				_, _ = w.Write([]byte(f.pullBody))
 			} else {
@@ -117,8 +118,10 @@ func newScannerDocker(t *testing.T) (*scannerDockerFixture, *Manager) {
 				return
 			}
 			f.tags = append(f.tags, ref.ref+"="+id)
-			f.inspects[ref.ref] = types.ImageInspect{ID: id, Os: "linux", Architecture: "amd64"}
+			f.inspects[ref.ref] = types.ImageInspect{ID: id, RepoDigests: append([]string{}, f.pullRepoDigests...), Os: "linux", Architecture: "amd64"}
 			w.WriteHeader(http.StatusCreated)
+		case r.Method == http.MethodDelete && strings.HasPrefix(path, "/images/"):
+			json.NewEncoder(w).Encode([]map[string]string{{"Deleted": strings.TrimPrefix(path, "/images/")}})
 		case strings.HasPrefix(path, "/images/") && strings.HasSuffix(path, "/json"):
 			key := strings.TrimSuffix(strings.TrimPrefix(path, "/images/"), "/json")
 			if value, ok := f.inspects[key]; ok {
@@ -640,7 +643,7 @@ func TestScannerMirrorPullOrderConfigVerificationAndRetag(t *testing.T) {
 	}
 	first, second := mirror(), mirror()
 	firstRoute, secondRoute := registryTestRoute(t, first), registryTestRoute(t, second)
-	for _, mode := range []string{"success-after-first-failure", "config-mismatch", "unknown-daemon-result", "pinned-no-retag", "bounded-progress", "progress-too-large", "old-configured-container", "old-container-summary-id", "ambiguous-container-summary-ids", "summary-id-inspect-failed"} {
+	for _, mode := range []string{"success-after-first-failure", "config-mismatch", "repo-digest-mismatch", "unknown-daemon-result", "pinned-no-retag", "bounded-progress", "progress-too-large", "old-configured-container", "old-container-summary-id", "ambiguous-container-summary-ids", "summary-id-inspect-failed"} {
 		t.Run(mode, func(t *testing.T) {
 			f, m := newScannerDocker(t)
 			f.mu.Lock()
@@ -653,6 +656,8 @@ func TestScannerMirrorPullOrderConfigVerificationAndRetag(t *testing.T) {
 			switch mode {
 			case "config-mismatch":
 				f.pullIDs[secondRoute.base.Host] = "sha256:" + strings.Repeat("b", 64)
+			case "repo-digest-mismatch":
+				f.pullRepoDigests = []string{"docker.io/library/alpine@sha256:" + strings.Repeat("c", 64)}
 			case "unknown-daemon-result":
 				f.pullIDs["docker.io"], f.pullErrors["docker.io"] = img.configID, ""
 			case "pinned-no-retag":
@@ -695,7 +700,7 @@ func TestScannerMirrorPullOrderConfigVerificationAndRetag(t *testing.T) {
 			pulls, tags := append([]string{}, f.pulls...), append([]string{}, f.tags...)
 			originalID := f.inspects["docker.io/library/alpine:latest"].ID
 			f.mu.Unlock()
-			if mode == "config-mismatch" || mode == "progress-too-large" {
+			if mode == "config-mismatch" || mode == "repo-digest-mismatch" || mode == "progress-too-large" || mode == "unknown-daemon-result" {
 				if err == nil || len(tags) != 0 || originalID != oldID {
 					t.Fatalf("failed verification changed original tag: err=%v tags=%v", err, tags)
 				}
@@ -714,8 +719,8 @@ func TestScannerMirrorPullOrderConfigVerificationAndRetag(t *testing.T) {
 				if len(pulls) != 2 || !strings.HasPrefix(pulls[0], firstRoute.base.Host+"/") || !strings.HasPrefix(pulls[1], secondRoute.base.Host+"/") || len(tags) != 1 || tags[0] != key+"="+img.configID {
 					t.Fatalf("wrong route order/original tag pulls=%v tags=%v", pulls, tags)
 				}
-				if !strings.HasSuffix(pulls[1], "@"+img.digest) {
-					t.Fatal("verified pull used a mutable tag")
+				if !strings.Contains(pulls[1], ":tmp-") {
+					t.Fatalf("verified pull did not use a temporary tag: %s", pulls[1])
 				}
 			}
 			got := scannerResult(t, s.State(), key)
@@ -770,9 +775,8 @@ func TestScannerUsesDaemonDockerHubMirrorForPull(t *testing.T) {
 	}
 	f.mu.Lock()
 	defer f.mu.Unlock()
-	want := "docker.io/linzixuanzz/daidai-panel@" + img.digest
-	if len(f.pulls) != 1 || f.pulls[0] != want {
-		t.Fatalf("daemon pull did not preserve Docker Hub reference for configured mirror: got %v want [%s]", f.pulls, want)
+	if len(f.pulls) != 1 || !strings.HasPrefix(f.pulls[0], "docker.io/linzixuanzz/daidai-panel:tmp-") {
+		t.Fatalf("daemon pull did not preserve Docker Hub tag reference for configured mirror: got %v", f.pulls)
 	}
 }
 

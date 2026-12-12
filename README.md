@@ -2,6 +2,7 @@
 
 # DockerMan
 
+**v0.8.11** 镜像更新与自更新通过临时 tag 交给 daemon/mirror 拉取；拉完校验 config digest 与 registry 元数据一致后，才更新正式标签或启动独立更新 helper。自更新 helper 锁定已核验的 config digest，原容器继续作为健康检查失败时的回滚副本。
 **v0.8.10** 修复镜像更新与自更新的拉取路由：元数据仍可走应用配置的镜像源，但 daemon 拉取 Docker Hub 镜像时保留原始 `docker.io` 引用，强制交给飞牛 registry mirror，恢复强制更新并避免 `Client.Timeout exceeded while awaiting headers`。
 **v0.8.9** 修复主机文件下载内联执行风险、上传超限错误处理、Compose 备份路径越界和配置写入与部署并发冲突；更新 Compose 页面自测以匹配当前操作与确认行为。
 **v0.8.8** 恢复「同时更新多个」并发能力：镜像拉取的全局单槽信号量改为可配置并发上限（`DOCKERMAN_MAX_CONCURRENT_PULLS`，默认 4，上限 16）的加权信号量，跨项目可并行拉取/更新，同镜像引用按引用互斥、扫描仍独占全部配额；Compose 页面把全局忙碌态改为按项目区分的忙碌态，不同项目可同时操作，同一项目仍互斥。

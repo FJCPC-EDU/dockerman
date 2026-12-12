@@ -66,13 +66,9 @@ func TestSelfUpdateCheckIsReadOnlyAndUsesRunningImage(t *testing.T) {
 			if err != nil || got.Image != "ghcr.io/team/dockerman:latest" || got.ContainerID != selfUpdateOldID || got.CurrentImageID != f.containers[selfUpdateOldID].Image || got.RemoteImageID != img.configID || got.UpdateAvailable != (mode == "local_tag_already_new") || got.CheckedAt < before {
 				t.Fatalf("wrong update check: %+v %v", got, err)
 			}
-			manifestDigest := img.digest
-			if mode == "index_other_platform_changed" {
-				manifestDigest = registryDigest(index)
-			}
-			wantPull := strings.TrimPrefix(mirror.URL, "http://") + "/cache/team/dockerman@" + manifestDigest
+			wantPull := strings.TrimPrefix(mirror.URL, "http://") + "/cache/team/dockerman:latest"
 			if got.PullRef != wantPull || registryRequests != map[string]int{"same_image": 2, "local_tag_already_new": 2, "index_other_platform_changed": 3}[mode] {
-				t.Fatalf("wrong immutable pull or unnecessary platform requests: %s requests=%d", got.PullRef, registryRequests)
+				t.Fatalf("wrong tag pull or unnecessary platform requests: %+v requests=%d", got, registryRequests)
 			}
 			encoded, _ := json.Marshal(got)
 			var object map[string]json.RawMessage
@@ -139,7 +135,7 @@ func TestSelfUpdateCheckUnknownFailsWithoutWrites(t *testing.T) {
 
 func TestSelfUpdateCheckedStartRejectsStaleOrSameBeforeCleanup(t *testing.T) {
 	t.Setenv("DOCKERMAN_SELF_ID", "")
-	for _, mode := range []string{"same_image", "no_update", "stale_container", "stale_image", "invalid_remote", "wrong_pull_ref", "mutable_pull_ref"} {
+	for _, mode := range []string{"same_image", "no_update", "stale_container", "stale_image", "invalid_remote", "wrong_pull_ref"} {
 		t.Run(mode, func(t *testing.T) {
 			f, cli := newSelfUpdateDocker(t)
 			f.addHelper()
@@ -160,8 +156,6 @@ func TestSelfUpdateCheckedStartRejectsStaleOrSameBeforeCleanup(t *testing.T) {
 				checked.RemoteImageID = "unknown"
 			case "wrong_pull_ref":
 				checked.PullRef = selfUpdateTestRef
-			case "mutable_pull_ref":
-				ref, checked.PullRef = selfUpdateTestRef, selfUpdateTestRef
 			}
 			err := (&Manager{cli: cli, selfID: selfUpdateOldID[:12]}).StartSelfUpdate(context.Background(), ref, "", "", &checked, nil)
 			if err == nil || len(f.deleted) != 0 || f.containers[selfUpdateHelperID] == nil || !f.containers[selfUpdateOldID].State.Running {
@@ -181,7 +175,7 @@ func TestSelfUpdateCheckedPullBindsVerifiedConfigID(t *testing.T) {
 	for _, mode := range []string{"matching", "different_config", "old_config"} {
 		t.Run(mode, func(t *testing.T) {
 			f, cli := newSelfUpdateDocker(t)
-			ref := "ghcr.io/team/dockerman@sha256:" + strings.Repeat("f", 64)
+			ref := "ghcr.io/team/dockerman:latest"
 			checked := SelfUpdateCheck{ContainerID: selfUpdateOldID, CurrentImageID: f.containers[selfUpdateOldID].Image, RemoteImageID: f.image.ID, UpdateAvailable: true, PullRef: ref}
 			if mode == "different_config" {
 				f.image.ID = "sha256:" + strings.Repeat("f", 64)
@@ -194,7 +188,10 @@ func TestSelfUpdateCheckedPullBindsVerifiedConfigID(t *testing.T) {
 			}
 			helper := f.containers[selfUpdateHelperID]
 			if mode == "matching" {
-				if helper == nil || helper.Config.Image != checked.RemoteImageID || len(helper.Config.Cmd) != 4 || helper.Config.Cmd[3] != ref {
+				if !strings.Contains(f.pullRef, ":tmp-") {
+					t.Fatalf("self-update daemon pull did not use a temporary tag: %s", f.pullRef)
+				}
+				if helper == nil || helper.Config.Image != checked.RemoteImageID || len(helper.Config.Cmd) != 4 || helper.Config.Cmd[3] != f.image.ID {
 					t.Fatal("helper did not bind the verified immutable image")
 				}
 			} else if helper != nil || strings.Contains(strings.Join(f.actions, "\n"), "POST /containers/create") {
@@ -230,7 +227,7 @@ func TestSelfUpdateHandsConfiguredTagToHelper(t *testing.T) {
 				CurrentImageID: f.containers[selfUpdateOldID].Image, RemoteImageID: f.image.ID,
 				UpdateAvailable: true, PullRef: ref,
 			}
-			want := []string{"--self-update", "apply", selfUpdateOldID, ref, "ghcr.io/team/dockerman:latest"}
+			want := []string{"--self-update", "apply", selfUpdateOldID, f.image.ID, "ghcr.io/team/dockerman:latest"}
 			if mode == "pinned_tag_target" {
 				checked.Image = "ghcr.io/team/dockerman@sha256:" + strings.Repeat("a", 64)
 				want = want[:4]
@@ -279,8 +276,8 @@ func TestSelfUpdateCheckKeepsDockerHubReferenceForDaemonMirror(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	want := "docker.io/linzixuanzz/dockerman@" + img.digest
+	want := "docker.io/linzixuanzz/dockerman:latest"
 	if got.PullRef != want || !got.UpdateAvailable {
-		t.Fatalf("daemon mirror did not preserve Docker Hub pull reference: got %+v want %s", got, want)
+		t.Fatalf("daemon mirror did not preserve Docker Hub tag reference: got %+v want %s", got, want)
 	}
 }

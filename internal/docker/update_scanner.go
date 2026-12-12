@@ -16,6 +16,7 @@ import (
 
 	"dockerman/internal/store"
 
+	"github.com/docker/docker/api/types"
 	"github.com/docker/docker/api/types/image"
 	"github.com/docker/docker/client"
 )
@@ -956,6 +957,30 @@ func daemonPullRoute(ref imageReference, route registryRoute, daemonMirrors []st
 	}
 }
 
+func temporaryPullRoute(route registryRoute) registryRoute {
+	route.selector = fmt.Sprintf("tmp-%x", time.Now().UnixNano())
+	return route
+}
+
+func verifyPulledIdentity(pulled types.ImageInspect, expected registryIdentity) error {
+	if !validSHA256(pulled.ID) || pulled.ID != expected.imageID {
+		return errors.New("pulled config ID differs from registry metadata")
+	}
+	if expected.manifestDigest != "" && len(pulled.RepoDigests) > 0 {
+		for _, digest := range pulled.RepoDigests {
+			if strings.HasSuffix(digest, "@"+expected.manifestDigest) {
+				return nil
+			}
+		}
+		return errors.New("pulled repository digest differs from registry metadata")
+	}
+	return nil
+}
+
+func removeTemporaryImageTag(ctx context.Context, c *client.Client, ref string) {
+	_, _ = c.ImageRemove(ctx, ref, image.RemoveOptions{Force: false, PruneChildren: false})
+}
+
 func streamScannerPull(ctx context.Context, c *client.Client, ref, platform string, emit func(string)) error {
 	r, err := c.ImagePull(ctx, ref, image.PullOptions{Platform: platform})
 	if err != nil {
@@ -1086,36 +1111,59 @@ func (s *UpdateScanner) pullImage(ctx context.Context, raw string, emit func(str
 			continue
 		}
 		pullRoute := daemonPullRoute(ref, route, daemonMirrors)
-		if identity.manifestDigest != "" {
-			pullRoute.selector = identity.manifestDigest // Pull immutable metadata checked above, then tag by actual config ID.
+		if identity.imageID == "" && !ref.pinned {
+			last = errors.New("registry config identity is unavailable; original tag was preserved")
+			send(last.Error())
+			continue
 		}
-		pullRef := pullRoute.pullRef()
+		tempRef := pullRoute.pullRef()
+		if !ref.pinned {
+			tempRef = temporaryPullRoute(pullRoute).pullRef()
+		}
+		cleanupTemp := func() {
+			if tempRef != pullRoute.pullRef() {
+				removeTemporaryImageTag(ctx, c, tempRef)
+			}
+		}
 		pullPlatform := ""
 		if platformErr == nil {
 			pullPlatform = platform.pullPlatform()
 		}
-		send("daemon pull " + pullRef + "; application HTTP proxy is only used for registry checks")
-		if err := streamScannerPull(ctx, c, pullRef, pullPlatform, send); err != nil {
+		send("daemon pull " + tempRef + "; application HTTP proxy is only used for registry checks")
+		if err := streamScannerPull(ctx, c, tempRef, pullPlatform, send); err != nil {
+			cleanupTemp()
 			last = err
 			send(err.Error())
 			continue
 		}
-		pulled, _, err := c.ImageInspectWithRaw(ctx, pullRef)
-		if err != nil || !validSHA256(pulled.ID) {
-			last = errors.New("pulled image config identity is unavailable; original tag was not changed by retagging")
+		pulled, _, err := c.ImageInspectWithRaw(ctx, tempRef)
+		if err != nil {
+			cleanupTemp()
+			last = errors.New("pulled image identity is unavailable; original tag was preserved")
 			send(last.Error())
 			continue
 		}
-		if expected != "" && pulled.ID != expected {
-			last = errors.New("pulled config ID differs from registry metadata; original tag was not changed by retagging")
-			send(last.Error())
-			continue
-		}
-		if !ref.pinned && pullRef != ref.ref {
-			if err := c.ImageTag(ctx, pulled.ID, ref.ref); err != nil {
-				return errors.New("restore original image tag: " + redactRegistryMessage(err.Error()))
+		if identity.imageID != "" {
+			if err := verifyPulledIdentity(pulled, identity); err != nil {
+				cleanupTemp()
+				last = errors.New(err.Error() + "; original tag was preserved")
+				send(last.Error())
+				continue
 			}
 		}
+		if expected != "" && pulled.ID != expected {
+			cleanupTemp()
+			last = errors.New("pulled config ID differs from registry metadata; original tag was preserved")
+			send(last.Error())
+			continue
+		}
+		if !ref.pinned {
+			if err := c.ImageTag(ctx, pulled.ID, ref.ref); err != nil {
+				cleanupTemp()
+				return errors.New("update original image tag: " + redactRegistryMessage(err.Error()))
+			}
+		}
+		cleanupTemp()
 		result := ImageUpdateResult{Ref: ref.ref, ImageID: pulled.ID, RemoteImageID: expected, Status: "unknown", Error: "registry identity is unknown; daemon pull and local config ID were verified"}
 		if ref.pinned {
 			result.Status, result.Error = "pinned", ""

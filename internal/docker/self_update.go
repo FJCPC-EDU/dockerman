@@ -167,7 +167,6 @@ func (m *Manager) CheckSelfUpdate(ctx context.Context, ref, registryUsername, re
 		daemonMirrors = info.RegistryConfig.Mirrors
 	}
 	route = daemonPullRoute(target, route, daemonMirrors)
-	route.selector = identity.manifestDigest
 	return SelfUpdateCheck{
 		Image: target.ref, ContainerID: old.ID, CurrentImageID: old.Image, RemoteImageID: identity.imageID,
 		UpdateAvailable: old.Image != identity.imageID, CheckedAt: time.Now().Unix(), PullRef: route.pullRef(),
@@ -205,10 +204,13 @@ func (m *Manager) StartSelfUpdate(ctx context.Context, ref, registryUsername, re
 	if err != nil {
 		return err
 	}
+	pull, parseErr := normalizeImageReference(ref)
+	if parseErr != nil {
+		return errors.New("更新镜像引用无效；旧服务保持运行")
+	}
 	if checked != nil {
-		pull, parseErr := normalizeImageReference(ref)
-		if parseErr != nil || !pull.pinned || checked.PullRef != ref || !checked.UpdateAvailable ||
-			checked.ContainerID != old.ID || checked.CurrentImageID != old.Image || !validSHA256(old.Image) ||
+		if checked.PullRef != ref || !checked.UpdateAvailable || checked.ContainerID != old.ID ||
+			checked.CurrentImageID != old.Image || !validSHA256(old.Image) ||
 			!validSHA256(checked.RemoteImageID) || checked.RemoteImageID == old.Image {
 			return errors.New("更新检查结果已变化或没有新镜像；请重新检查更新，旧服务保持运行")
 		}
@@ -227,8 +229,19 @@ func (m *Manager) StartSelfUpdate(ctx context.Context, ref, registryUsername, re
 		}
 		secrets = append(secrets, auth)
 	}
-	send("正在拉取 DockerMan 新镜像；旧服务保持运行")
-	r, err := c.ImagePull(ctx, ref, image.PullOptions{RegistryAuth: auth})
+	pullRef := ref
+	if !pull.pinned {
+		pullRoutes := registryRoutes(pull, RegistrySettings{})
+		pullRef = temporaryPullRoute(pullRoutes[len(pullRoutes)-1]).pullRef()
+	}
+	removeTemp := func() {
+		if pullRef != ref {
+			removeTemporaryImageTag(ctx, c, pullRef)
+		}
+	}
+	defer removeTemp()
+	send("正在通过临时标签拉取 DockerMan 新镜像；旧服务保持运行")
+	r, err := c.ImagePull(ctx, pullRef, image.PullOptions{RegistryAuth: auth})
 	if err != nil {
 		return fmt.Errorf("拉取镜像失败：%w", err)
 	}
@@ -259,7 +272,7 @@ func (m *Manager) StartSelfUpdate(ctx context.Context, ref, registryUsername, re
 			send(ev.Status)
 		}
 	}
-	img, _, err := c.ImageInspectWithRaw(ctx, ref)
+	img, _, err := c.ImageInspectWithRaw(ctx, pullRef)
 	if err != nil {
 		return fmt.Errorf("检查已拉取镜像失败：%w", err)
 	}
@@ -282,7 +295,7 @@ func (m *Manager) StartSelfUpdate(ctx context.Context, ref, registryUsername, re
 	if err := clearFinishedSelfUpdateHelper(ctx, c, old); err != nil {
 		return err
 	}
-	applyArgs := []string{"--self-update", "apply", old.ID, ref}
+	applyArgs := []string{"--self-update", "apply", old.ID, img.ID}
 	if tagTarget != "" {
 		applyArgs = append(applyArgs, tagTarget)
 	}
@@ -329,8 +342,10 @@ func RunSelfUpdate(args []string) error {
 	if (len(args) != 3 && len(args) != 4) || args[0] != "apply" || len(args[1]) != 64 || !selfUpdateContainerID.MatchString(args[1]) {
 		return errors.New("用法：dockerman --self-update apply TARGET_FULL_ID IMAGE_REF [TAG_REF]")
 	}
-	if _, err := selfUpdateImage(args[2]); err != nil {
-		return err
+	if !validSHA256(args[2]) {
+		if _, err := selfUpdateImage(args[2]); err != nil {
+			return err
+		}
 	}
 	tag := ""
 	if len(args) == 4 {
@@ -611,8 +626,10 @@ func runSelfUpdate(ctx context.Context, c *client.Client, targetID, ref, tag, he
 	if len(targetID) != 64 || !selfUpdateContainerID.MatchString(targetID) || !selfUpdateContainerID.MatchString(helperID) {
 		return errors.New("更新目标和 helper 身份须使用真实容器 ID")
 	}
-	if _, err := selfUpdateImage(ref); err != nil {
-		return err
+	if !validSHA256(ref) {
+		if _, err := selfUpdateImage(ref); err != nil {
+			return err
+		}
 	}
 	helper, err := c.ContainerInspect(ctx, helperID)
 	if err != nil {
