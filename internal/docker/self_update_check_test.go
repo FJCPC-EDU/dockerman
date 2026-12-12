@@ -249,3 +249,38 @@ func TestSelfUpdateHandsConfiguredTagToHelper(t *testing.T) {
 		})
 	}
 }
+
+func TestSelfUpdateCheckKeepsDockerHubReferenceForDaemonMirror(t *testing.T) {
+	platform := registryPlatform{OS: "linux", Architecture: "amd64"}
+	img := makeRegistryTestImage(t, platform, "dockerhub-daemon-mirror")
+	mirror := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		switch r.URL.Path {
+		case "/v2/cache/linzixuanzz/dockerman/manifests/latest":
+			writeRegistryTestBody(w, ociManifest, img.manifest)
+		case "/v2/cache/linzixuanzz/dockerman/manifests/" + img.digest:
+			writeRegistryTestBody(w, ociManifest, img.manifest)
+		case "/v2/cache/linzixuanzz/dockerman/blobs/" + img.configID:
+			writeRegistryTestBody(w, ociConfig, img.config)
+		default:
+			t.Errorf("unexpected registry path: %s", r.URL.Path)
+			w.WriteHeader(http.StatusNotFound)
+		}
+	}))
+	defer mirror.Close()
+	f, cli := newSelfUpdateDocker(t)
+	f.daemonMirrors = []string{"https://fnos-mirror.example"}
+	f.image.ID = img.configID
+	m := &Manager{cli: cli, selfID: selfUpdateOldID[:12]}
+
+	got, err := m.CheckSelfUpdate(context.Background(), "docker.io/linzixuanzz/dockerman:latest", "", "", RegistrySettings{
+		UseMirrors:       true,
+		DockerHubMirrors: []string{mirror.URL + "/cache"},
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	want := "docker.io/linzixuanzz/dockerman@" + img.digest
+	if got.PullRef != want || !got.UpdateAvailable {
+		t.Fatalf("daemon mirror did not preserve Docker Hub pull reference: got %+v want %s", got, want)
+	}
+}

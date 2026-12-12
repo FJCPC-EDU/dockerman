@@ -162,6 +162,11 @@ func (m *Manager) CheckSelfUpdate(ctx context.Context, ref, registryUsername, re
 	if err != nil {
 		return SelfUpdateCheck{}, err
 	}
+	var daemonMirrors []string
+	if info.RegistryConfig != nil {
+		daemonMirrors = info.RegistryConfig.Mirrors
+	}
+	route = daemonPullRoute(target, route, daemonMirrors)
 	route.selector = identity.manifestDigest
 	return SelfUpdateCheck{
 		Image: target.ref, ContainerID: old.ID, CurrentImageID: old.Image, RemoteImageID: identity.imageID,

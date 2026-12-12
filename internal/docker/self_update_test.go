@@ -73,10 +73,11 @@ type selfUpdateRoundTripper func(*http.Request) (*http.Response, error)
 func (f selfUpdateRoundTripper) RoundTrip(r *http.Request) (*http.Response, error) { return f(r) }
 
 type selfUpdateFakeDocker struct {
-	mu         sync.Mutex
-	containers map[string]*types.ContainerJSON
-	image      types.ImageInspect
-	actions    []string
+	mu            sync.Mutex
+	containers    map[string]*types.ContainerJSON
+	image         types.ImageInspect
+	daemonMirrors []string
+	actions       []string
 	fail       string
 	health     string
 	auth       string
@@ -155,7 +156,10 @@ func (f *selfUpdateFakeDocker) serve(w http.ResponseWriter, r *http.Request) {
 		if f.fail == "info" {
 			fail(http.StatusInternalServerError)
 		} else {
-			reply(map[string]string{"OSType": "linux", "Architecture": "amd64"})
+			reply(map[string]any{
+				"OSType": "linux", "Architecture": "amd64",
+				"RegistryConfig": map[string]any{"Mirrors": f.daemonMirrors},
+			})
 		}
 		return
 	}

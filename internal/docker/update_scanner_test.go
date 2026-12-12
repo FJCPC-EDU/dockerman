@@ -28,6 +28,7 @@ type scannerDockerFixture struct {
 	pullIDs        map[string]string
 	pullErrors     map[string]string
 	pullBody       string
+	daemonMirrors  []string
 	pulls          []string
 	tags           []string
 	imageListError bool
@@ -49,7 +50,11 @@ func newScannerDocker(t *testing.T) (*scannerDockerFixture, *Manager) {
 		path := strings.TrimPrefix(r.URL.Path, "/v1.47")
 		switch {
 		case path == "/info":
-			json.NewEncoder(w).Encode(map[string]string{"OSType": "linux", "Architecture": f.architecture})
+			json.NewEncoder(w).Encode(map[string]any{
+				"OSType": "linux",
+				"Architecture": f.architecture,
+				"RegistryConfig": map[string]any{"Mirrors": f.daemonMirrors},
+			})
 		case path == "/images/json":
 			if f.imageListError {
 				w.WriteHeader(http.StatusInternalServerError)
@@ -741,5 +746,55 @@ func TestScannerMirrorPullOrderConfigVerificationAndRetag(t *testing.T) {
 				t.Fatal("pull result leaked credentials", err)
 			}
 		})
+	}
+}
+
+func TestScannerUsesDaemonDockerHubMirrorForPull(t *testing.T) {
+	platform, _ := engineRegistryPlatform("linux", "amd64")
+	img := makeRegistryTestImage(t, platform, "daemon-mirror")
+	metadata := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if strings.Contains(r.URL.Path, "/blobs/") {
+			writeRegistryTestBody(w, ociConfig, img.config)
+			return
+		}
+		writeRegistryTestBody(w, ociManifest, img.manifest)
+	}))
+	defer metadata.Close()
+	f, manager := newScannerDocker(t)
+	f.daemonMirrors = []string{"https://fnos-mirror.example"}
+	f.pullIDs["docker.io"] = img.configID
+	s := NewUpdateScanner(manager, newScannerDB(t))
+	setScannerMirrors(t, s, metadata.URL)
+	if err := s.PullImageSingle(context.Background(), "docker.io/linzixuanzz/daidai-panel:latest", nil); err != nil {
+		t.Fatal(err)
+	}
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	want := "docker.io/linzixuanzz/daidai-panel@" + img.digest
+	if len(f.pulls) != 1 || f.pulls[0] != want {
+		t.Fatalf("daemon pull did not preserve Docker Hub reference for configured mirror: got %v want [%s]", f.pulls, want)
+	}
+}
+
+func TestDaemonPullRouteUsesConfiguredDockerHubMirrorBoundary(t *testing.T) {
+	ref, err := normalizeImageReference("docker.io/linzixuanzz/daidai-panel:latest")
+	if err != nil {
+		t.Fatal(err)
+	}
+	configured := registryRoutes(ref, RegistrySettings{UseMirrors: true, DockerHubMirrors: []string{"https://app-mirror.example"}})[0]
+	configured.selector = "sha256:" + strings.Repeat("a", 64)
+	if got := daemonPullRoute(ref, configured, nil).pullRef(); !strings.HasPrefix(got, "app-mirror.example/") {
+		t.Fatalf("without daemon mirrors, explicit app route changed: %s", got)
+	}
+	if got := daemonPullRoute(ref, configured, []string{"https://fnos-mirror.example"}).pullRef(); got != "docker.io/linzixuanzz/daidai-panel@sha256:"+strings.Repeat("a", 64) {
+		t.Fatalf("configured daemon mirror did not keep original Docker Hub reference: %s", got)
+	}
+	ghcr, err := normalizeImageReference("ghcr.io/wjma-git/dockerman:latest")
+	if err != nil {
+		t.Fatal(err)
+	}
+	ghcrRoute := registryRoutes(ghcr, RegistrySettings{UseMirrors: true, GHCRMirrors: []string{"https://app-mirror.example"}})[0]
+	if got := daemonPullRoute(ghcr, ghcrRoute, []string{"https://fnos-mirror.example"}).pullRef(); !strings.HasPrefix(got, "app-mirror.example/") {
+		t.Fatalf("Docker Hub daemon mirror incorrectly rewrote GHCR route: %s", got)
 	}
 }

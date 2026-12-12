@@ -6,6 +6,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"net/url"
 	"os"
 	"sort"
 	"strconv"
@@ -940,6 +941,21 @@ func (s *UpdateScanner) scan(ctx context.Context, extraRefs []string, onlyRefere
 	return inventoryErr
 }
 
+// daemonPullRoute keeps registry metadata and daemon transport separate. Docker
+// daemon mirrors are configured outside DockerMan, so a Docker Hub pull must keep
+// the original docker.io reference when one is available for the daemon to apply.
+func daemonPullRoute(ref imageReference, route registryRoute, daemonMirrors []string) registryRoute {
+	if ref.domain != "docker.io" || len(daemonMirrors) == 0 || route.original {
+		return route
+	}
+	return registryRoute{
+		base:       &url.URL{Scheme: "https", Host: "registry-1.docker.io"},
+		repository: ref.repository,
+		selector:   route.selector,
+		original:   true,
+	}
+}
+
 func streamScannerPull(ctx context.Context, c *client.Client, ref, platform string, emit func(string)) error {
 	r, err := c.ImagePull(ctx, ref, image.PullOptions{Platform: platform})
 	if err != nil {
@@ -1034,6 +1050,10 @@ func (s *UpdateScanner) pullImage(ctx context.Context, raw string, emit func(str
 	if platformErr == nil {
 		platform, platformErr = engineRegistryPlatform(info.OSType, info.Architecture)
 	}
+	var daemonMirrors []string
+	if info.RegistryConfig != nil {
+		daemonMirrors = info.RegistryConfig.Mirrors
+	}
 	routes := registryRoutes(ref, settings)
 	if single && len(routes) > 1 {
 		send("单源拉取：只用 " + routes[0].pullRef() + "，不再回落到其它镜像源")
@@ -1065,7 +1085,7 @@ func (s *UpdateScanner) pullImage(ctx context.Context, raw string, emit func(str
 			send(last.Error())
 			continue
 		}
-		pullRoute := route
+		pullRoute := daemonPullRoute(ref, route, daemonMirrors)
 		if identity.manifestDigest != "" {
 			pullRoute.selector = identity.manifestDigest // Pull immutable metadata checked above, then tag by actual config ID.
 		}
