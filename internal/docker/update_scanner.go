@@ -274,6 +274,10 @@ func cloneUpdateScanState(in UpdateScanState) UpdateScanState {
 	out := in
 	out.Results = append([]ImageUpdateResult{}, in.Results...)
 	for i := range out.Results {
+		if value := out.Results[i].Tracked; value != nil {
+			copy := *value
+			out.Results[i].Tracked = &copy
+		}
 		if value := out.Results[i].UpdateAvailable; value != nil {
 			copy := *value
 			out.Results[i].UpdateAvailable = &copy

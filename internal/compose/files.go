@@ -121,21 +121,34 @@ func (m *ManagerStore) SaveFile(ctx context.Context, dir, name, content, baseHas
 	if err != nil {
 		return "", err
 	}
-	// 临时文件写在同一目录后 rename，避免读到写一半的内容
-	tmp := abs + ".dockerman-tmp"
-	if err := os.WriteFile(tmp, newBytes, mode); err != nil {
-		return "", err
-	}
-	if err := os.Chmod(tmp, mode); err != nil {
-		_ = os.Remove(tmp)
-		return "", err
-	}
-	if err := os.Rename(tmp, abs); err != nil {
-		_ = os.Remove(tmp)
+	if err := atomicWriteFile(abs, newBytes, mode); err != nil {
 		return "", err
 	}
 	m.db.Audit(ctx, "admin", "compose.save", dir+"/"+name, "success")
 	return backup, nil
+}
+
+// atomicWriteFile uses an exclusively created sibling, never a predictable existing path.
+func atomicWriteFile(dst string, content []byte, mode os.FileMode) error {
+	f, err := os.CreateTemp(filepath.Dir(dst), ".dockerman-tmp-*")
+	if err != nil {
+		return err
+	}
+	defer os.Remove(f.Name())
+	if err = f.Chmod(mode); err == nil {
+		_, err = f.Write(content)
+	}
+	if err == nil {
+		err = f.Sync()
+	}
+	closeErr := f.Close()
+	if err != nil {
+		return err
+	}
+	if closeErr != nil {
+		return closeErr
+	}
+	return os.Rename(f.Name(), dst)
 }
 
 func (m *ManagerStore) writeBackup(dir, name string, old []byte, mode os.FileMode) (string, error) {
@@ -221,12 +234,7 @@ func (m *ManagerStore) RestoreBackup(ctx context.Context, dir, backup string) er
 	if info, err := os.Stat(dst); err == nil {
 		mode = info.Mode().Perm()
 	}
-	tmp := dst + ".dockerman-tmp"
-	if err := os.WriteFile(tmp, b, mode); err != nil {
-		return err
-	}
-	if err := os.Rename(tmp, dst); err != nil {
-		_ = os.Remove(tmp)
+	if err := atomicWriteFile(dst, b, mode); err != nil {
 		return err
 	}
 	m.db.Audit(ctx, "admin", "compose.restore", common.Redact(dir+"/"+name), "success")

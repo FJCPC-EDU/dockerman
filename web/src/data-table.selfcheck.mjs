@@ -97,7 +97,7 @@ const browserCode = esbuild.buildSync({
   bundle: true, format: 'iife', write: false, target: 'es2020', loader: { '.css': 'empty' }, define: { 'process.env.NODE_ENV': '"development"' },
 }).outputFiles[0].text
 process.env.PLAYWRIGHT_BROWSERS_PATH ??= fileURLToPath(new URL('../../.toolchain/browsers', import.meta.url))
-const { chromium } = await import(new URL('../../.toolchain/browser-tool/node_modules/playwright/index.mjs', import.meta.url))
+const { chromium } = await import(process.env.DOCKERMAN_PLAYWRIGHT_MODULE || new URL('../../.toolchain/browser-tool/node_modules/playwright/index.mjs', import.meta.url))
 const browser = await chromium.launch({ headless: true })
 try {
   for (const width of [390, 395, 1440]) {
