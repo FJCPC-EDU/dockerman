@@ -2,6 +2,8 @@
 
 # DockerMan
 
+**v0.8.15** 镜像拉取诊断增强：向任务流追加非敏感的 daemon 侧事实——镜像加速地址（仅主机名）、registry index、架构、是否配置 HTTP 代理、CLI 凭据文件结构（仅 registry 主机与自定义 header 的键名，绝不记录令牌/取值），以及每条拉取来源的 identity 解析结果与失败错误的真实目标主机（`daemon-error-host`）。便于定位「daemon 实际访问了哪个 registry / mirror、失败在哪一跳」，不改变任何拉取行为。
+
 **v0.8.14** 巡检修复：镜像扫描状态的 `tracked` 指针改为深复制，调用方修改快照不再污染后台状态；Compose 保存和还原统一使用独占随机临时文件、写入同步后原子替换，保留同名旧临时路径与文件权限；前端自测归一化 CRLF，并允许通过 `DOCKERMAN_PLAYWRIGHT_MODULE` 指定已有 Playwright 安装，支持独立 worktree 复现。
 
 **v0.8.13** 修复自更新 helper 残留导致的「检查更新」误报 409：当容器在自更新之外被重建（如 `docker compose up -d --force-recreate`）后，若残留一个指向已不存在目标容器的 helper，面板不再永久报「同名 helper 属于其他目标容器」，改为核验其目标容器已消失即视为可清理的陈旧 helper（检查更新放行、下次自更新自动清除），仍在的面板外容器 helper 依旧保留不动。

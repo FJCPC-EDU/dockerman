@@ -1018,7 +1018,7 @@ func streamScannerPull(ctx context.Context, c *client.Client, ref, platform stri
 	request := fmt.Sprintf("Docker Engine API ImagePull ref=%q platform=%q context-cap=%s", ref, platform, contextCap)
 	r, err := c.ImagePull(ctx, ref, image.PullOptions{Platform: platform})
 	if err != nil {
-		return fmt.Errorf("%s: %s", request, redactDaemonMessage(err.Error()))
+		return fmt.Errorf("%s: %s [daemon-error-host=%s]", request, redactDaemonMessage(err.Error()), errorHost(err.Error()))
 	}
 	defer r.Close()
 	limited := &io.LimitedReader{R: r, N: (8 << 20) + 1}
@@ -1042,10 +1042,10 @@ func streamScannerPull(ctx context.Context, c *client.Client, ref, platform stri
 			return nil
 		}
 		if err != nil {
-			return fmt.Errorf("Docker Engine pull stream ref=%q: %s", ref, redactDaemonMessage(err.Error()))
+			return fmt.Errorf("Docker Engine pull stream ref=%q: %s [daemon-error-host=%s]", ref, redactDaemonMessage(err.Error()), errorHost(err.Error()))
 		}
 		if event.Error != "" || event.ErrorDetail.Message != "" {
-			return fmt.Errorf("Docker Engine pull stream ref=%q: %s", ref, redactDaemonMessage(event.Error+" "+event.ErrorDetail.Message))
+			return fmt.Errorf("Docker Engine pull stream ref=%q: %s [daemon-error-host=%s]", ref, redactDaemonMessage(event.Error+" "+event.ErrorDetail.Message), errorHost(event.Error+" "+event.ErrorDetail.Message))
 		}
 		line := redactRegistryMessage(strings.TrimSpace(event.Status + " " + event.ID + " " + event.Progress))
 		if line != "" && line != last && emit != nil && emitted < 256 {
@@ -1113,6 +1113,10 @@ func (s *UpdateScanner) pullImage(ctx context.Context, raw string, emit func(str
 	if info.RegistryConfig != nil {
 		daemonMirrors = info.RegistryConfig.Mirrors
 	}
+	pullDiag := []string{
+		"daemon-info " + daemonPullDiag(info, daemonMirrors),
+		"docker-config " + dockerConfigDiag(),
+	}
 	routes := registryRoutes(ref, settings)
 	if single && len(routes) > 1 {
 		send("单源拉取：只用 " + routes[0].pullRef() + "，不再回落到其它镜像源")
@@ -1123,7 +1127,7 @@ func (s *UpdateScanner) pullImage(ctx context.Context, raw string, emit func(str
 		origin, _ = registry.resolveRoute(ctx, routes[len(routes)-1], platform)
 	}
 	var last error
-	for _, route := range routes {
+	for i, route := range routes {
 		if ctx.Err() != nil {
 			return ctx.Err()
 		}
@@ -1135,6 +1139,7 @@ func (s *UpdateScanner) pullImage(ctx context.Context, raw string, emit func(str
 				identity, _ = registry.resolveRoute(ctx, route, platform)
 			}
 		}
+		pullDiag = append(pullDiag, fmt.Sprintf("source[%d] ref=%q original=%t identity=%t", i, route.pullRef(), route.original, identity.imageID != ""))
 		expected := origin.imageID
 		if expected == "" {
 			expected = identity.imageID
@@ -1258,6 +1263,9 @@ func (s *UpdateScanner) pullImage(ctx context.Context, raw string, emit func(str
 	}
 	if last == nil {
 		last = errors.New("no image source succeeded")
+	}
+	for _, line := range pullDiag {
+		send(line)
 	}
 	return last
 }
