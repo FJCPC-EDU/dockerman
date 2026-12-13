@@ -63,12 +63,8 @@ export function useInterval(cb: () => void, ms: number | null): void {
 export function fmtBytes(n: number | null | undefined): string {
   if (n === null || n === undefined || !Number.isFinite(n)) return '未知'
   if (n < 0) return '未知'
-  if (n < 1024) return `${n} B`
-  const units = ['KiB', 'MiB', 'GiB', 'TiB', 'PiB']
-  let v = n / 1024
-  let i = 0
-  while (v >= 1024 && i < units.length - 1) { v /= 1024; i += 1 }
-  return `${v.toFixed(v >= 100 ? 0 : v >= 10 ? 1 : 2)} ${units[i]}`
+  const mb = n / (1024 * 1024)
+  return mb < 0.01 ? '0 MB' : `约 ${mb.toFixed(2)} MB ≈ ${(mb / 1024).toFixed(2)} GB`
 }
 
 export function fmtNum(n: number | null | undefined): string {

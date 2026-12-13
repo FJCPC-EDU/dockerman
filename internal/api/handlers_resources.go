@@ -179,7 +179,7 @@ func (s *Server) handleCleanupPreview(w http.ResponseWriter, r *http.Request) {
 	if cats == nil {
 		cats = []docker.CleanupCategory{}
 	}
-	warning := "清理仅按你确认的类别执行；共享镜像层不可简单相加，回收量为估算。"
+	warning := "仅处理确认名单中仍符合条件的对象。多个镜像可能共享存储层，实际回收量可能低于估算。"
 	if err != nil {
 		warning += " 读取候选失败：" + common.Redact(err.Error())
 	}
@@ -190,15 +190,20 @@ func (s *Server) handleCleanupPreview(w http.ResponseWriter, r *http.Request) {
 
 func (s *Server) handleCleanupRun(w http.ResponseWriter, r *http.Request) {
 	var in struct {
-		Categories []string `json:"categories"`
+		Categories []string               `json:"categories"`
+		Targets    []docker.CleanupTarget `json:"targets"`
 	}
 	if err := decode(r, &in); err != nil {
 		fail(w, http.StatusBadRequest, err.Error())
 		return
 	}
+	if in.Targets == nil || len(in.Categories) == 0 {
+		fail(w, http.StatusBadRequest, "缺少确认名单，请刷新页面后重新预览")
+		return
+	}
 	cats := in.Categories
 	runID, err := s.startOp(r.Context(), "cleanup", strings.Join(cats, ","), func(ctx context.Context, emit func(string)) error {
-		return s.docker.CleanupRun(ctx, cats, emit)
+		return s.docker.CleanupRunSnapshot(ctx, cats, in.Targets, emit)
 	})
 	if err != nil {
 		fail(w, http.StatusConflict, err.Error())

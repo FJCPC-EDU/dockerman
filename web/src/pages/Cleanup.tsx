@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useState } from 'react'
-import { api, type CleanupCategory, type CleanupObject, type CleanupPreview, type Run, type RunIdResp } from '../api'
+import { api, type CleanupCategory, type CleanupObject, type CleanupPreview, type CleanupTarget, type Run, type RunIdResp } from '../api'
 import { fmtBytes, fmtNum, fmtTime, notify, useLoad } from '../lib'
 import Copyable from '../components/Copyable'
 import './enhancements.css'
@@ -14,10 +14,29 @@ export function cleanupObjectText(o: CleanupObject): string {
   return `${o.name || o.id} · ID ${o.id || '未知'} · 类型 ${o.type || '未知'} · 大小 ${fmtBytes(o.size)} · 项目 ${o.project || '无'} · 状态 ${o.state || '未知'}${o.note ? ` · ${o.note}` : ''}`
 }
 export function cleanupConfirmObjects(items: CleanupCategory[]): string[] {
-  return items.flatMap((c) => [
-    `${c.label}（${c.value}）：候选 ${cleanupCategoryAvailable(c) ? fmtNum(c.candidates) : '未知'} 个，预计可回收 ${estimateText(c)}；规则：${c.note || '无'}`,
-    ...(cleanupCategoryAvailable(c) ? (c.objects ?? []).map((o) => `  ${cleanupObjectText(o)}`) : ['对象明细未知，请重新预览']),
-  ])
+  const lines: string[] = [], seen = new Set<string>()
+  for (const c of items) {
+    lines.push(`${c.label}（${c.value}）：候选 ${cleanupCategoryAvailable(c) ? fmtNum(c.candidates) : '未知'} 个，预计可回收 ${estimateText(c)}；规则：${c.note || '无'}`)
+    if (!cleanupCategoryAvailable(c)) { lines.push('对象明细未知，请重新预览'); continue }
+    for (const o of c.objects ?? []) {
+      const type = c.value === 'dangling_images' || c.value === 'unused_images' ? 'image' : o.type
+      const key = `${type}:${o.id}`
+      if (seen.has(key)) continue
+      seen.add(key); lines.push(`  ${cleanupObjectText(o)}`)
+    }
+  }
+  return lines
+}
+export function cleanupTargets(items: CleanupCategory[]): CleanupTarget[] {
+  const seen = new Set<string>(), targets: CleanupTarget[] = []
+  for (const category of items) for (const object of category.objects ?? []) {
+    if (!object.id) continue
+    const type = category.value === 'dangling_images' || category.value === 'unused_images' ? 'image' : object.type
+    const key = `${type}:${object.id}`
+    if (seen.has(key)) continue
+    seen.add(key); targets.push({ category: category.value, id: object.id })
+  }
+  return targets
 }
 
 export default function Cleanup() {
@@ -61,9 +80,9 @@ export default function Cleanup() {
     return {
       title: '按已确认类别执行空间清理',
       objects: cleanupConfirmObjects(items),
-      impact: `只提交以上 ${items.length} 个具体类别，不替换为全局 prune。确认期间类别已锁定；删除对象的数据将永久丢失。`,
+      impact: `提交 ${items.length} 个类别，共 ${cleanupTargets(items).length} 个去重对象 ID；执行前会再次检查对象状态。删除对象的数据将永久丢失。`,
       deletesData: true, confirmLabel: '按以上类别执行',
-      extra: `确认快照中的预计合计：${estimate.unknown ? '部分类别未知' : fmtBytes(estimate.sum)}（估算，类别可能重叠，并非实际释放量）。对象名单是预览快照，执行时会重新评估类别候选，并非按 ID 锁定删除；逐项结果以日志为准。`,
+      extra: `确认快照中的预计合计：${estimate.unknown ? '部分类别未知' : fmtBytes(estimate.sum)}（估算，类别可能重叠，并非实际释放量）。执行只处理以上预览 ID 中仍符合条件的对象；预览后新增或已变化的对象会跳过，逐项结果以日志为准。`,
     }
   }
   function askRun() {
@@ -82,14 +101,14 @@ export default function Cleanup() {
   }
   async function doRun() {
     if (!approved || runBusy || runActive) return
-    const snapshot = approved, exact = snapshot.categories.map((c) => c.value)
+    const snapshot = approved, exact = snapshot.categories.map((c) => c.value), targets = cleanupTargets(snapshot.categories)
     if (!exact.length) return
     setRunBusy(true)
     try {
-      const r = await api.post<RunIdResp>('/api/cleanup/run', { categories: exact })
+      const r = await api.post<RunIdResp>('/api/cleanup/run', { categories: exact, targets })
       setBefore(snapshot.preview); setBeforeEstimate(snapshot.estimate); setLastRun(null); setAfter(null); setAfterError('')
       setRunId(r.run_id); setRunActive(true)
-      notify(`已提交清理 #${r.run_id}；具体类别：${exact.join(', ')}；完成后重新读取预览`, 'info')
+      notify(`已提交清理 #${r.run_id}；类别：${exact.join(', ')}；确认对象 ${targets.length} 个；完成后重新读取预览`, 'info')
     } catch (e) { notify(e instanceof Error ? e.message : '清理提交失败', 'error') }
     finally { setRunBusy(false); setApproved(null) }
   }
@@ -122,7 +141,7 @@ export default function Cleanup() {
       <div className="page-head"><div><h1>空间清理</h1><p className="text-muted">真实候选数与估算；确认快照锁定具体类别，不扩大为全局 prune。数据卷默认不勾选。</p></div><div className="head-actions"><button type="button" className="btn btn-secondary btn-sm" disabled={preview.loading || locked} onClick={preview.reload}>{preview.loading ? '读取中…' : '刷新预览'}</button></div></div>
       {preview.data?.warning && <div className="callout callout-warn">{preview.data.warning}</div>}
       {preview.error && preview.data && <div className="callout callout-danger">预览刷新失败：{preview.error.message}；以下为上次快照，执行按钮保持禁用。</div>}
-      <div className="callout callout-danger"><strong>预计释放 ≠ 实际释放。</strong>点击类别行即可核对逐对象明细；这是当前候选快照，执行时会重新评估，类别估算可能重叠。永久删除的实际对象、逐项结果与释放量以真实日志为准。</div>
+      <div className="callout callout-danger"><strong>预计释放 ≠ 实际释放。</strong>点击类别行即可核对对象 ID；确认时提交当前名单，执行会重检引用并跳过状态变化对象，类别估算可能重叠。实际删除名单以逐项日志为准。</div>
       {preview.data && <section className="card-section"><h2>Docker 磁盘占用（非宿主机整个磁盘）</h2>{!preview.data.disk.available ? <StateBlock kind="empty" message="磁盘占用未知" /> : <div className="stat-grid">
         <div className="stat-card"><div className="stat-label">镜像</div><div className="stat-value">{fmtBytes(preview.data.disk.images_bytes)}</div></div><div className="stat-card"><div className="stat-label">容器可写层</div><div className="stat-value">{fmtBytes(preview.data.disk.containers_bytes)}</div></div><div className="stat-card"><div className="stat-label">数据卷</div><div className="stat-value">{fmtBytes(preview.data.disk.volumes_bytes)}</div></div><div className="stat-card"><div className="stat-label">构建缓存</div><div className="stat-value">{fmtBytes(preview.data.disk.build_cache_bytes)}</div></div><div className="stat-card"><div className="stat-label">可回收估算</div><div className="stat-value">{fmtBytes(preview.data.disk.reclaimable_bytes)}</div></div>
       </div>}{preview.data.disk.note && <p className="text-muted small">{preview.data.disk.note}</p>}</section>}

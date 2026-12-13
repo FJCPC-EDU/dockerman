@@ -33,7 +33,7 @@ func readComposeFile(name string) ([]byte, error) {
 		return nil, err
 	}
 	if len(b) > maxFileBytes {
-		return nil, fmt.Errorf("Compose 文件超过 %d 字节上限", maxFileBytes)
+		return nil, fmt.Errorf("Compose 文件超过上限（%s）", common.FormatBytes(maxFileBytes))
 	}
 	return b, nil
 }
@@ -97,7 +97,7 @@ func (m *ManagerStore) SaveFile(ctx context.Context, dir, name, content, baseHas
 		return "", errors.New("只允许保存 Compose 主文件、override 或项目 .env")
 	}
 	if len(content) > maxFileBytes {
-		return "", errors.New("内容超过 2 MiB 上限")
+		return "", fmt.Errorf("内容超过上限（%s）", common.FormatBytes(maxFileBytes))
 	}
 	newBytes := []byte(content)
 	if err := ValidateContent(name, newBytes); err != nil {

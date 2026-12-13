@@ -102,3 +102,20 @@ func TestClamp(t *testing.T) {
 		}
 	}
 }
+
+func TestFormatBytesUsesSharedMBAndGBDisplay(t *testing.T) {
+	cases := []struct {
+		bytes int64
+		want  string
+	}{
+		{0, "0 MB"},
+		{10 * 1024, "0 MB"},
+		{119799808, "约 114.25 MB ≈ 0.11 GB"},
+		{-1, "未知"},
+	}
+	for _, tc := range cases {
+		if got := FormatBytes(tc.bytes); got != tc.want {
+			t.Errorf("FormatBytes(%d) = %q, want %q", tc.bytes, got, tc.want)
+		}
+	}
+}

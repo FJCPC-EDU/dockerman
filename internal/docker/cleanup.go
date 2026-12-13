@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"regexp"
 	"strings"
 
 	"dockerman/internal/common"
@@ -14,6 +15,7 @@ import (
 	"github.com/docker/docker/api/types/image"
 	"github.com/docker/docker/api/types/network"
 	"github.com/docker/docker/api/types/volume"
+	"github.com/docker/docker/client"
 )
 
 // CleanupCategory is a preview row. EstimateBytes stays nil when Docker does
@@ -39,6 +41,11 @@ type CleanupCategory struct {
 	EstimateBytes *int64          `json:"estimate_bytes"`
 	Precise       bool            `json:"precise"`
 	Note          string          `json:"note"`
+}
+
+type CleanupTarget struct {
+	Category string `json:"category"`
+	ID       string `json:"id"`
 }
 
 var cleanupOrder = []string{
@@ -80,7 +87,12 @@ func newCategories() []CleanupCategory {
 }
 
 func isDangling(img image.Summary) bool {
-	return len(img.RepoTags) == 0 || (len(img.RepoTags) == 1 && img.RepoTags[0] == "<none>:<none>")
+	for _, tag := range img.RepoTags {
+		if strings.TrimSpace(tag) != "" && tag != "<none>:<none>" {
+			return false
+		}
+	}
+	return true
 }
 
 func builtinNetwork(name string) bool {
@@ -108,7 +120,13 @@ func (m *Manager) CleanupPreview(ctx context.Context) ([]CleanupCategory, error)
 		row.EstimateBytes = nil
 		row.Note += "；" + label + "读取失败：" + common.Redact(e.Error())
 	}
+	seen := map[CleanupTarget]bool{}
 	add := func(cat string, object CleanupObject) {
+		key := CleanupTarget{cat, object.ID}
+		if strings.TrimSpace(object.ID) == "" || seen[key] {
+			return
+		}
+		seen[key] = true
 		row := byValue[cat]
 		row.Objects = append(row.Objects, object)
 		row.Candidates = len(row.Objects)
@@ -145,7 +163,7 @@ func (m *Manager) CleanupPreview(ctx context.Context) ([]CleanupCategory, error)
 	} else if list, e := c.ImageList(ctx, image.ListOptions{All: true}); e == nil {
 		byValue["dangling_images"].Available, byValue["unused_images"].Available = true, true
 		for _, x := range list {
-			if usedImages[x.ID] {
+			if usedImages[x.ID] || x.Containers > 0 {
 				continue
 			}
 			var size *int64
@@ -207,7 +225,7 @@ func (m *Manager) CleanupPreview(ctx context.Context) ([]CleanupCategory, error)
 				continue
 			}
 			if len(detail.Containers) == 0 {
-				add("networks", CleanupObject{ID: x.ID, Name: x.Name, Type: "network", Project: x.Labels[labelProject], State: "unused", Note: x.Driver})
+				add("networks", CleanupObject{ID: detail.ID, Name: x.Name, Type: "network", Project: x.Labels[labelProject], State: "unused", Note: x.Driver})
 			}
 		}
 	} else {
@@ -247,6 +265,9 @@ func (m *Manager) CleanupPreview(ctx context.Context) ([]CleanupCategory, error)
 		if !row.Available {
 			continue
 		}
+		if row.Value == "dangling_images" {
+			continue
+		}
 		var size int64
 		known := row.Value != "networks"
 		for _, object := range row.Objects {
@@ -263,9 +284,15 @@ func (m *Manager) CleanupPreview(ctx context.Context) ([]CleanupCategory, error)
 	return cats, nil
 }
 
-// CleanupRun executes only the confirmed categories, in a fixed order, with
-// explicit prune filters. Volumes are never pruned unless explicitly selected.
+// Scheduled tasks take a single snapshot before any removals.
 func (m *Manager) CleanupRun(ctx context.Context, cats []string, emit func(string)) error {
+	return m.CleanupRunSnapshot(ctx, cats, nil, emit)
+}
+
+// CleanupRunSnapshot removes only objects in the confirmed preview snapshot.
+// A nil targets slice preserves the scheduled-cleanup behavior by selecting
+// current candidates once at execution start.
+func (m *Manager) CleanupRunSnapshot(ctx context.Context, cats []string, targets []CleanupTarget, emit func(string)) error {
 	c, err := m.raw()
 	if err != nil {
 		return err
@@ -285,78 +312,120 @@ func (m *Manager) CleanupRun(ctx context.Context, cats []string, emit func(strin
 	if len(selected) == 0 {
 		return errors.New("未选择任何清理类别")
 	}
+	preview, err := m.CleanupPreview(ctx)
+	if err != nil {
+		return fmt.Errorf("读取清理候选失败：%w", err)
+	}
+	requested := make(map[string]map[string]bool)
+	for _, target := range targets {
+		if !selected[target.Category] || strings.TrimSpace(target.ID) == "" {
+			return errors.New("清理对象缺少 ID 或不属于所选类别")
+		}
+		if requested[target.Category] == nil {
+			requested[target.Category] = map[string]bool{}
+		}
+		requested[target.Category][target.ID] = true
+	}
+	byCategory := make(map[string]CleanupCategory, len(preview))
+	for _, category := range preview {
+		if selected[category.Value] && !category.Available {
+			return fmt.Errorf("%s候选读取失败，本次未清理：%s", category.Label, category.Note)
+		}
+		byCategory[category.Value] = category
+	}
+	seen := map[string]bool{}
+	total, images := 0, 0
 	var errs []error
 	for _, cat := range cleanupOrder {
 		if !selected[cat] {
 			continue
 		}
 		emit("== 清理类别：" + cleanupLabels[cat] + " ==")
-		switch cat {
-		case "containers":
-			rows, e := m.ListContainers(ctx)
-			if e != nil {
-				errs = append(errs, e)
+		allowed := requested[cat]
+		deleted := 0
+		for _, obj := range byCategory[cat].Objects {
+			if targets != nil && !allowed[obj.ID] {
 				continue
 			}
-			deleted := 0
-			for _, row := range rows {
-				if row.Protected || (row.State != "exited" && row.State != "created" && row.State != "dead") {
-					continue
-				}
-				if e := m.ContainerOp(ctx, row.ID, "remove", false); e != nil {
-					errs = append(errs, fmt.Errorf("清理容器 %s：%w", row.Name, e))
-				} else {
-					deleted++
-					emit("已删除停止的容器：" + row.Name)
-				}
-			}
-			emit(fmt.Sprintf("已删除 %d 个停止的容器；保留 DockerMan、更新助手及其回滚副本", deleted))
-		case "dangling_images":
-			rep, e := c.ImagesPrune(ctx, filters.NewArgs(filters.Arg("dangling", "true")))
-			if e != nil {
-				errs = append(errs, fmt.Errorf("清理悬空镜像：%w", e))
-				emit("失败：" + common.Redact(e.Error()))
+			delete(allowed, obj.ID)
+			key := obj.Type + ":" + obj.ID
+			if seen[key] {
 				continue
 			}
-			emit(fmt.Sprintf("已删除 %d 个悬空镜像，回收约 %d 字节", len(rep.ImagesDeleted), rep.SpaceReclaimed))
-		case "unused_images":
-			rep, e := c.ImagesPrune(ctx, filters.NewArgs(filters.Arg("dangling", "false")))
-			if e != nil {
-				errs = append(errs, fmt.Errorf("清理未使用镜像：%w", e))
-				emit("失败：" + common.Redact(e.Error()))
+			seen[key] = true
+			if err := ctx.Err(); err != nil {
+				return err
+			}
+			label := common.Redact(obj.Name + " · " + obj.ID)
+			if err := m.removeCleanupObject(ctx, c, obj, emit); err != nil {
+				failure := fmt.Errorf("未确认删除 %s：%s", label, common.Redact(err.Error()))
+				errs = append(errs, failure)
+				emit(failure.Error())
 				continue
 			}
-			emit(fmt.Sprintf("已删除 %d 个未使用镜像，回收约 %d 字节", len(rep.ImagesDeleted), rep.SpaceReclaimed))
-		case "build_cache":
-			rep, e := c.BuildCachePrune(ctx, types.BuildCachePruneOptions{All: true})
-			if e != nil {
-				errs = append(errs, fmt.Errorf("清理构建缓存：%w", e))
-				emit("失败：" + common.Redact(e.Error()))
-				continue
+			deleted++
+			total++
+			if obj.Type == "image" {
+				images++
 			}
-			if rep == nil {
-				emit("构建缓存清理完成（引擎未返回明细）")
-			} else {
-				emit(fmt.Sprintf("已删除 %d 条构建缓存，回收约 %d 字节", len(rep.CachesDeleted), rep.SpaceReclaimed))
+			size := "未知"
+			if obj.Size != nil {
+				size = common.FormatBytes(*obj.Size)
 			}
-		case "networks":
-			rep, e := c.NetworksPrune(ctx, filters.NewArgs())
-			if e != nil {
-				errs = append(errs, fmt.Errorf("清理未使用网络：%w", e))
-				emit("失败：" + common.Redact(e.Error()))
-				continue
-			}
-			emit(fmt.Sprintf("已删除 %d 个未使用网络", len(rep.NetworksDeleted)))
-		case "volumes":
-			emit("注意：只删除当前未被任何容器（含已停止容器）挂载的卷，数据不可恢复")
-			rep, e := c.VolumesPrune(ctx, filters.NewArgs(filters.Arg("all", "true")))
-			if e != nil {
-				errs = append(errs, fmt.Errorf("清理未使用卷：%w", e))
-				emit("失败：" + common.Redact(e.Error()))
-				continue
-			}
-			emit(fmt.Sprintf("已删除 %d 个卷，回收约 %d 字节", len(rep.VolumesDeleted), rep.SpaceReclaimed))
+			emit(fmt.Sprintf("已删除 %s · %s · 对象大小 %s", obj.Type, label, size))
 		}
+		for id := range allowed {
+			emit("跳过已变化或已不存在的对象 · " + common.Redact(id))
+		}
+		emit(fmt.Sprintf("本类已确认删除 %d 个对象", deleted))
 	}
+	emit(fmt.Sprintf("合计已删除 %d 个对象，其中镜像 %d 个（按 ID 去重）。对象大小含共享层，实际释放量以引擎回执为准。", total, images))
 	return errors.Join(errs...)
+}
+
+func (m *Manager) removeCleanupObject(ctx context.Context, c *client.Client, obj CleanupObject, emit func(string)) error {
+	switch obj.Type {
+	case "container":
+		return m.ContainerOp(ctx, obj.ID, "remove", false)
+	case "network":
+		return c.NetworkRemove(ctx, obj.ID)
+	case "volume":
+		return c.VolumeRemove(ctx, obj.ID, false)
+	case "image":
+		if !validSHA256(obj.ID) {
+			return errors.New("镜像 ID 不完整")
+		}
+		rows, err := c.ContainerList(ctx, container.ListOptions{All: true})
+		if err != nil {
+			return err
+		}
+		for _, row := range rows {
+			if row.ImageID == obj.ID || row.ImageID == "" {
+				return errors.New("镜像已被引用或容器引用不明")
+			}
+		}
+		records, err := c.ImageRemove(ctx, obj.ID, image.RemoveOptions{Force: false, PruneChildren: false})
+		if err != nil {
+			return err
+		}
+		for _, record := range records {
+			if record.Deleted == obj.ID {
+				return nil
+			}
+		}
+		return errors.New("引擎未返回目标镜像的删除记录")
+	case "build_cache":
+		// Docker 27 translates the id filter to a BuildKit regular expression.
+		filter := filters.NewArgs(filters.Arg("id", "^"+regexp.QuoteMeta(obj.ID)+"$"))
+		rep, err := c.BuildCachePrune(ctx, types.BuildCachePruneOptions{All: true, Filters: filter})
+		if err != nil {
+			return err
+		}
+		if rep == nil || len(rep.CachesDeleted) != 1 || rep.CachesDeleted[0] != obj.ID {
+			return errors.New("缓存删除回执与目标 ID 不符")
+		}
+		emit("构建缓存实际回收 " + common.FormatBytes(int64(rep.SpaceReclaimed)))
+		return nil
+	}
+	return errors.New("未知清理对象类型")
 }

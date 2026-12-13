@@ -36,6 +36,7 @@ type ContainerRow struct {
 	Name      string    `json:"name"`
 	Image     string    `json:"image"`
 	ImageID   string    `json:"image_id"`
+	SizeRw    *int64    `json:"size_rw,omitempty"`
 	State     string    `json:"state"`
 	Status    string    `json:"status"`
 	Health    string    `json:"health"`

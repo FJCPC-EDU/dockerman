@@ -12,6 +12,7 @@ import (
 	"sync"
 	"time"
 
+	"dockerman/internal/common"
 	"dockerman/internal/store"
 	"gopkg.in/yaml.v3"
 )
@@ -325,7 +326,7 @@ func (m *ManagerStore) Create(ctx context.Context, name, content string) (Projec
 		content = "services:\n  app:\n    image: nginx:alpine\n"
 	}
 	if len(content) > maxFileBytes {
-		return Project{}, fmt.Errorf("Compose 文件超过 %d 字节上限", maxFileBytes)
+		return Project{}, fmt.Errorf("Compose 文件超过上限（%s）", common.FormatBytes(maxFileBytes))
 	}
 	if err := validateYAML([]byte(content)); err != nil {
 		return Project{}, fmt.Errorf("Compose YAML 无效：%w", err)

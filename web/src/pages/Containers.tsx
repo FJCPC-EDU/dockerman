@@ -4,7 +4,7 @@ import {
   api, qs, seg, ApiError, type ContainerDetailResp, type ContainerLogsResp,
   type ContainerOpResp, type ContainerRow, type ContainersResp, type PortRow,
 } from '../api'
-import { fmtTime, jsonText, notify, shortImage, shortId, useLoad } from '../lib'
+import { fmtBytes, fmtTime, jsonText, notify, shortImage, shortId, useLoad } from '../lib'
 import DataTable, { type Column, type TableFilter } from '../components/DataTable'
 import StatusTag from '../components/StatusTag'
 import Copyable from '../components/Copyable'
@@ -34,7 +34,7 @@ export function containerPortMappings(ports: PortRow[] = []): string[] {
 }
 
 export default function Containers() {
-  const list = useLoad<ContainersResp>(() => api.get<ContainersResp>('/api/containers'))
+  const list = useLoad<ContainersResp>(() => api.get<ContainersResp>('/api/containers?size=1'))
   const listError = list.error ?? (list.data && (!list.data.connected || list.data.error) ? new ApiError(503, list.data.error || 'Docker 未连接') : null)
   const [params] = useSearchParams()
   const requestedId = params.get('id')
@@ -138,6 +138,7 @@ export default function Containers() {
     { key: 'state', title: '状态 / 健康', render: (c) => <div className="cell-stack"><div className="cell-inline"><StatusTag value={c.state} />{c.health && c.health !== 'none' ? <StatusTag value={c.health} /> : null}</div><span className="cell-sub" title={c.status || undefined}>{c.status || '—'}</span></div>, sortValue: (c) => c.state },
     { key: 'project', title: 'Compose', render: (c) => c.project ? <div className="cell-stack">{c.service && c.service !== c.project ? <><Link className="link-btn cell-sub" title={`${c.project} / ${c.service}`} to={`/compose${qs({ project: c.project, service: c.service })}`} onClick={(e) => e.stopPropagation()}>{c.project}</Link><span className="cell-sub text-muted" title={c.service}>{c.service}</span></> : <Link className="link-btn cell-sub" title={c.project} to={`/compose${qs({ project: c.project })}`} onClick={(e) => e.stopPropagation()}>{c.project}</Link>}</div> : <span className="text-muted">—</span> },
     { key: 'ports', title: '端口映射', render: (c) => { const ports = containerPortMappings(c.ports); const links = new Map(containerPortLinks(c.ports).map((link) => [link.label, link.url])); return ports.length ? <div className="container-port-mappings mono">{ports.map((port) => links.has(port) ? <a key={port} className="port-link" href={links.get(port)} target="_blank" rel="noreferrer" title="在新标签页打开">{port}</a> : <span key={port}>{port}</span>)}</div> : <span className="text-muted">—</span> } },
+    { key: 'size_rw', title: '可写层', render: (c) => fmtBytes(c.size_rw), sortValue: (c) => c.size_rw ?? null },
     { key: 'created', title: '创建时间', render: (c) => <div className="cell-stack mono"><span className="cell-sub">{fmtTime(c.created).split(' ')[0]}</span><span className="cell-sub text-muted">{fmtTime(c.created).split(' ')[1] ?? ''}</span></div>, sortValue: (c) => c.created },
     { key: 'protected', title: '保护', render: (c) => c.protected ? <span className="tag tag-warning" title="DockerMan 自身容器，受保护">自身</span> : <span className="text-muted">否</span> },
     { key: 'actions', title: '操作', render: (c) => (

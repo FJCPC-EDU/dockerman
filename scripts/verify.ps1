@@ -165,7 +165,9 @@ if (-not (Test-Path -LiteralPath $script:DistHtml)) {
 } elseif ((Get-Item -LiteralPath $script:DistHtml).Length -le 0) {
     Add-Result 'internal/frontend/dist/index.html' 'FAIL' '文件为空'
 } else {
-    Add-Result 'internal/frontend/dist/index.html' 'PASS' ("非空，{0} 字节" -f (Get-Item -LiteralPath $script:DistHtml).Length)
+    $distMB = (Get-Item -LiteralPath $script:DistHtml).Length / 1MB
+    $distSize = if ($distMB -lt 0.01) { '0 MB' } else { '约 {0:N2} MB ≈ {1:N2} GB' -f $distMB, ($distMB / 1024) }
+    Add-Result 'internal/frontend/dist/index.html' 'PASS' ("非空，$distSize")
 }
 
 # ---------- 汇总 ----------

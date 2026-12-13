@@ -154,7 +154,7 @@ assert.equal(module.composeResourceSnapshot({ ...exactRows[0], id: 'replacement'
 assert.equal(module.composeResourceSnapshot(exactRows[0], { sample: { ...stats(), available: false, cpu_percent: 0 }, error: '' }, 100).sample, null, 'Unavailable API placeholder zeros are ignored')
 assert.equal(module.composeResourceSnapshot(exactRows[0], { sample: { ...stats(), error: 'unavailable' }, error: '' }, 100).sample, null)
 const zero = module.composeResourceSnapshot(exactRows[0], { sample: { ...stats(0), net_rx: 0, mem_bytes: 0 }, error: '' }, 100)
-assert.equal(lib.fmtPercent(zero.sample.cpu_percent, 2), '0.00%'); assert.equal(lib.fmtBytes(zero.sample.mem_bytes), '0 B')
+assert.equal(lib.fmtPercent(zero.sample.cpu_percent, 2), '0.00%'); assert.equal(lib.fmtBytes(zero.sample.mem_bytes), '0 MB')
 for (const value of [null, NaN, -1, Infinity, '2', undefined]) {
   const sample = module.composeResourceSnapshot(exactRows[0], { sample: { ...stats(), cpu_percent: value, net_rx: value }, error: '' }, 100).sample
   assert.equal(lib.fmtPercent(sample.cpu_percent, 2), '未知'); assert.equal(lib.fmtBytes(sample.net_rx), '未知')

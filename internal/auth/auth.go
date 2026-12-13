@@ -95,7 +95,7 @@ func passwordError(password string) string {
 		return "密码至少 6 位"
 	}
 	if len(password) > 72 {
-		return "密码的 UTF-8 编码长度须在 72 字节以内"
+		return "密码过长（UTF-8 编码长度上限为 72）"
 	}
 	return ""
 }
@@ -158,7 +158,7 @@ func (a *Auth) init(w http.ResponseWriter, r *http.Request) {
 	}
 	in.Username = strings.TrimSpace(in.Username)
 	if in.Username == "" || len(in.Username) > 64 {
-		a.writeJSON(w, 400, map[string]any{"error": "用户名须为 1–64 字节"})
+		a.writeJSON(w, 400, map[string]any{"error": "用户名的 UTF-8 编码长度须在 1–64 之间"})
 		return
 	}
 	if message := passwordError(in.Password); message != "" {

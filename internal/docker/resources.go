@@ -28,13 +28,21 @@ const labelService = "com.docker.compose.service"
 // ---- containers ----
 
 func (m *Manager) ListContainers(ctx context.Context) ([]ContainerRow, error) {
+	return m.listContainers(ctx, false)
+}
+
+func (m *Manager) ListContainersWithSize(ctx context.Context) ([]ContainerRow, error) {
+	return m.listContainers(ctx, true)
+}
+
+func (m *Manager) listContainers(ctx context.Context, size bool) ([]ContainerRow, error) {
 	c, err := m.raw()
 	if err != nil {
 		return nil, err
 	}
 	ctx, cancel := context.WithTimeout(ctx, 15*time.Second)
 	defer cancel()
-	list, err := c.ContainerList(ctx, container.ListOptions{All: true})
+	list, err := c.ContainerList(ctx, container.ListOptions{All: true, Size: size})
 	if err != nil {
 		return nil, err
 	}
@@ -56,6 +64,9 @@ func (m *Manager) ListContainers(ctx context.Context) ([]ContainerRow, error) {
 			State: x.State, Status: st, Health: health, Created: x.Created,
 			Project: x.Labels[labelProject], Service: x.Labels[labelService],
 			Ports: portsFromSummary(x.Ports, x.ID, name, x.State, x.Labels[labelProject], x.Labels[labelService]),
+		}
+		if size && x.SizeRw >= 0 {
+			r.SizeRw = &x.SizeRw
 		}
 		out = append(out, r)
 	}
@@ -181,7 +192,7 @@ func (m *Manager) ContainerOp(ctx context.Context, id, op string, force bool) er
 	m.mu.RLock()
 	self := m.selfID
 	m.mu.RUnlock()
-	if project == "dockerman" || name == "dockerman" || (self != "" && strings.HasPrefix(id, self)) {
+	if m.isProtected(ContainerRow{ID: id, Name: name, Project: project}) || (self != "" && strings.HasPrefix(id, self)) {
 		return errors.New("DockerMan 自身或其所属项目受保护，已拒绝该操作")
 	}
 	running := j.State != nil && j.State.Running

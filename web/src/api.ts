@@ -213,6 +213,7 @@ export interface PortRow {
   protocol: string; kind: string; conflict: boolean; conflict_with: string
 }
 export interface ContainerRow {
+  size_rw?: number
   id: string; short_id: string; name: string; image: string; image_id: string
   state: string; status: string; health: string; created: number
   project: string; service: string; ports: PortRow[]; protected: boolean
@@ -310,6 +311,7 @@ export interface PortsResp {
 export interface CleanupObject {
   id: string; name: string; type: string; size: number | null; project: string; state: string; note: string
 }
+export interface CleanupTarget { category: string; id: string }
 export interface CleanupCategory {
   value: string; label: string; default: boolean; candidates: number
   estimate_bytes: number | null; precise: boolean; note: string

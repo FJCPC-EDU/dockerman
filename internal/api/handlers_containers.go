@@ -10,7 +10,11 @@ import (
 
 func (s *Server) handleContainers(w http.ResponseWriter, r *http.Request) {
 	conn := s.conn(r)
-	rows, err := s.docker.ListContainers(r.Context())
+	list := s.docker.ListContainers
+	if r.URL.Query().Get("size") == "1" {
+		list = s.docker.ListContainersWithSize
+	}
+	rows, err := list(r.Context())
 	if rows == nil {
 		rows = []docker.ContainerRow{}
 	}

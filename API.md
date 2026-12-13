@@ -10,7 +10,7 @@ Go 1.22+ ServeMux 路径参数用 `{name}`；前端拼接 URL 时对路径段做
 
 ## 认证
 - `POST /api/auth/status` → `{initialized, authenticated, csrf, username}`（username 仅已登录时返回实际管理员名）
-- `POST /api/auth/init` body `{token, username, password}` → `{ok:true}`（一次性令牌，密码至少6个字符、UTF-8最多72字节）
+- `POST /api/auth/init` body `{token, username, password}` → `{ok:true}`（一次性令牌，密码至少6个字符、UTF-8 长度上限72）
 - `POST /api/auth/login` body `{username, password}` → `{ok:true, csrf}`
 - `POST /api/auth/logout` → `{ok:true}`
 - `POST /api/auth/password` body `{old,new}` → `{ok:true}`
@@ -89,7 +89,7 @@ status 取值：`running|success|failure|canceled|interrupted`。
 - 访问根限定在已挂载的 Compose 根目录；宿主机 `/` 和其他未挂载目录不在容器可见范围。
 
 ## 容器
-- `GET /api/containers` → `{connected:bool, error:string, containers:[ContainerRow]}`
+- `GET /api/containers` → `{connected:bool, error:string, containers:[ContainerRow]}`；`?size=1` 附带 `size_rw` 容器可写层容量
   `ContainerRow` = `{id,short_id,name,image,image_id,state,status,health,created,project,service,ports:PortRow[],protected:bool}`
 - `GET /api/containers/{id}` → `{detail:{id,name,image,state,status,health,created,command}, mounts:[], networks:{}, ports:[], labels:{}, restart_policy:{}, env:[{key,value_masked}], compose_project:string, protected:bool}`
 - `POST /api/containers/{id}/op` body `{op, force?:bool}` → `{ok:true, error:string}`（op: `start|stop|restart|remove`；运行中删除需 force=true 或先停止）
@@ -132,7 +132,7 @@ status 取值：`running|success|failure|canceled|interrupted`。
 - `GET /api/cleanup/preview` → `{disk:{...同仪表盘disk}, categories:[{value,label,default:bool,candidates:number,estimate_bytes,precise:bool,note:string,available:bool,objects:[CleanupObject]}], warning:string}`。
   `CleanupObject` = `{id,name,type,size:number|null,project,state,note}`；类别读取失败 `available:false`，未知大小为 null，不用0伪装。
   清理类别 value: `containers|dangling_images|unused_images|build_cache|networks|volumes`；volumes 默认 false。明细为预览，执行按所选类别重新检查；未使用镜像和悬空镜像可能重叠但实际回收一次。
-- `POST /api/cleanup/run` body `{categories:[string]}` → `{run_id:number}`（精确按确认类别执行，不扩大为全局 prune）
+- `POST /api/cleanup/run` body `{categories:[string],targets:[{category:string,id:string}]}` → `{run_id:number}`。自 v0.8.21 起必须传确认清单，缺失或 null 返回 400，空数组不删除对象。仅执行与新预览的交集，按类型和 ID 去重。卷使用 Docker 卷名作为 ID。定时任务在开始时生成一次清单。
 
 ## 通知设置
 - `GET /api/notify` → `{config:{enabled,url_masked,configured,events,pref,instance,test_mode}, results:[Result]}`
@@ -153,4 +153,3 @@ status 取值：`running|success|failure|canceled|interrupted`。
 - `POST /api/system/update/check` body `{image:string,registry_username?:string,registry_password?:string}` → `{image:string,container_id:string,current_image_id:string,remote_image_id:string,update_available:bool,checked_at:number}`。只检查自身与对应架构的注册表元数据，不拉取、不启动任务、不修改容器。检查失败返回非200错误，不能解释为无更新；available 表示安全更新能力，不表示有新镜像。原源不可达时仅能证明实际读取镜像源的内容，不能宣称原仓库已是最新。
 - `POST /api/system/update` body `{image:string,registry_username?:string,registry_password?:string,expected_container_id?:string,expected_current_image_id?:string,expected_remote_image_id?:string}` → HTTP202 `{run_id:number,restarting:true}`。服务端始终再次检查，只替换已确认的 DockerMan 自身；同镜像或检查身份变化返回409，检查失败返回502，不拉取或重建。前端携带三项检查ID；省略期望ID的旧调用仍会执行服务端检查。拉取固定镜像源摘要并核验实际 ImageID；一次性凭据不写入执行参数或数据库，仅发送原仓库HTTPS与受限认证域，不转发给第三方源。
 - 前端持续读取 `/api/health`、`/api/health/ready`、`/api/system` 和对应执行记录。只有服务与 Docker 就绪、助手已结束且实际 ImageID 命中已检查的目标，才确认完成；仅版本文字或容器ID变化不够。回执缺失与短暂断线保持待核验，不重复提交。
-

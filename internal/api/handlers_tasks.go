@@ -90,7 +90,7 @@ type taskBody struct {
 func (b taskBody) toTask() (store.Task, error) {
 	name := trim(b.Name)
 	if len(name) > 200 {
-		return store.Task{}, fmt.Errorf("任务名称须在 200 字节以内")
+		return store.Task{}, fmt.Errorf("任务名称过长（UTF-8 编码长度上限为 200）")
 	}
 	if name == "" {
 		return store.Task{}, fmt.Errorf("任务名称不能为空")
