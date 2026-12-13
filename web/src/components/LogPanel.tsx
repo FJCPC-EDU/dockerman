@@ -9,13 +9,14 @@ import StatusTag from './StatusTag'
 // remounts after a list refresh. Keyed by run id, surviving unmounts.
 const reportedRuns = new Set<number>()
 
-export default function LogPanel({ runId, title = '执行日志', onDone, onCancel, mount, compact = false }: {
+export default function LogPanel({ runId, title = '执行日志', onDone, onCancel, mount, compact = false, formatLog }: {
   runId: number | null
   title?: string
   onDone?: (run: Run) => void
   onCancel?: () => void
   mount?: HTMLElement | null
   compact?: boolean
+  formatLog?: (log: string) => string
 }) {
   const [run, setRun] = useState<Run | null>(null)
   const [error, setError] = useState<ApiError | null>(null)
@@ -73,6 +74,7 @@ export default function LogPanel({ runId, title = '执行日志', onDone, onCanc
   // Keep polling even when the owning card is collapsed, filtered or paged away.
   if (runId === null || mount === null) return null
   const kind = run === null && loading ? 'loading' : classifyError(error)
+  const logText = run?.log || (run?.status === 'running' ? '等待日志输出…' : '（无日志内容）')
   const panel = (
     <section className="log-panel" aria-label={title}>
       <div className="log-head">
@@ -98,7 +100,7 @@ export default function LogPanel({ runId, title = '执行日志', onDone, onCanc
       )}
       {kind && <StateBlock kind={kind} message={error?.message} />}
       <pre className="log-body" ref={(el) => { if (el && follow) el.scrollTop = el.scrollHeight }}>
-        {run?.log || (run?.status === 'running' ? '等待日志输出…' : '（无日志内容）')}
+        {formatLog ? formatLog(logText) : logText}
       </pre>
       <div className="log-note">日志来自后端真实记录；敏感值由后端脱敏后展示。</div>
     </section>

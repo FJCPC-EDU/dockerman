@@ -1,6 +1,7 @@
 import { useEffect, useMemo, useState } from 'react'
 import { api, type CleanupCategory, type CleanupObject, type CleanupPreview, type CleanupTarget, type Run, type RunIdResp } from '../api'
-import { fmtBytes, fmtNum, fmtTime, notify, useLoad } from '../lib'
+import { fmtCleanupBytes, fmtCleanupLog } from '../cleanup-size'
+import { fmtNum, fmtTime, notify, useLoad } from '../lib'
 import Copyable from '../components/Copyable'
 import './enhancements.css'
 import DataTable, { type Column } from '../components/DataTable'
@@ -9,9 +10,9 @@ import LogPanel from '../components/LogPanel'
 import StateBlock from '../components/StateBlock'
 
 export function cleanupCategoryAvailable(c: CleanupCategory): boolean { return c.available === true && Array.isArray(c.objects) }
-function estimateText(c: CleanupCategory): string { return cleanupCategoryAvailable(c) ? `${fmtBytes(c.estimate_bytes)}${c.estimate_bytes !== null && !c.precise ? '（估算）' : ''}` : '未知' }
+function estimateText(c: CleanupCategory): string { return cleanupCategoryAvailable(c) ? `${fmtCleanupBytes(c.estimate_bytes)}${c.estimate_bytes !== null && !c.precise ? '（估算）' : ''}` : '未知' }
 export function cleanupObjectText(o: CleanupObject): string {
-  return `${o.name || o.id} · ID ${o.id || '未知'} · 类型 ${o.type || '未知'} · 大小 ${fmtBytes(o.size)} · 项目 ${o.project || '无'} · 状态 ${o.state || '未知'}${o.note ? ` · ${o.note}` : ''}`
+  return `${o.name || o.id} · ID ${o.id || '未知'} · 类型 ${o.type || '未知'} · 大小 ${fmtCleanupBytes(o.size)} · 项目 ${o.project || '无'} · 状态 ${o.state || '未知'}${o.note ? ` · ${o.note}` : ''}`
 }
 export function cleanupConfirmObjects(items: CleanupCategory[]): string[] {
   const lines: string[] = [], seen = new Set<string>()
@@ -82,7 +83,7 @@ export default function Cleanup() {
       objects: cleanupConfirmObjects(items),
       impact: `提交 ${items.length} 个类别，共 ${cleanupTargets(items).length} 个去重对象 ID；执行前会再次检查对象状态。删除对象的数据将永久丢失。`,
       deletesData: true, confirmLabel: '按以上类别执行',
-      extra: `确认快照中的预计合计：${estimate.unknown ? '部分类别未知' : fmtBytes(estimate.sum)}（估算，类别可能重叠，并非实际释放量）。执行只处理以上预览 ID 中仍符合条件的对象；预览后新增或已变化的对象会跳过，逐项结果以日志为准。`,
+      extra: `确认快照中的预计合计：${estimate.unknown ? '部分类别未知' : fmtCleanupBytes(estimate.sum)}（估算，类别可能重叠，并非实际释放量）。执行只处理以上预览 ID 中仍符合条件的对象；预览后新增或已变化的对象会跳过，逐项结果以日志为准。`,
     }
   }
   function askRun() {
@@ -130,7 +131,7 @@ export default function Cleanup() {
   const objectColumns: Array<Column<CleanupObject>> = [
     { key: 'name', title: '名称 / ID', render: (o) => <><strong>{o.name || o.id || '未知'}</strong><div className="cell-sub"><Copyable value={o.id || '未知'} /></div></>, sortValue: (o) => o.name || o.id },
     { key: 'type', title: '类型', render: (o) => o.type || '未知', sortValue: (o) => o.type },
-    { key: 'size', title: '大小', render: (o) => fmtBytes(o.size), sortValue: (o) => o.size },
+    { key: 'size', title: '大小', render: (o) => fmtCleanupBytes(o.size), sortValue: (o) => o.size },
     { key: 'project', title: '关联项目', render: (o) => <Copyable value={o.project || '无'} />, sortValue: (o) => o.project },
     { key: 'state', title: '状态', render: (o) => o.state || '未知', sortValue: (o) => o.state },
     { key: 'note', title: '备注', render: (o) => <span className="text-muted cell-wrap">{o.note || '—'}</span> },
@@ -143,16 +144,16 @@ export default function Cleanup() {
       {preview.error && preview.data && <div className="callout callout-danger">预览刷新失败：{preview.error.message}；以下为上次快照，执行按钮保持禁用。</div>}
       <div className="callout callout-danger"><strong>预计释放 ≠ 实际释放。</strong>点击类别行即可核对对象 ID；确认时提交当前名单，执行会重检引用并跳过状态变化对象，类别估算可能重叠。实际删除名单以逐项日志为准。</div>
       {preview.data && <section className="card-section"><h2>Docker 磁盘占用（非宿主机整个磁盘）</h2>{!preview.data.disk.available ? <StateBlock kind="empty" message="磁盘占用未知" /> : <div className="stat-grid">
-        <div className="stat-card"><div className="stat-label">镜像</div><div className="stat-value">{fmtBytes(preview.data.disk.images_bytes)}</div></div><div className="stat-card"><div className="stat-label">容器可写层</div><div className="stat-value">{fmtBytes(preview.data.disk.containers_bytes)}</div></div><div className="stat-card"><div className="stat-label">数据卷</div><div className="stat-value">{fmtBytes(preview.data.disk.volumes_bytes)}</div></div><div className="stat-card"><div className="stat-label">构建缓存</div><div className="stat-value">{fmtBytes(preview.data.disk.build_cache_bytes)}</div></div><div className="stat-card"><div className="stat-label">可回收估算</div><div className="stat-value">{fmtBytes(preview.data.disk.reclaimable_bytes)}</div></div>
+         <div className="stat-card"><div className="stat-label">镜像</div><div className="stat-value">{fmtCleanupBytes(preview.data.disk.images_bytes)}</div></div><div className="stat-card"><div className="stat-label">容器可写层</div><div className="stat-value">{fmtCleanupBytes(preview.data.disk.containers_bytes)}</div></div><div className="stat-card"><div className="stat-label">数据卷</div><div className="stat-value">{fmtCleanupBytes(preview.data.disk.volumes_bytes)}</div></div><div className="stat-card"><div className="stat-label">构建缓存</div><div className="stat-value">{fmtCleanupBytes(preview.data.disk.build_cache_bytes)}</div></div><div className="stat-card"><div className="stat-label">可回收估算</div><div className="stat-value">{fmtCleanupBytes(preview.data.disk.reclaimable_bytes)}</div></div>
       </div>}{preview.data.disk.note && <p className="text-muted small">{preview.data.disk.note}</p>}</section>}
       <section className="card-section"><h2>按类别选择与预览</h2><DataTable columns={columns} rows={preview.data?.categories ?? null} rowKey={(c) => c.value} loading={preview.loading} error={preview.error} onRetry={preview.reload} emptyText="暂无可清理类别" pageSize={20} tableKey="cleanup-categories" onRowClick={(c) => setExpanded((v) => v === c.value ? null : c.value)} />
         {expandedCategory && <section className="cleanup-object-details" id="cleanup-object-details" aria-label={`${expandedCategory.label}对象明细`}><div className="page-head"><h3>{expandedCategory.label} · 候选对象明细</h3><button type="button" className="btn btn-secondary btn-xs" onClick={() => setExpanded(null)}>关闭明细</button></div><p className="text-muted small">按当前候选快照展示，执行时重新评估；空的关联项目表示无项目。大小 null 表示未知。</p>{!cleanupCategoryAvailable(expandedCategory) ? <StateBlock kind="error" message={`对象明细未知：${expandedCategory.note || '后端未取得候选对象，请重新读取预览'}`} onRetry={preview.reload} /> : <DataTable tableKey="cleanup-objects" columns={objectColumns} rows={expandedCategory.objects ?? []} rowKey={(o) => `${o.type}:${o.id}`} searchText={(o) => cleanupObjectText(o)} emptyText="已取得真实预览：当前无候选对象" pageSize={20} />}</section>}
-        <div className="callout callout-info">已选 {chosen.length} 个：{chosen.length ? chosen.map((c) => `${c.label}(${cleanupCategoryAvailable(c) ? fmtNum(c.candidates) : '未知'})`).join('、') : '（无）'}。类别预计合计：<strong>{estimateTotal.unknown ? '部分未知' : fmtBytes(estimateTotal.sum)}</strong>（估算，可能重叠）；volumes 会先单独确认。</div>
+         <div className="callout callout-info">已选 {chosen.length} 个：{chosen.length ? chosen.map((c) => `${c.label}(${cleanupCategoryAvailable(c) ? fmtNum(c.candidates) : '未知'})`).join('、') : '（无）'}。类别预计合计：<strong>{estimateTotal.unknown ? '部分未知' : fmtCleanupBytes(estimateTotal.sum)}</strong>（估算，可能重叠）；volumes 会先单独确认。</div>
         <div className="head-actions"><button type="button" className="btn btn-secondary btn-sm" disabled={locked || preview.loading} onClick={() => setSelected(categories.filter((c) => c.default && c.value !== 'volumes' && cleanupCategoryAvailable(c)).map((c) => c.value))}>恢复默认勾选</button><button type="button" className="btn btn-primary btn-sm" disabled={locked || preview.loading || !!preview.error || !chosen.length || !preview.data || chosen.some((c) => !cleanupCategoryAvailable(c))} onClick={askRun}>{runBusy ? '提交中…' : runActive ? '清理执行中…' : afterLoading ? '完成，重新预览中…' : '确认所选类别并执行'}</button></div>
       </section>
-      <LogPanel runId={runId} title="清理执行日志（真实逐项结果）" onDone={(r) => { setLastRun(r); setRunActive(false); void refreshAfter(); notify(`清理执行结束：${r.status}${r.error ? ` · ${r.error}` : ''}`, r.status === 'success' ? 'success' : 'warning') }} />
+      <LogPanel runId={runId} title="清理执行日志（真实逐项结果）" formatLog={fmtCleanupLog} onDone={(r) => { setLastRun(r); setRunActive(false); void refreshAfter(); notify(`清理执行结束：${r.status}${r.error ? ` · ${r.error}` : ''}`, r.status === 'success' ? 'success' : 'warning') }} />
       {before && lastRun && <section className="card-section"><h2>执行前后对照（快照，不推断差额）</h2><dl className="kv-inline">
-        <div className="detail-row"><dt>执行前整盘可回收估算</dt><dd>{fmtBytes(before.disk.available ? before.disk.reclaimable_bytes : null)}</dd></div><div className="detail-row"><dt>执行前已确认类别估算</dt><dd>{beforeEstimate?.unknown ? '部分未知' : fmtBytes(beforeEstimate?.sum)}</dd></div><div className="detail-row"><dt>执行后新预览的整盘估算</dt><dd>{afterLoading ? '正在读取真实预览…' : afterError ? '未知（读取失败）' : fmtBytes(after?.disk.available ? after.disk.reclaimable_bytes : null)}</dd></div><div className="detail-row"><dt>执行状态</dt><dd>{lastRun.status}</dd></div><div className="detail-row"><dt>完成时间</dt><dd>{fmtTime(lastRun.finished)}</dd></div><div className="detail-row"><dt>原错误原因</dt><dd className="text-danger">{lastRun.error || '—'}</dd></div>
+         <div className="detail-row"><dt>执行前整盘可回收估算</dt><dd>{fmtCleanupBytes(before.disk.available ? before.disk.reclaimable_bytes : null)}</dd></div><div className="detail-row"><dt>执行前已确认类别估算</dt><dd>{beforeEstimate?.unknown ? '部分未知' : fmtCleanupBytes(beforeEstimate?.sum)}</dd></div><div className="detail-row"><dt>执行后新预览的整盘估算</dt><dd>{afterLoading ? '正在读取真实预览…' : afterError ? '未知（读取失败）' : fmtCleanupBytes(after?.disk.available ? after.disk.reclaimable_bytes : null)}</dd></div><div className="detail-row"><dt>执行状态</dt><dd>{lastRun.status}</dd></div><div className="detail-row"><dt>完成时间</dt><dd>{fmtTime(lastRun.finished)}</dd></div><div className="detail-row"><dt>原错误原因</dt><dd className="text-danger">{lastRun.error || '—'}</dd></div>
       </dl>{afterError && <div className="callout callout-danger">执行后预览失败：{afterError}<button type="button" className="btn btn-secondary btn-xs" disabled={afterLoading} onClick={() => void refreshAfter()}>只重读预览</button></div>}<p className="text-muted small">这里保存本次确认前与执行后实际取得的快照；不是当前重新勾选类别的合计。实际释放量请查看日志。</p>{lastRun.status !== 'success' && <div className="callout callout-warn">执行未标记 success，已成功的部分不回滚；逐项失败原原因保留在日志。</div>}</section>}
       <ConfirmDialog spec={volumeConfirm} onCancel={() => { setVolumeConfirm(null); setApproved(null) }} onConfirm={() => { setVolumeConfirm(null); if (approved) setConfirm(buildConfirm(approved.categories, approved.estimate)) }} />
       <ConfirmDialog spec={confirm} busy={runBusy} onCancel={() => { setConfirm(null); setApproved(null) }} onConfirm={() => { setConfirm(null); void doRun() }} />
