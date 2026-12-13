@@ -4,6 +4,7 @@ import (
 	"context"
 	"fmt"
 	"io"
+	"net/http"
 	"strings"
 
 	"github.com/docker/docker/client"
@@ -54,14 +55,19 @@ func isDaemonConnectivityError(err error) bool {
 // bytes are fetched by DockerMan and handed to the daemon as a docker-save tar, the
 // daemon never has to contact the registry. The returned string is the local image ID
 // produced by the load.
-func registryPullAndLoad(ctx context.Context, c *client.Client, sourceRef, platform string) (string, error) {
+func registryPullAndLoad(ctx context.Context, c *client.Client, transport http.RoundTripper, sourceRef, platform string) (string, error) {
 	tag, err := name.NewTag(sourceRef, name.WithDefaultRegistry("docker.io"))
 	if err != nil {
 		return "", fmt.Errorf("解析拉取引用失败: %w", err)
 	}
 	// Authenticate anonymously so the download never depends on the host's Docker CLI
 	// credential file (which may be absent or unparsable). Public Docker Hub images only.
+	// Reuse the registry client's transport so the download honours the configured proxy
+	// (the DockerMan container may only reach registries through that proxy).
 	opts := []remote.Option{remote.WithContext(ctx), remote.WithAuth(authn.Anonymous)}
+	if transport != nil {
+		opts = append(opts, remote.WithTransport(transport))
+	}
 	if p := strings.TrimSpace(platform); p != "" {
 		parts := strings.SplitN(p, "/", 3)
 		if len(parts) >= 2 && parts[0] != "" && parts[1] != "" {

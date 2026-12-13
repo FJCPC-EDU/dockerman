@@ -1202,7 +1202,7 @@ func (s *UpdateScanner) pullImage(ctx context.Context, raw string, emit func(str
 			// network and load it through the Docker API so the daemon never contacts the
 			// registry itself.
 			send("daemon pull failed (" + redactDaemonMessage(pullErr.Error()) + "); loading via registry download + docker load")
-			loadedID, loadErr := registryPullAndLoad(ctx, c, pullRef, pullPlatform)
+			loadedID, loadErr := registryPullAndLoad(ctx, c, registry.transport, pullRef, pullPlatform)
 			if loadErr != nil {
 				last = failPull(fmt.Errorf("%v; registry download fallback failed: %s", pullErr, redactDaemonMessage(loadErr.Error())))
 				send(last.Error())
