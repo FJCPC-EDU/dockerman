@@ -132,7 +132,8 @@ status 取值：`running|success|failure|canceled|interrupted`。
 - `GET /api/cleanup/preview` → `{disk:{...同仪表盘disk}, categories:[{value,label,default:bool,candidates:number,estimate_bytes,precise:bool,note:string,available:bool,objects:[CleanupObject]}], warning:string}`。
   `CleanupObject` = `{id,name,type,size:number|null,project,state,note}`；类别读取失败 `available:false`，未知大小为 null，不用0伪装。
   清理类别 value: `containers|dangling_images|unused_images|build_cache|networks|volumes`；volumes 默认 false。明细为预览，执行按所选类别重新检查；未使用镜像和悬空镜像可能重叠但实际回收一次。
-- `POST /api/cleanup/run` body `{categories:[string],targets:[{category:string,id:string}]}` → `{run_id:number}`。自 v0.8.21 起必须传确认清单，缺失或 null 返回 400，空数组不删除对象。仅执行与新预览的交集，按类型和 ID 去重。卷使用 Docker 卷名作为 ID。定时任务在开始时生成一次清单。
+- `POST /api/cleanup/run` body `{categories:[string],targets:[{category:string,id:string}]}` → `{run_id:number}`。必须传确认清单，缺失或 null 返回 400，空数组不删除对象。仅执行与新预览的交集，按类型和 ID 去重。卷使用 Docker 卷名作为 ID。定时任务在开始时生成一次清单。
+- 清理页体积展示只使用 MB / GB（1024 进位）：小于 1 MiB 显示 `1 MB`，1–1024 MiB 显示两位小数 MB，超过 1024 MiB 显示两位小数 GB；未知仍显示“未知”。覆盖预览总量、对象/镜像大小与执行日志/实际回收量。接口数值仍为字节。
 
 ## 通知设置
 - `GET /api/notify` → `{config:{enabled,url_masked,configured,events,pref,instance,test_mode}, results:[Result]}`

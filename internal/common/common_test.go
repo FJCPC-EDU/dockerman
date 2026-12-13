@@ -103,14 +103,19 @@ func TestClamp(t *testing.T) {
 	}
 }
 
-func TestFormatBytesUsesSharedMBAndGBDisplay(t *testing.T) {
+func TestFormatBytesUsesOnlyMBAndGBWithMinimumOneMB(t *testing.T) {
 	cases := []struct {
 		bytes int64
 		want  string
 	}{
-		{0, "0 MB"},
-		{10 * 1024, "0 MB"},
-		{119799808, "约 114.25 MB ≈ 0.11 GB"},
+		{0, "1 MB"},
+		{1, "1 MB"},
+		{bytesPerMiB - 1, "1 MB"},
+		{bytesPerMiB, "1.00 MB"},
+		{119799808, "114.25 MB"},
+		{1024 * bytesPerMiB, "1024.00 MB"},
+		{1024*bytesPerMiB + 1, "1.00 GB"},
+		{int64(1536) * bytesPerMiB, "1.50 GB"},
 		{-1, "未知"},
 	}
 	for _, tc := range cases {

@@ -2,6 +2,8 @@
 
 # DockerMan
 
+**v0.8.22** 空间清理页统一使用 MB/GB 显示：不足 1 MiB 按 1 MB，超过 1024 MiB 显示 GB，未知值不再显示成 0；清理日志同时兼容既有字节格式。GHCR 发布前增加 Go 全量测试、静态检查及注册表回退回归测试。
+
 **v0.8.21** 空间清理按确认清单逐项复核，按对象 ID 去重计数。预览后新增或已被引用的镜像不会纳入本次清理。面板容量与清理日志统一显示 MB 和 GB，容器页增加可写层大小。
 
 **v0.8.20** Docker 客户端现在按 Docker CLI 的方式把 `/run/docker-cli/config.json` 里的 `HttpHeaders` 作为 Engine API 请求头带上（值不落日志、不暴露）。飞牛（fnOS）把镜像加速的鉴权头 `X-Meta-Sign` / `X-Meta-Token` 放在这里，之前 DockerMan 未转发导致未指定源的 `docker.io` 拉取被 mirror 拒绝并顺位回退到 registry-1.docker.io 超时；现在未指定源的 Docker Hub 引用会真正走飞牛镜像加速。只有 mirror 真实连接失败才回退容器侧下载；日志会记录 mirror 列表与耗时。修复诊断把 `HttpHeaders` 误判为 malformed 的类型错误。
