@@ -2,6 +2,8 @@
 
 # DockerMan
 
+**v0.8.16** 拉取回退修复：当 daemon 自身网络拉不到镜像（典型为 Docker Hub 在 daemon 侧超时，而 DockerMan 主机的网络可达该注册表）且本机 identity 解析成功时，DockerMan 改用自身网络下载镜像，再经 Docker Engine `ImageLoad` 以 `docker save` tar 灌入 daemon，daemon 全程无需直连注册表。仅在 transport 类错误（超时/拒绝连接/域名解析失败等）时触发，注册表明确拒绝（tag 不存在、鉴权失败）不触发；导入后仍按 config digest 校验身份并维持原有回滚备份语义。
+
 **v0.8.15** 镜像拉取诊断增强：向任务流追加非敏感的 daemon 侧事实——镜像加速地址（仅主机名）、registry index、架构、是否配置 HTTP 代理、CLI 凭据文件结构（仅 registry 主机与自定义 header 的键名，绝不记录令牌/取值），以及每条拉取来源的 identity 解析结果与失败错误的真实目标主机（`daemon-error-host`）。便于定位「daemon 实际访问了哪个 registry / mirror、失败在哪一跳」，不改变任何拉取行为。
 
 **v0.8.14** 巡检修复：镜像扫描状态的 `tracked` 指针改为深复制，调用方修改快照不再污染后台状态；Compose 保存和还原统一使用独占随机临时文件、写入同步后原子替换，保留同名旧临时路径与文件权限；前端自测归一化 CRLF，并允许通过 `DOCKERMAN_PLAYWRIGHT_MODULE` 指定已有 Playwright 安装，支持独立 worktree 复现。

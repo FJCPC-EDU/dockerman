@@ -1190,10 +1190,25 @@ func (s *UpdateScanner) pullImage(ctx context.Context, raw string, emit func(str
 			}
 			return pullErr
 		}
-		if err := streamScannerPull(ctx, c, pullRef, pullPlatform, pullCap, send); err != nil {
-			last = failPull(err)
-			send(last.Error())
-			continue
+		if pullErr := streamScannerPull(ctx, c, pullRef, pullPlatform, pullCap, send); pullErr != nil {
+			if identity.imageID == "" || !isDaemonConnectivityError(pullErr) {
+				last = failPull(pullErr)
+				send(last.Error())
+				continue
+			}
+			// The daemon could not reach any registry or mirror on its own network (for
+			// example a Docker Hub pull that times out inside the daemon while the DockerMan
+			// host can still resolve and download the same image). Fetch it with DockerMan's
+			// network and load it through the Docker API so the daemon never contacts the
+			// registry itself.
+			send("daemon pull failed (" + redactDaemonMessage(pullErr.Error()) + "); loading via registry download + docker load")
+			loadedID, loadErr := registryPullAndLoad(ctx, c, pullRef, pullPlatform)
+			if loadErr != nil {
+				last = failPull(fmt.Errorf("%v; registry download fallback failed: %s", pullErr, redactDaemonMessage(loadErr.Error())))
+				send(last.Error())
+				continue
+			}
+			send(fmt.Sprintf("registry-download-load ref=%q platform=%q loaded-image=%s", pullRef, pullPlatform, loadedID))
 		}
 		pulled, _, err := c.ImageInspectWithRaw(ctx, pullRef)
 		if err != nil {
