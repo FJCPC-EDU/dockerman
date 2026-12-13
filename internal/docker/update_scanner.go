@@ -995,19 +995,71 @@ func redactDaemonMessage(value string) string {
 	return value
 }
 
-func verifyPulledIdentity(pulled types.ImageInspect, expected registryIdentity) error {
-	if !validSHA256(pulled.ID) || pulled.ID != expected.imageID {
-		return errors.New("pulled config ID differs from registry metadata")
+// verifyPulledIdentity compares a local image produced by a pull/load against the
+// strongest identity evidence available. A verified upstream config digest is the
+// strict check; when only a manifest digest or the pull result's own repository
+// digest is available, those are used instead of rejecting the pull outright.
+func verifyPulledIdentity(pulled types.ImageInspect, identity registryIdentity, expectedConfig string, pinned bool, pullRef, originalRef string) error {
+	if !validSHA256(pulled.ID) {
+		return errors.New("pulled image ID is not a valid sha256 digest")
 	}
-	if expected.manifestDigest != "" && len(pulled.RepoDigests) > 0 {
+	configDigest := identity.imageID
+	if configDigest == "" {
+		configDigest = expectedConfig
+	}
+	if configDigest != "" {
+		if pulled.ID != configDigest {
+			return errors.New("pulled config ID differs from registry metadata")
+		}
+		if identity.manifestDigest != "" && len(pulled.RepoDigests) > 0 {
+			for _, digest := range pulled.RepoDigests {
+				if strings.HasSuffix(digest, "@"+identity.manifestDigest) {
+					return nil
+				}
+			}
+			return errors.New("pulled repository digest differs from registry metadata")
+		}
+		return nil
+	}
+	if identity.manifestDigest != "" {
 		for _, digest := range pulled.RepoDigests {
-			if strings.HasSuffix(digest, "@"+expected.manifestDigest) {
+			if strings.HasSuffix(digest, "@"+identity.manifestDigest) {
 				return nil
 			}
 		}
-		return errors.New("pulled repository digest differs from registry metadata")
+		return errors.New("pulled repository digest differs from registry manifest digest")
 	}
-	return nil
+	// A digest-pinned pull already asks the daemon for that exact manifest, so a valid
+	// local image ID is sufficient evidence when no digest record survives the load.
+	if pinned {
+		return nil
+	}
+	repositories := []string{}
+	for _, raw := range []string{pullRef, originalRef} {
+		if name := imageRepositoryName(raw); name != "" {
+			repositories = append(repositories, name)
+		}
+	}
+	for _, entry := range pulled.RepoDigests {
+		repo, digest, found := strings.Cut(entry, "@")
+		if !found || !validSHA256(digest) {
+			continue
+		}
+		for _, want := range repositories {
+			if strings.EqualFold(repo, want) {
+				return nil
+			}
+		}
+	}
+	return errors.New("pulled image has no verifiable repository digest")
+}
+
+func imageRepositoryName(raw string) string {
+	ref, err := normalizeImageReference(raw)
+	if err != nil {
+		return ""
+	}
+	return ref.domain + "/" + ref.repository
 }
 
 func removeTemporaryImageTag(ctx context.Context, c *client.Client, ref string) {
@@ -1150,10 +1202,12 @@ func (s *UpdateScanner) pullImage(ctx context.Context, raw string, emit func(str
 			continue
 		}
 		pullRoute := daemonPullRoute(ref, route, daemonMirrors)
-		if identity.imageID == "" && !ref.pinned {
-			last = errors.New("registry config identity is unavailable; original tag was preserved")
-			send(last.Error())
-			continue
+		if identity.imageID == "" {
+			if identity.manifestDigest != "" {
+				send("registry config identity unavailable; will verify the daemon pull against the registry manifest digest")
+			} else {
+				send("registry config identity unavailable; proceeding with the daemon pull and will verify the repository digest from the pull result")
+			}
 		}
 		pullRef := pullRoute.pullRef()
 		backupRef, previousID := "", ""
@@ -1191,7 +1245,7 @@ func (s *UpdateScanner) pullImage(ctx context.Context, raw string, emit func(str
 			return pullErr
 		}
 		if pullErr := streamScannerPull(ctx, c, pullRef, pullPlatform, pullCap, send); pullErr != nil {
-			if identity.imageID == "" || !isDaemonConnectivityError(pullErr) {
+			if !isDaemonConnectivityError(pullErr) {
 				last = failPull(pullErr)
 				send(last.Error())
 				continue
@@ -1202,13 +1256,24 @@ func (s *UpdateScanner) pullImage(ctx context.Context, raw string, emit func(str
 			// network and load it through the Docker API so the daemon never contacts the
 			// registry itself.
 			send("daemon pull failed (" + redactDaemonMessage(pullErr.Error()) + "); loading via registry download + docker load")
-			loadedID, loadErr := registryPullAndLoad(ctx, c, registry.transport, pullRef, pullPlatform)
+			loaded, loadErr := registryPullAndLoad(ctx, c, registry.transport, pullRef, pullPlatform)
 			if loadErr != nil {
 				last = failPull(fmt.Errorf("%v; registry download fallback failed: %s", pullErr, redactDaemonMessage(loadErr.Error())))
 				send(last.Error())
 				continue
 			}
-			send(fmt.Sprintf("registry-download-load ref=%q platform=%q loaded-image=%s", pullRef, pullPlatform, loadedID))
+			// The downloaded image carries the authoritative remote digests, so record
+			// them as the expected identity when registry metadata was unavailable.
+			if identity.imageID == "" && loaded.ConfigDigest != "" {
+				identity.imageID = loaded.ConfigDigest
+			}
+			if identity.manifestDigest == "" && loaded.ManifestDigest != "" {
+				identity.manifestDigest = loaded.ManifestDigest
+			}
+			if expected == "" {
+				expected = identity.imageID
+			}
+			send(fmt.Sprintf("registry-download-load ref=%q platform=%q loaded-image=%s config-digest=%s", pullRef, pullPlatform, loaded.ID, loaded.ConfigDigest))
 		}
 		pulled, _, err := c.ImageInspectWithRaw(ctx, pullRef)
 		if err != nil {
@@ -1216,12 +1281,10 @@ func (s *UpdateScanner) pullImage(ctx context.Context, raw string, emit func(str
 			send(last.Error())
 			continue
 		}
-		if identity.imageID != "" {
-			if err := verifyPulledIdentity(pulled, identity); err != nil {
-				last = failPull(errors.New(err.Error() + "; original tag was restored"))
-				send(last.Error())
-				continue
-			}
+		if err := verifyPulledIdentity(pulled, identity, expected, ref.pinned, pullRef, ref.ref); err != nil {
+			last = failPull(errors.New(err.Error() + "; original tag was restored"))
+			send(last.Error())
+			continue
 		}
 		if expected != "" && pulled.ID != expected {
 			last = failPull(errors.New("pulled config ID differs from registry metadata; original tag was restored"))

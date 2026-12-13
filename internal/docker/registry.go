@@ -721,24 +721,26 @@ func (s *registrySession) manifest(ctx context.Context, selector string, platfor
 	case ociManifest, dockerManifest:
 		d := doc.Config
 		if !validSHA256(d.Digest) || d.Size < 1 || d.Size > registryBodyLimit || (d.MediaType != ociConfig && d.MediaType != dockerConfig) {
-			return registryIdentity{}, errors.New("invalid registry config descriptor")
+			return registryIdentity{manifestDigest: manifestDigest}, errors.New("invalid registry config descriptor")
 		}
 		config, configHeaders, err := s.get(ctx, "blobs", d.Digest)
 		if err != nil {
-			return registryIdentity{}, err
+			// The manifest digest is already verified, so keep it as the fallback
+			// evidence for a pull even when the config blob cannot be fetched.
+			return registryIdentity{manifestDigest: manifestDigest}, err
 		}
 		if _, err := verifyRegistryDocument(config, configHeaders, d.Digest, d.Size); err != nil {
-			return registryIdentity{}, err
+			return registryIdentity{manifestDigest: manifestDigest}, err
 		}
 		var actualPlatform registryPlatform
 		if json.Unmarshal(config, &actualPlatform) != nil {
-			return registryIdentity{}, errors.New("invalid registry config JSON")
+			return registryIdentity{manifestDigest: manifestDigest}, errors.New("invalid registry config JSON")
 		}
 		if depth > 0 && actualPlatform.Architecture == "arm" && actualPlatform.Variant == "" {
 			actualPlatform.Variant = platform.Variant // OCI config variant is optional; the selected index descriptor already verified it.
 		}
 		if !platform.matches(actualPlatform) {
-			return registryIdentity{}, errors.New("registry config platform differs from Docker Engine")
+			return registryIdentity{manifestDigest: manifestDigest}, errors.New("registry config platform differs from Docker Engine")
 		}
 		return registryIdentity{imageID: d.Digest, manifestDigest: manifestDigest}, nil
 	default:

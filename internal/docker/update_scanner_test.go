@@ -643,7 +643,7 @@ func TestScannerMirrorPullOrderConfigVerificationAndRetag(t *testing.T) {
 	}
 	first, second := mirror(), mirror()
 	firstRoute, secondRoute := registryTestRoute(t, first), registryTestRoute(t, second)
-	for _, mode := range []string{"success-after-first-failure", "config-mismatch", "repo-digest-mismatch", "unknown-daemon-result", "pinned-no-retag", "bounded-progress", "progress-too-large", "old-configured-container", "old-container-summary-id", "ambiguous-container-summary-ids", "summary-id-inspect-failed"} {
+	for _, mode := range []string{"success-after-first-failure", "config-mismatch", "repo-digest-mismatch", "unknown-daemon-result", "unknown-daemon-result-repo-digest", "pinned-no-retag", "bounded-progress", "progress-too-large", "old-configured-container", "old-container-summary-id", "ambiguous-container-summary-ids", "summary-id-inspect-failed"} {
 		t.Run(mode, func(t *testing.T) {
 			f, m := newScannerDocker(t)
 			f.mu.Lock()
@@ -660,6 +660,9 @@ func TestScannerMirrorPullOrderConfigVerificationAndRetag(t *testing.T) {
 				f.pullRepoDigests = []string{"docker.io/library/alpine@sha256:" + strings.Repeat("c", 64)}
 			case "unknown-daemon-result":
 				f.pullIDs["docker.io"], f.pullErrors["docker.io"] = img.configID, ""
+			case "unknown-daemon-result-repo-digest":
+				f.pullIDs["docker.io"], f.pullErrors["docker.io"] = img.configID, ""
+				f.pullRepoDigests = []string{"docker.io/library/alpine@sha256:" + strings.Repeat("d", 64)}
 			case "pinned-no-retag":
 				raw = "alpine@" + img.digest
 				f.pullIDs["docker.io"], f.pullErrors["docker.io"] = img.configID, ""
@@ -689,7 +692,7 @@ func TestScannerMirrorPullOrderConfigVerificationAndRetag(t *testing.T) {
 			db := newScannerDB(t)
 			s := NewUpdateScanner(m, db)
 			setScannerMirrors(t, s, first.URL, second.URL)
-			if mode == "unknown-daemon-result" || mode == "pinned-no-retag" {
+			if mode == "unknown-daemon-result" || mode == "unknown-daemon-result-repo-digest" || mode == "pinned-no-retag" {
 				if err := s.SaveRegistrySettings(context.Background(), RegistrySettings{ProxyURL: scannerOfflineProxy(t)}); err != nil {
 					t.Fatal(err)
 				}
@@ -701,8 +704,13 @@ func TestScannerMirrorPullOrderConfigVerificationAndRetag(t *testing.T) {
 			originalID := f.inspects["docker.io/library/alpine:latest"].ID
 			f.mu.Unlock()
 			if mode == "config-mismatch" || mode == "repo-digest-mismatch" || mode == "progress-too-large" || mode == "unknown-daemon-result" {
-				if err == nil || len(tags) != 0 || originalID != oldID {
-					t.Fatalf("failed verification changed original tag: err=%v tags=%v", err, tags)
+				if err == nil || originalID != oldID {
+					t.Fatalf("failed verification changed original tag: err=%v original=%s", err, originalID)
+				}
+				for _, tag := range tags {
+					if !strings.HasSuffix(tag, "="+oldID) {
+						t.Fatalf("failed verification wrote a new image to the original repo: tags=%v", tags)
+					}
 				}
 				return
 			}
@@ -715,7 +723,7 @@ func TestScannerMirrorPullOrderConfigVerificationAndRetag(t *testing.T) {
 				if len(tags) != 0 || len(pulls) != 1 || !strings.HasPrefix(pulls[0], "docker.io/") {
 					t.Fatalf("digest pin was routed/retagged pulls=%v tags=%v", pulls, tags)
 				}
-			} else if mode != "unknown-daemon-result" {
+			} else if mode != "unknown-daemon-result" && mode != "unknown-daemon-result-repo-digest" {
 				if len(pulls) != 2 || !strings.HasPrefix(pulls[0], firstRoute.base.Host+"/") || !strings.HasPrefix(pulls[1], secondRoute.base.Host+"/") || len(tags) != 1 || tags[0] != key+"="+img.configID {
 					t.Fatalf("wrong route order/original tag pulls=%v tags=%v", pulls, tags)
 				}
@@ -724,7 +732,7 @@ func TestScannerMirrorPullOrderConfigVerificationAndRetag(t *testing.T) {
 				}
 			}
 			got := scannerResult(t, s.State(), key)
-			if mode == "unknown-daemon-result" {
+			if mode == "unknown-daemon-result" || mode == "unknown-daemon-result-repo-digest" {
 				if got.Status != "unknown" || got.UpdateAvailable != nil || got.ImageID != img.configID || got.RemoteImageID != "" {
 					t.Fatal("unknown metadata fabricated current", got)
 				}
@@ -777,6 +785,38 @@ func TestScannerUsesDaemonDockerHubMirrorForPull(t *testing.T) {
 	defer f.mu.Unlock()
 	if len(f.pulls) != 1 || f.pulls[0] != "docker.io/linzixuanzz/daidai-panel:latest" {
 		t.Fatalf("daemon pull did not request the published Docker Hub tag: got %v", f.pulls)
+	}
+}
+
+// When the registry manifest is readable but its config blob is not, the verified
+// manifest digest is still usable evidence: the daemon pull is accepted as long as
+// its repository digest matches that manifest, instead of rejecting the tag outright.
+func TestScannerVerifiesPullByManifestDigestWhenConfigUnavailable(t *testing.T) {
+	platform, _ := engineRegistryPlatform("linux", "amd64")
+	img := makeRegistryTestImage(t, platform, "manifest-only")
+	metadata := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if strings.Contains(r.URL.Path, "/blobs/") {
+			http.Error(w, "config blob unavailable", http.StatusBadGateway)
+			return
+		}
+		writeRegistryTestBody(w, ociManifest, img.manifest)
+	}))
+	defer metadata.Close()
+	f, manager := newScannerDocker(t)
+	f.daemonMirrors = []string{"https://fnos-mirror.example"}
+	f.pullIDs["docker.io"] = img.configID
+	f.pullRepoDigests = []string{"docker.io/library/manifest-only@" + img.digest}
+	s := NewUpdateScanner(manager, newScannerDB(t))
+	setScannerMirrors(t, s, metadata.URL)
+	var logs []string
+	if err := s.PullImageSingle(context.Background(), "docker.io/library/manifest-only:latest", func(line string) { logs = append(logs, line) }); err != nil {
+		t.Fatalf("manifest-digest verification should accept the pull: %v logs=%v", err, logs)
+	}
+	f.mu.Lock()
+	pulls := append([]string{}, f.pulls...)
+	f.mu.Unlock()
+	if len(pulls) != 1 || pulls[0] != "docker.io/library/manifest-only:latest" {
+		t.Fatalf("manifest-only pull did not reach the daemon for the published tag: %v", pulls)
 	}
 }
 

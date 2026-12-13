@@ -2,6 +2,8 @@
 
 # DockerMan
 
+**v0.8.19** 镜像 identity 解析改为可降级：注册表仅能取到 manifest digest、或 config 摘要无法取得时，不再直接判定「registry config identity is unavailable」并跳过拉取，而是继续按原 tag 拉取，再用 manifest digest / 拉取结果 RepoDigest / config digest 逐层校验身份；daemon 网络仍不通时保留 v0.8.16 起的容器侧「下载 + docker load」回退。修复「镜像其实拉得动、却被 identity 预检拦下」的问题。
+
 **v0.8.18** 拉取回退增加重试：容器侧「下载 + docker load」整体重试最多 3 次（退避 2s/4s）。镜像仓库边缘偶发在清单或层传输中途断开（表现为 EOF / 导入时 unexpected EOF），重试可自愈，避免单次抖动导致整次拉取失败。
 
 **v0.8.17** 修正 v0.8.16 拉取回退的网络路径：容器侧下载改用面板注册表客户端同一套 transport（与手动扫描一致，遵守面板代理/NoProxy 设置），不再受进程环境里失效的 HTTP(S)_PROXY 影响；解决 daemon 直连超时、回退下载又因环境代理而 dial 超时的问题。

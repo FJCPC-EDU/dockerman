@@ -46,6 +46,16 @@ func isDaemonConnectivityError(err error) bool {
 	return false
 }
 
+// loadedImage carries the local Docker image ID produced by an ImageLoad plus the
+// authoritative remote config and manifest digests read from the downloaded image.
+// The digests let callers verify the load even when registry metadata lookups are
+// unavailable.
+type loadedImage struct {
+	ID             string
+	ConfigDigest   string
+	ManifestDigest string
+}
+
 // registryPullAndLoad downloads sourceRef (a fully-qualified tagged reference) using
 // DockerMan's own network egress, then streams it into the Docker daemon through the
 // Docker Engine ImageLoad API.
@@ -60,10 +70,10 @@ func isDaemonConnectivityError(err error) bool {
 // Registry edges occasionally drop a connection mid-transfer (an EOF on the manifest
 // fetch or on a layer while streaming the tar), so the whole download+load is retried a
 // few times before giving up.
-func registryPullAndLoad(ctx context.Context, c *client.Client, transport http.RoundTripper, sourceRef, platform string) (string, error) {
+func registryPullAndLoad(ctx context.Context, c *client.Client, transport http.RoundTripper, sourceRef, platform string) (loadedImage, error) {
 	tag, err := name.NewTag(sourceRef, name.WithDefaultRegistry("docker.io"))
 	if err != nil {
-		return "", fmt.Errorf("解析拉取引用失败: %w", err)
+		return loadedImage{}, fmt.Errorf("解析拉取引用失败: %w", err)
 	}
 	opts := []remote.Option{remote.WithContext(ctx), remote.WithAuth(authn.Anonymous)}
 	if transport != nil {
@@ -83,25 +93,33 @@ func registryPullAndLoad(ctx context.Context, c *client.Client, transport http.R
 			select {
 			case <-ctx.Done():
 				if lastErr != nil {
-					return "", lastErr
+					return loadedImage{}, lastErr
 				}
-				return "", ctx.Err()
+				return loadedImage{}, ctx.Err()
 			case <-time.After(time.Duration(attempt) * 2 * time.Second):
 			}
 		}
-		id, loadErr := registryPullAndLoadOnce(ctx, c, tag, sourceRef, opts)
+		loaded, loadErr := registryPullAndLoadOnce(ctx, c, tag, sourceRef, opts)
 		if loadErr == nil {
-			return id, nil
+			return loaded, nil
 		}
 		lastErr = loadErr
 	}
-	return "", lastErr
+	return loadedImage{}, lastErr
 }
 
-func registryPullAndLoadOnce(ctx context.Context, c *client.Client, tag name.Tag, sourceRef string, opts []remote.Option) (string, error) {
+func registryPullAndLoadOnce(ctx context.Context, c *client.Client, tag name.Tag, sourceRef string, opts []remote.Option) (loadedImage, error) {
 	img, err := remote.Image(tag, opts...)
 	if err != nil {
-		return "", fmt.Errorf("从注册表下载镜像失败: %w", err)
+		return loadedImage{}, fmt.Errorf("从注册表下载镜像失败: %w", err)
+	}
+	configDigest, configErr := img.ConfigName()
+	manifestDigest, manifestErr := img.Digest()
+	if configErr != nil {
+		return loadedImage{}, fmt.Errorf("读取镜像配置摘要失败: %w", configErr)
+	}
+	if manifestErr != nil {
+		return loadedImage{}, fmt.Errorf("读取镜像清单摘要失败: %w", manifestErr)
 	}
 	pr, pw := io.Pipe()
 	go func() {
@@ -110,15 +128,15 @@ func registryPullAndLoadOnce(ctx context.Context, c *client.Client, tag name.Tag
 	resp, err := c.ImageLoad(ctx, pr, true)
 	if err != nil {
 		pr.CloseWithError(err)
-		return "", fmt.Errorf("导入镜像到 daemon 失败: %w", err)
+		return loadedImage{}, fmt.Errorf("导入镜像到 daemon 失败: %w", err)
 	}
 	defer resp.Body.Close()
 	if _, err := io.Copy(io.Discard, resp.Body); err != nil {
-		return "", fmt.Errorf("读取 daemon 导入响应失败: %w", err)
+		return loadedImage{}, fmt.Errorf("读取 daemon 导入响应失败: %w", err)
 	}
 	inspected, _, err := c.ImageInspectWithRaw(ctx, sourceRef)
 	if err != nil {
-		return "", fmt.Errorf("导入后校验镜像失败: %w", err)
+		return loadedImage{}, fmt.Errorf("导入后校验镜像失败: %w", err)
 	}
-	return inspected.ID, nil
+	return loadedImage{ID: inspected.ID, ConfigDigest: configDigest.String(), ManifestDigest: manifestDigest.String()}, nil
 }
