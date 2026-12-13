@@ -6,6 +6,7 @@ import (
 	"io"
 	"net/http"
 	"strings"
+	"time"
 
 	"github.com/docker/docker/client"
 	"github.com/google/go-containerregistry/pkg/authn"
@@ -55,15 +56,15 @@ func isDaemonConnectivityError(err error) bool {
 // bytes are fetched by DockerMan and handed to the daemon as a docker-save tar, the
 // daemon never has to contact the registry. The returned string is the local image ID
 // produced by the load.
+//
+// Registry edges occasionally drop a connection mid-transfer (an EOF on the manifest
+// fetch or on a layer while streaming the tar), so the whole download+load is retried a
+// few times before giving up.
 func registryPullAndLoad(ctx context.Context, c *client.Client, transport http.RoundTripper, sourceRef, platform string) (string, error) {
 	tag, err := name.NewTag(sourceRef, name.WithDefaultRegistry("docker.io"))
 	if err != nil {
 		return "", fmt.Errorf("解析拉取引用失败: %w", err)
 	}
-	// Authenticate anonymously so the download never depends on the host's Docker CLI
-	// credential file (which may be absent or unparsable). Public Docker Hub images only.
-	// Reuse the registry client's transport so the download honours the configured proxy
-	// (the DockerMan container may only reach registries through that proxy).
 	opts := []remote.Option{remote.WithContext(ctx), remote.WithAuth(authn.Anonymous)}
 	if transport != nil {
 		opts = append(opts, remote.WithTransport(transport))
@@ -74,6 +75,30 @@ func registryPullAndLoad(ctx context.Context, c *client.Client, transport http.R
 			opts = append(opts, remote.WithPlatform(v1.Platform{OS: parts[0], Architecture: parts[1]}))
 		}
 	}
+
+	const attempts = 3
+	var lastErr error
+	for attempt := 0; attempt < attempts; attempt++ {
+		if attempt > 0 {
+			select {
+			case <-ctx.Done():
+				if lastErr != nil {
+					return "", lastErr
+				}
+				return "", ctx.Err()
+			case <-time.After(time.Duration(attempt) * 2 * time.Second):
+			}
+		}
+		id, loadErr := registryPullAndLoadOnce(ctx, c, tag, sourceRef, opts)
+		if loadErr == nil {
+			return id, nil
+		}
+		lastErr = loadErr
+	}
+	return "", lastErr
+}
+
+func registryPullAndLoadOnce(ctx context.Context, c *client.Client, tag name.Tag, sourceRef string, opts []remote.Option) (string, error) {
 	img, err := remote.Image(tag, opts...)
 	if err != nil {
 		return "", fmt.Errorf("从注册表下载镜像失败: %w", err)

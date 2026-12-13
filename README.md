@@ -2,6 +2,8 @@
 
 # DockerMan
 
+**v0.8.18** 拉取回退增加重试：容器侧「下载 + docker load」整体重试最多 3 次（退避 2s/4s）。镜像仓库边缘偶发在清单或层传输中途断开（表现为 EOF / 导入时 unexpected EOF），重试可自愈，避免单次抖动导致整次拉取失败。
+
 **v0.8.17** 修正 v0.8.16 拉取回退的网络路径：容器侧下载改用面板注册表客户端同一套 transport（与手动扫描一致，遵守面板代理/NoProxy 设置），不再受进程环境里失效的 HTTP(S)_PROXY 影响；解决 daemon 直连超时、回退下载又因环境代理而 dial 超时的问题。
 
 **v0.8.16** 拉取回退修复：当 daemon 自身网络拉不到镜像（典型为 Docker Hub 在 daemon 侧超时，而 DockerMan 主机的网络可达该注册表）且本机 identity 解析成功时，DockerMan 改用自身网络下载镜像，再经 Docker Engine `ImageLoad` 以 `docker save` tar 灌入 daemon，daemon 全程无需直连注册表。仅在 transport 类错误（超时/拒绝连接/域名解析失败等）时触发，注册表明确拒绝（tag 不存在、鉴权失败）不触发；导入后仍按 config digest 校验身份并维持原有回滚备份语义。
