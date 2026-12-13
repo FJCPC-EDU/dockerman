@@ -33,7 +33,14 @@ func New() *Manager {
 		host = "unix:///var/run/docker.sock"
 	}
 	m := &Manager{host: host, events: []EventRow{}}
-	cli, err := client.NewClientWithOpts(client.FromEnv, client.WithAPIVersionNegotiation())
+	opts := []client.Opt{client.FromEnv, client.WithAPIVersionNegotiation()}
+	if headers := dockerCLIHTTPHeaders(); len(headers) > 0 {
+		// Match the Docker CLI: config.json HttpHeaders accompany Engine API calls.
+		// fnOS uses these headers to authorize its docker.io registry mirror.
+		opts = append(opts, client.WithHTTPHeaders(headers))
+		log.Printf("docker client: applying %d Docker CLI HttpHeaders (values hidden)", len(headers))
+	}
+	cli, err := client.NewClientWithOpts(opts...)
 	if err != nil {
 		log.Printf("docker client init: %v", err)
 		return m

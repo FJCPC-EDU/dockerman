@@ -1168,6 +1168,7 @@ func (s *UpdateScanner) pullImage(ctx context.Context, raw string, emit func(str
 	pullDiag := []string{
 		"daemon-info " + daemonPullDiag(info, daemonMirrors),
 		"docker-config " + dockerConfigDiag(),
+		fmt.Sprintf("docker-api-http-header-keys=%v", dockerCLIHTTPHeaderKeys()),
 	}
 	routes := registryRoutes(ref, settings)
 	if single && len(routes) > 1 {
@@ -1237,6 +1238,9 @@ func (s *UpdateScanner) pullImage(ctx context.Context, raw string, emit func(str
 			pullPlatform = platform.pullPlatform()
 		}
 		pullCap := 20 * time.Minute
+		if ref.domain == "docker.io" && len(daemonMirrors) > 0 && pullRoute.original {
+			send(fmt.Sprintf("docker.io ref will be pulled through the daemon's configured registry mirrors (in order): %s", strings.Join(daemonMirrors, ", ")))
+		}
 		send(fmt.Sprintf("Docker Engine API ImagePull ref=%q platform=%q context-cap=%s registry-auth=daemon-default", pullRef, pullPlatform, pullCap))
 		failPull := func(pullErr error) error {
 			if restoreErr := cleanupBackup(true); restoreErr != nil {
@@ -1244,6 +1248,7 @@ func (s *UpdateScanner) pullImage(ctx context.Context, raw string, emit func(str
 			}
 			return pullErr
 		}
+		pullStarted := time.Now()
 		if pullErr := streamScannerPull(ctx, c, pullRef, pullPlatform, pullCap, send); pullErr != nil {
 			if !isDaemonConnectivityError(pullErr) {
 				last = failPull(pullErr)
@@ -1267,6 +1272,7 @@ func (s *UpdateScanner) pullImage(ctx context.Context, raw string, emit func(str
 			if identity.imageID == "" && loaded.ConfigDigest != "" {
 				identity.imageID = loaded.ConfigDigest
 			}
+			send(fmt.Sprintf("daemon pull exceeded the mirror path (%s); registry download fallback completed", time.Since(pullStarted).Round(time.Millisecond)))
 			if identity.manifestDigest == "" && loaded.ManifestDigest != "" {
 				identity.manifestDigest = loaded.ManifestDigest
 			}
@@ -1274,6 +1280,8 @@ func (s *UpdateScanner) pullImage(ctx context.Context, raw string, emit func(str
 				expected = identity.imageID
 			}
 			send(fmt.Sprintf("registry-download-load ref=%q platform=%q loaded-image=%s config-digest=%s", pullRef, pullPlatform, loaded.ID, loaded.ConfigDigest))
+		} else {
+			send(fmt.Sprintf("daemon pull succeeded in %s (registry mirrors applied per daemon config)", time.Since(pullStarted).Round(time.Millisecond)))
 		}
 		pulled, _, err := c.ImageInspectWithRaw(ctx, pullRef)
 		if err != nil {

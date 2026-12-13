@@ -2,6 +2,8 @@
 
 # DockerMan
 
+**v0.8.20** Docker 客户端现在按 Docker CLI 的方式把 `/run/docker-cli/config.json` 里的 `HttpHeaders` 作为 Engine API 请求头带上（值不落日志、不暴露）。飞牛（fnOS）把镜像加速的鉴权头 `X-Meta-Sign` / `X-Meta-Token` 放在这里，之前 DockerMan 未转发导致未指定源的 `docker.io` 拉取被 mirror 拒绝并顺位回退到 registry-1.docker.io 超时；现在未指定源的 Docker Hub 引用会真正走飞牛镜像加速。只有 mirror 真实连接失败才回退容器侧下载；日志会记录 mirror 列表与耗时。修复诊断把 `HttpHeaders` 误判为 malformed 的类型错误。
+
 **v0.8.19** 镜像 identity 解析改为可降级：注册表仅能取到 manifest digest、或 config 摘要无法取得时，不再直接判定「registry config identity is unavailable」并跳过拉取，而是继续按原 tag 拉取，再用 manifest digest / 拉取结果 RepoDigest / config digest 逐层校验身份；daemon 网络仍不通时保留 v0.8.16 起的容器侧「下载 + docker load」回退。修复「镜像其实拉得动、却被 identity 预检拦下」的问题。
 
 **v0.8.18** 拉取回退增加重试：容器侧「下载 + docker load」整体重试最多 3 次（退避 2s/4s）。镜像仓库边缘偶发在清单或层传输中途断开（表现为 EOF / 导入时 unexpected EOF），重试可自愈，避免单次抖动导致整次拉取失败。

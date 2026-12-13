@@ -66,7 +66,7 @@ func TestDockerConfigDiagReportsHeaderKeysNotValues(t *testing.T) {
 	dir := t.TempDir()
 	cfg := `{
 		"auths": {"https://a.mirror.example": {"auth": "SECRET_TOKEN"}},
-		"HttpHeaders": {"X-Meta-Sign": ["SECRET_SIGN"]},
+		"HttpHeaders": {"X-Meta-Sign": "SECRET_SIGN"},
 		"credsStore": "desktop"
 	}`
 	if err := os.WriteFile(filepath.Join(dir, "config.json"), []byte(cfg), 0o600); err != nil {

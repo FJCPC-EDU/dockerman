@@ -1,7 +1,6 @@
 package docker
 
 import (
-	"encoding/json"
 	"fmt"
 	"os"
 	"path/filepath"
@@ -88,13 +87,8 @@ func dockerConfigDiag() string {
 	if err != nil {
 		return "unreadable (" + errorHost(err.Error()) + path + ")"
 	}
-	var doc struct {
-		Auths       map[string]json.RawMessage `json:"auths"`
-		CredsStore  string                     `json:"credsStore"`
-		CredHelpers map[string]string          `json:"credHelpers"`
-		HttpHeaders map[string][]string        `json:"HttpHeaders"`
-	}
-	if err := json.Unmarshal(raw, &doc); err != nil {
+	doc, err := parseDockerCLIConfig(raw)
+	if err != nil {
 		return "malformed json"
 	}
 	authHosts := make([]string, 0, len(doc.Auths))
@@ -105,8 +99,8 @@ func dockerConfigDiag() string {
 	for host := range doc.CredHelpers {
 		helperHosts = append(helperHosts, hostOnly(host))
 	}
-	headerKeys := make([]string, 0, len(doc.HttpHeaders))
-	for key := range doc.HttpHeaders {
+	headerKeys := make([]string, 0, len(doc.HTTPHeaders))
+	for key := range doc.HTTPHeaders {
 		headerKeys = append(headerKeys, key)
 	}
 	return fmt.Sprintf(
