@@ -66,6 +66,11 @@ export default function Images() {
   const [deleteBusy, setDeleteBusy] = useState(false)
   const [lastDelete, setLastDelete] = useState<ImageDeleteResp | null>(null)
 
+  function refreshImages() {
+    list.reload()
+    updates.reload()
+  }
+
   async function scanUpdates() {
     if (scanRunning) return
     setScanBusy(true)
@@ -135,7 +140,7 @@ export default function Images() {
         ? `?force=1&expected_image_id=${encodeURIComponent(target.id)}`
         : ''
       const r = await api.del<ImageDeleteResp>(`/api/images/${seg(byTag || target.id)}${query}`)
-      setLastDelete(r); setConfirm(null); setConfirmTarget(null); setConfirmTag(null); list.reload()
+      setLastDelete(r); setConfirm(null); setConfirmTarget(null); setConfirmTag(null); refreshImages()
       notify(r.error ? `删除返回错误：${r.error}；逐项结果保留在下方` : '删除完成，逐项结果见下方', r.error ? 'error' : 'success')
     } catch (e) { notify(e instanceof Error ? e.message : '删除失败', 'error') }
     finally { setDeleteBusy(false) }
@@ -166,7 +171,7 @@ export default function Images() {
     <div className="page-body images-page">
       <div className="page-head">
         <div><h1>镜像</h1><p className="text-muted">{list.loading && !list.data ? '正在读取 Docker…' : list.data?.connected ? 'Docker 已连接' : 'Docker 未连接'}。拉取提交到后台，执行结束后自动刷新。</p></div>
-        <div className="head-actions"><button type="button" className="btn btn-secondary btn-sm" disabled={list.loading} onClick={list.reload}>刷新</button><button type="button" className="btn btn-primary btn-sm" disabled={pullBusy || runActive || deleteBusy} onClick={() => { setPullRef(''); setPullError(''); setPullOpen(true) }}>{runActive ? '拉取执行中…' : '拉取镜像'}</button></div>
+        <div className="head-actions"><button type="button" className="btn btn-secondary btn-sm" disabled={list.loading || updates.loading} onClick={refreshImages}>刷新</button><button type="button" className="btn btn-primary btn-sm" disabled={pullBusy || runActive || deleteBusy} onClick={() => { setPullRef(''); setPullError(''); setPullOpen(true) }}>{runActive ? '拉取执行中…' : '拉取镜像'}</button></div>
       </div>
       <section className="card-section"><div className="page-head"><div><h2>镜像更新检查</h2><p className="text-muted">逐个引用比对本地镜像与远端；固定 digest 与无 tag 单独标记，检查未知不等于无更新。</p></div><div className="head-actions"><button type="button" className="btn btn-secondary btn-sm" disabled={updates.loading || !updates.data || settingsBusy} onClick={() => { if (updates.data) { setScanSettings({ ...updates.data.settings }); setSettingsError(''); setSettingsOpen(true) } }}>设置检查周期</button><button type="button" className="btn btn-primary btn-sm" disabled={scanRunning || !list.data?.connected} onClick={() => void scanUpdates()} aria-busy={scanRunning}>{scanRunning ? '检查中…' : '扫描更新'}</button></div></div>
         <dl className="scan-summary"><div><dt>周期</dt><dd>{updates.data ? updates.data.settings.enabled ? `每 ${updates.data.settings.interval_minutes} 分钟` : '已暂停' : '尚未读取'}</dd></div><div><dt>上次完成</dt><dd>{fmtTime(updates.data?.last_scan_at)}</dd></div><div><dt>下次检查</dt><dd>{fmtTime(updates.data?.next_scan_at)}</dd></div><div><dt>状态</dt><dd role="status">{scanRunning ? `正在检查${updates.data?.started_at ? ` · ${fmtTime(updates.data.started_at)}` : ''}` : updates.loading && !updates.data ? '读取中…' : '空闲'}</dd></div></dl>
@@ -179,7 +184,7 @@ export default function Images() {
           searchText={(i) => `${(i.repo_tags ?? []).join(' ')} ${i.id} ${i.short_id} ${(i.container_names ?? []).join(' ')}`} searchPlaceholder="搜索仓库 / 标签 / ID / 容器" filters={filters} emptyText="暂无镜像" defaultRank={(i) => i.used ? 0 : 1} />
       </section>
       <LogPanel runId={runId} title={runTitle} onDone={(r) => {
-        setRunActive(false); list.reload()
+        setRunActive(false); refreshImages()
         notify(`镜像拉取结束：${r.status}${r.error ? ` · ${r.error}` : ''}`, r.status === 'success' ? 'success' : 'error')
       }} />
       <LogPanel runId={scanRunId} title="镜像更新检查日志" onDone={(r) => {

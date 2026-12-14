@@ -447,6 +447,34 @@ func TestScannerMissingComposeReferenceSkipsRegistryAndRetiresHistory(t *testing
 	}
 }
 
+func TestScannerUnknownComposeIdentitySkipsRegistryAndTracking(t *testing.T) {
+	for _, id := range []string{"", "invalid-image-id"} {
+		t.Run("inspect="+id, func(t *testing.T) {
+			var requests atomic.Int32
+			server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+				requests.Add(1)
+				w.WriteHeader(http.StatusInternalServerError)
+			}))
+			defer server.Close()
+			f, m := newScannerDocker(t)
+			ref := "docker.io/library/unknown:latest"
+			f.inspects[ref] = types.ImageInspect{ID: id}
+			s := NewUpdateScanner(m, newScannerDB(t))
+			setScannerMirrors(t, s, server.URL)
+			if err := s.Scan(context.Background(), []string{ref}, nil); err != nil {
+				t.Fatal(err)
+			}
+			got := scannerResult(t, s.State(), ref)
+			if got.Status != "unknown" || got.Tracked == nil || *got.Tracked || got.ImageID != "" || got.RemoteImageID != "" || got.UpdateAvailable != nil || got.Error == "" {
+				t.Fatalf("unknown local identity remained actionable: %+v", got)
+			}
+			if requests.Load() != 0 {
+				t.Fatalf("unknown local ref queried registry %d times", requests.Load())
+			}
+		})
+	}
+}
+
 func TestScannerPrivateFailureDoesNotBecomeCurrent(t *testing.T) {
 	var private atomic.Bool
 	platform, _ := engineRegistryPlatform("linux", "amd64")

@@ -859,6 +859,10 @@ func checkImageUpdate(ctx context.Context, c *client.Client, registry *registryC
 			result.ImageID, result.Error = "", "local configured image identity is unavailable"
 		}
 	}
+	if !validSHA256(result.ImageID) {
+		result.CheckedAt = time.Now().Unix()
+		return result // No local identity: a registry lookup cannot establish a comparable update.
+	}
 	if target.ref.pinned {
 		result.Status, result.CheckedAt = "pinned", time.Now().Unix()
 		return result
@@ -955,7 +959,7 @@ func (s *UpdateScanner) scan(ctx context.Context, extraRefs []string, onlyRefere
 			defer workers.Done()
 			for target := range jobs {
 				result := checkImageUpdate(ctx, c, registry, settings, platform, platformErr, target)
-				tracked := target.status != "missing"
+				tracked := validSHA256(result.ImageID)
 				result.Tracked = &tracked
 				s.mu.Lock()
 				s.putResultLocked(result)
