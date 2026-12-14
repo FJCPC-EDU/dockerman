@@ -570,19 +570,28 @@ func (m *Manager) PullImage(ctx context.Context, ref string, emit func(string)) 
 // RemoveImage 删除镜像。ref 可以是完整标签或镜像 ID：
 // 标签命中时只移除该标签（同一镜像对象被多个仓库引用时仍保留其它标签）；
 // ID 命中时删除整个镜像对象，按用户意图强制移除全部标签。
-func (m *Manager) RemoveImage(ctx context.Context, ref string, force bool) ([]string, error) {
+func (m *Manager) RemoveImage(ctx context.Context, ref string, force bool, expectedImageID ...string) ([]string, error) {
 	c, err := m.raw()
 	if err != nil {
 		return nil, err
 	}
 	ctx, cancel := context.WithTimeout(ctx, 60*time.Second)
 	defer cancel()
-	imgs, _ := m.ListImages(ctx)
+	imgs, err := m.ListImages(ctx)
+	if err != nil {
+		return nil, fmt.Errorf("读取镜像清单失败：%w", err)
+	}
 	ref = strings.TrimSpace(ref)
 	for i := range imgs {
 		for _, tag := range imgs[i].RepoTags {
 			if tag != ref {
 				continue
+			}
+			if len(expectedImageID) > 0 && expectedImageID[0] != "" && imgs[i].ID != expectedImageID[0] {
+				return nil, errors.New("镜像标签已指向其他镜像，请刷新列表后重试")
+			}
+			if imgs[i].Used && len(imgs[i].RepoTags) == 1 {
+				return nil, errors.New("该标签是正在使用镜像的最后一个标签；请保留它，或先切换相关容器")
 			}
 			res, rmErr := c.ImageRemove(ctx, tag, image.RemoveOptions{Force: force, PruneChildren: true})
 			if rmErr != nil {
@@ -600,6 +609,9 @@ func (m *Manager) RemoveImage(ctx context.Context, ref string, force bool) ([]st
 	}
 	if target == nil {
 		return nil, errors.New("镜像不存在")
+	}
+	if len(expectedImageID) > 0 && expectedImageID[0] != "" && target.ID != expectedImageID[0] {
+		return nil, errors.New("镜像已变化，请刷新列表后重试")
 	}
 	// 仍被容器引用时 Docker 只会返回英文 conflict 文案，且 force 也删不掉；
 	// 这里直接拒绝并点名容器，避免把服务自身的镜像删成半截状态。

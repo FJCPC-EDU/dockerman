@@ -19,6 +19,7 @@ import (
 	"github.com/docker/docker/api/types"
 	"github.com/docker/docker/api/types/image"
 	"github.com/docker/docker/client"
+	"github.com/docker/docker/errdefs"
 )
 
 const (
@@ -682,7 +683,7 @@ func (s *UpdateScanner) markUntracked(targets []imageScanTarget) {
 	}
 	live := make(map[string]bool, len(targets))
 	for _, target := range targets {
-		live[target.key] = true
+		live[target.key] = target.status != "missing"
 	}
 	s.mu.Lock()
 	defer s.mu.Unlock()
@@ -726,7 +727,34 @@ func (s *UpdateScanner) scanTargets(ctx context.Context, c *client.Client, extra
 		}
 		target := targets[ref.ref]
 		target.key, target.ref, target.extra = ref.ref, ref, true
+		if target.imageID == "" {
+			target.status = "missing"
+			target.err = "configured reference is not present in the local image inventory"
+		}
 		targets[ref.ref] = target
+	}
+	var localInspectErr error
+	for key, target := range targets {
+		if !target.extra || target.status != "missing" {
+			continue
+		}
+		lookupCtx, cancel := context.WithTimeout(ctx, registryTimeout)
+		local, _, inspectErr := c.ImageInspectWithRaw(lookupCtx, target.ref.ref)
+		cancel()
+		if inspectErr == nil && validSHA256(local.ID) {
+			target.imageID, target.status, target.err = local.ID, "", ""
+			targets[key] = target
+			continue
+		}
+		if inspectErr != nil && errdefs.IsNotFound(inspectErr) {
+			continue
+		}
+		target.status = "unknown"
+		target.err = "local configured image identity is unavailable"
+		targets[key] = target
+		if inspectErr != nil {
+			localInspectErr = errors.New("inspect configured local image: " + redactDaemonMessage(inspectErr.Error()))
+		}
 	}
 	containers, containerErr := s.dm.ListContainers(ctx)
 	sources := map[string]map[string]bool{}
@@ -776,6 +804,9 @@ func (s *UpdateScanner) scanTargets(ctx context.Context, c *client.Client, extra
 		if len(ids) == 1 {
 			for id := range ids {
 				target.imageID = id
+				if target.status == "missing" && validSHA256(id) {
+					target.status, target.err = "", ""
+				}
 				if !validSHA256(id) {
 					target.imageID, target.err = "", "current container image ID is invalid"
 				}
@@ -795,6 +826,9 @@ func (s *UpdateScanner) scanTargets(ctx context.Context, c *client.Client, extra
 	if containerErr != nil {
 		return out, errors.New("list current container associations: " + redactRegistryMessage(containerErr.Error()))
 	}
+	if localInspectErr != nil {
+		return out, localInspectErr
+	}
 	return out, nil
 }
 
@@ -805,6 +839,14 @@ func checkImageUpdate(ctx context.Context, c *client.Client, registry *registryC
 	}
 	if target.status == "untagged" {
 		result.Status, result.CheckedAt = "untagged", time.Now().Unix()
+		return result
+	}
+	if target.status == "missing" {
+		result.Status, result.CheckedAt = "missing", time.Now().Unix()
+		return result
+	}
+	if target.status == "unknown" {
+		result.Status, result.CheckedAt = "unknown", time.Now().Unix()
 		return result
 	}
 	if !validSHA256(result.ImageID) && result.Error == "" {
@@ -913,7 +955,7 @@ func (s *UpdateScanner) scan(ctx context.Context, extraRefs []string, onlyRefere
 			defer workers.Done()
 			for target := range jobs {
 				result := checkImageUpdate(ctx, c, registry, settings, platform, platformErr, target)
-				tracked := true
+				tracked := target.status != "missing"
 				result.Tracked = &tracked
 				s.mu.Lock()
 				s.putResultLocked(result)

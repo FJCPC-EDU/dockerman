@@ -136,18 +136,45 @@ func (s *Server) scanImageRefs(ctx context.Context) ([]string, error) {
 
 func (s *Server) handleImageUpdates(w http.ResponseWriter, r *http.Request) {
 	state := s.updates.State()
-	// Results for references that no deployment and no local tag carries any more are history,
-	// not an actionable update badge (an old registry path after a migration can otherwise stay
-	// "可更新" forever). They keep living in the store; they just leave the panel payload.
-	kept := make([]docker.ImageUpdateResult, 0, len(state.Results))
-	for _, result := range state.Results {
+	// Project configuration may retain references to images that have never been pulled, but
+	// the Images page only presents results backed by a tag in the current Docker inventory.
+	images, err := s.docker.ListImages(r.Context())
+	if err != nil {
+		fail(w, http.StatusBadGateway, "读取本地镜像清单失败："+common.Redact(err.Error()))
+		return
+	}
+	state.Results = projectLocalImageResults(state.Results, images)
+	writeJSON(w, http.StatusOK, state)
+}
+
+func projectLocalImageResults(results []docker.ImageUpdateResult, images []docker.ImageRow) []docker.ImageUpdateResult {
+	live := make(map[string]string)
+	for _, image := range images {
+		if image.Dangling {
+			live[image.ID] = image.ID
+		}
+		for _, tag := range image.RepoTags {
+			if tag != "" && tag != "<none>:<none>" {
+				live[canonicalImageRef(tag)] = image.ID
+			}
+		}
+	}
+	// Cached refs that no current local tag carries are history, never current page data.
+	kept := make([]docker.ImageUpdateResult, 0, len(results))
+	for _, result := range results {
 		if result.Tracked != nil && !*result.Tracked {
+			continue
+		}
+		key := canonicalImageRef(result.Ref)
+		if strings.HasPrefix(result.Ref, "sha256:") {
+			key = result.Ref
+		}
+		if id, ok := live[key]; !ok || id != result.ImageID {
 			continue
 		}
 		kept = append(kept, result)
 	}
-	state.Results = kept
-	writeJSON(w, http.StatusOK, state)
+	return kept
 }
 
 func (s *Server) handleImageScan(w http.ResponseWriter, r *http.Request) {

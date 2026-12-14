@@ -76,7 +76,7 @@ func (s *Server) handleImagePull(w http.ResponseWriter, r *http.Request) {
 func (s *Server) handleImageDelete(w http.ResponseWriter, r *http.Request) {
 	defer s.invalidateDisk()
 	id := r.PathValue("id")
-	descs, err := s.docker.RemoveImage(r.Context(), id, boolParam(r, "force"))
+	descs, err := s.docker.RemoveImage(r.Context(), id, boolParam(r, "force"), r.URL.Query().Get("expected_image_id"))
 	deleted := []map[string]string{}
 	for _, d := range descs {
 		if strings.Contains(d, "标签") {

@@ -422,6 +422,31 @@ func TestScannerMarksUntrackedReferences(t *testing.T) {
 	}
 }
 
+func TestScannerMissingComposeReferenceSkipsRegistryAndRetiresHistory(t *testing.T) {
+	var requests atomic.Int32
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		requests.Add(1)
+		w.WriteHeader(http.StatusInternalServerError)
+	}))
+	defer server.Close()
+	_, m := newScannerDocker(t)
+	s := NewUpdateScanner(m, newScannerDB(t))
+	setScannerMirrors(t, s, server.URL)
+	ref := "docker.io/library/removed:latest"
+	tracked, changed := true, true
+	s.state.Results = []ImageUpdateResult{{Ref: ref, ImageID: "sha256:" + strings.Repeat("a", 64), Status: "update", Tracked: &tracked, UpdateAvailable: &changed}}
+	if err := s.Scan(context.Background(), []string{ref}, nil); err != nil {
+		t.Fatal(err)
+	}
+	got := scannerResult(t, s.State(), ref)
+	if got.Status != "missing" || got.Tracked == nil || *got.Tracked || got.UpdateAvailable != nil || got.ImageID != "" || got.Error == "" {
+		t.Fatalf("missing Compose ref remained actionable: %+v", got)
+	}
+	if requests.Load() != 0 {
+		t.Fatalf("missing local ref queried registry %d times", requests.Load())
+	}
+}
+
 func TestScannerPrivateFailureDoesNotBecomeCurrent(t *testing.T) {
 	var private atomic.Bool
 	platform, _ := engineRegistryPlatform("linux", "amd64")

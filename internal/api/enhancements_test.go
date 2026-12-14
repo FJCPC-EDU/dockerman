@@ -127,3 +127,29 @@ func TestKnownSelfProjectUsesDedicatedUpdate(t *testing.T) {
 		t.Fatal("ordinary Compose update could replace the HTTP server itself")
 	}
 }
+
+func TestProjectLocalImageResultsRejectsRemovedTagsAndRepointedIDs(t *testing.T) {
+	oldID, currentID := "sha256:"+strings.Repeat("a", 64), "sha256:"+strings.Repeat("b", 64)
+	untracked := false
+	results := []docker.ImageUpdateResult{
+		{Ref: "ghcr.nju.edu.cn/team/app:latest", ImageID: oldID},
+		{Ref: "ghcr.io/team/app:latest", ImageID: oldID},
+		{Ref: "alpine:latest", ImageID: currentID},
+		{Ref: "ghcr.io/team/history:latest", ImageID: currentID, Tracked: &untracked},
+		{Ref: oldID, ImageID: oldID},
+	}
+	images := []docker.ImageRow{
+		{ID: currentID, RepoTags: []string{"ghcr.io/team/app:latest", "docker.io/library/alpine:latest", "ghcr.io/team/history:latest"}},
+		{ID: oldID, Dangling: true},
+	}
+	got := projectLocalImageResults(results, images)
+	if len(got) != 2 || got[0].Ref != "alpine:latest" || got[1].Ref != oldID {
+		t.Fatalf("removed/stale/untracked result survived live projection: %+v", got)
+	}
+	if len(results) != 5 || results[0].Ref != "ghcr.nju.edu.cn/team/app:latest" {
+		t.Fatal("projection mutated persisted history")
+	}
+	if empty := projectLocalImageResults(results, nil); empty == nil || len(empty) != 0 {
+		t.Fatalf("empty inventory must produce an empty JSON array: %+v", empty)
+	}
+}

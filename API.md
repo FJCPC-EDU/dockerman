@@ -101,10 +101,10 @@ status 取值：`running|success|failure|canceled|interrupted`。
 - `GET /api/images` → `{connected, error, images:[{id,short_id,repo_tags:[],size,created,dangling,used,containers}]}`
 - `GET /api/images/{id}` → `{detail:{...}, containers:[{id,name}], labels:{}}`
 - `POST /api/images/pull` body `{ref}` → `{run_id:number}`（真实进度写日志）
-- `DELETE /api/images/{id}?force=` → `{deleted:[{untagged,deleted}], error:string}`
+- `DELETE /api/images/{id}?force=&expected_image_id=` → `{deleted:[{untagged,deleted}], error:string}`；按标签移除时前端传入列表中的镜像 ID，若标签在确认期间已指向别的镜像则返回冲突错误；被容器使用镜像的最后一个标签受保护。
 - 镜像的 `used` / `containers` 按全部实际容器的 `ImageID` 关联（含停止容器），不依赖 Engine 镜像列表里可能为 -1 的 Containers 字段，也不按同名 tag 猜测。
 - `GET /api/images/updates` → `{settings:{enabled:bool,interval_minutes:number},scanning:bool,started_at:number|null,last_scan_at:number|null,next_scan_at:number|null,results:[ImageUpdate],error:string}`。
-- `ImageUpdate` = `{ref,image_id,remote_image_id,update_available:bool|null,status,checked_at:number,error}`；`ref` 是规范化全限定引用或无 tag 镜像 ID，`status` 为 `current|update|unknown|pinned|untagged`。比较当前平台 config digest，未知不是无更新；仍运行旧 ImageID 的容器在单纯 pull 后保持待更新。
+- `ImageUpdate` = `{ref,image_id,remote_image_id,update_available:bool|null,status,checked_at:number,error}`；`ref` 是规范化全限定引用或无 tag 镜像 ID，`status` 为 `current|update|unknown|pinned|untagged|missing`。比较当前平台 config digest，未知不是无更新；仍运行旧 ImageID 的容器在单纯 pull 后保持待更新；更新检查状态中已移除标签/已换 ImageID 的缓存结果会被过滤，Compose 配置里缺少本地镜像的引用标为 missing，不查询注册表。
 - `POST /api/images/scan` → HTTP202 `{run_id:number}`（只检查，不部署；已有扫描返回409）。
 - `PUT /api/images/scan-settings` body `{enabled:bool,interval_minutes:number}` → `{settings:{enabled,interval_minutes}}`；默认 true / 60，分钟整数范围 1–10080。
 - `GET /api/compose/updates` → `{projects:[{dir,update_available:bool|null,images:[ImageUpdate],error}],last_scan_at,next_scan_at,scanning}`；复用同次镜像结果与实际 `compose config --images` 解析的选定文件/覆盖/Profile；任一 true 标记更新，未解析或未知返回 null。

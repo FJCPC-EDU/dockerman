@@ -131,7 +131,10 @@ export default function Images() {
     const byTag = confirmTag
     setDeleteBusy(true)
     try {
-      const r = await api.del<ImageDeleteResp>(`/api/images/${seg(byTag || target.id)}${byTag ? '?force=1' : ''}`)
+      const query = byTag
+        ? `?force=1&expected_image_id=${encodeURIComponent(target.id)}`
+        : ''
+      const r = await api.del<ImageDeleteResp>(`/api/images/${seg(byTag || target.id)}${query}`)
       setLastDelete(r); setConfirm(null); setConfirmTarget(null); setConfirmTag(null); list.reload()
       notify(r.error ? `删除返回错误：${r.error}；逐项结果保留在下方` : '删除完成，逐项结果见下方', r.error ? 'error' : 'success')
     } catch (e) { notify(e instanceof Error ? e.message : '删除失败', 'error') }
