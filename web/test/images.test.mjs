@@ -9,7 +9,7 @@ const compiled = ts.transpileModule(source, {
 }).outputText
 const image = { id: 'sha256:' + 'a'.repeat(64), repo_tags: ['ghcr.io/test/app:latest', 'mirror.test/test/app:latest'], used: true, containers: 1 }
 
-function harness(deleteResult = { deleted: [{ untagged: image.repo_tags[1] }] }) {
+function harness(deleteResult = { deleted: [{ untagged: image.repo_tags[1] }] }, deleteError = null) {
   const states = [], reloads = [], requests = []
   let stateIndex = 0, loadIndex = 0
   const jsx = (type, props) => ({ type, props: props ?? {} })
@@ -21,7 +21,7 @@ function harness(deleteResult = { deleted: [{ untagged: image.repo_tags[1] }] })
       if (!(i in states)) states[i] = initial
       return [states[i], (value) => { states[i] = value }]
     } }
-    if (name === '../api') return { api: { del: async (url) => { requests.push(url); return deleteResult } }, seg: encodeURIComponent, ApiError: Error }
+    if (name === '../api') return { api: { del: async (url) => { requests.push(url); if (deleteError) throw deleteError; return deleteResult } }, seg: encodeURIComponent, ApiError: Error }
     if (name === '../lib') return {
       useLoad() {
         const i = loadIndex++
@@ -67,6 +67,16 @@ test('tag removal guards ImageID and refreshes both snapshots even on partial de
     assert.deepEqual(h.reloads, [0, 1])
     assert.equal(byType(h.render(), '../components/ConfirmDialog').props.spec, null)
   }
+})
+
+test('rejected image deletion refreshes both snapshots because the server may have completed it', async () => {
+  const h = harness(undefined, new Error('request timed out'))
+  const table = byType(h.render(), '../components/DataTable')
+  const actions = table.props.columns.find((c) => c.key === 'actions').render({ ...image, used: false })
+  nodes(actions).find((n) => n.type === 'button' && n.props.children === '删除').props.onClick()
+  byType(h.render(), '../components/ConfirmDialog').props.onConfirm()
+  await flush()
+  assert.deepEqual(h.reloads, [0, 1])
 })
 
 test('matching update requires both the exact image identity and canonical tag', () => {
