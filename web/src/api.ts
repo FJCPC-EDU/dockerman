@@ -50,6 +50,7 @@ async function request<T>(method: string, path: string, body?: unknown): Promise
       method,
       credentials: 'same-origin',
       headers,
+      cache: method === 'GET' ? 'no-store' : undefined,
       body: body !== undefined ? JSON.stringify(body) : undefined,
     })
   } catch (e) {

@@ -51,6 +51,7 @@ export default function Images() {
   const [settingsBusy, setSettingsBusy] = useState(false)
   const [settingsError, setSettingsError] = useState('')
   const scanRunning = scanBusy || scanRunActive || updates.data?.scanning === true
+  useInterval(() => { if (!list.loading && document.visibilityState === 'visible') list.reload() }, 20000)
   useInterval(() => { if (!updates.loading) updates.reload() }, scanRunning ? 2000 : 20000)
   const listError = list.error ?? (list.data && (!list.data.connected || list.data.error) ? new ApiError(503, list.data.error || 'Docker 未连接') : null)
   const [pullOpen, setPullOpen] = useState(false)
