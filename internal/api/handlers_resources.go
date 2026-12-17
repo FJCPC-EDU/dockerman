@@ -22,6 +22,10 @@ func (s *Server) errText(r *http.Request, err error) string {
 }
 
 func (s *Server) handleImages(w http.ResponseWriter, r *http.Request) {
+	// This is a live Docker snapshot; never replay a removed image row from an
+	// intermediary cache while the page is refreshing after a delete/update.
+	w.Header().Set("Cache-Control", "no-store, no-cache, must-revalidate")
+	w.Header().Set("Pragma", "no-cache")
 	conn := s.conn(r)
 	rows, err := s.docker.ListImages(r.Context())
 	if rows == nil {

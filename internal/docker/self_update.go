@@ -297,7 +297,6 @@ func (m *Manager) StartSelfUpdate(ctx context.Context, ref, registryUsername, re
 	if checked != nil && (img.ID != checked.RemoteImageID || img.ID == old.Image) {
 		return errors.New("已拉取镜像与更新检查结果不同；请重新检查更新，旧服务保持运行")
 	}
-	pullCommitted = true
 	// 拉取用的是不可变摘要（可能还落在镜像站域名上），Docker 只写 RepoDigest 不写 RepoTag，
 	// 运行中的镜像会永远没有标签，在镜像页显示成一条"无标签/悬空"记录。
 	// 标签交给 helper 补：helper 运行的是新镜像里的代码，标签逻辑永远与即将运行的版本一致。
@@ -340,6 +339,8 @@ func (m *Manager) StartSelfUpdate(ctx context.Context, ref, registryUsername, re
 		defer done()
 		j, inspectErr := c.ContainerInspect(check, helper.ID)
 		if inspectErr == nil && j.ContainerJSONBase != nil && j.State != nil && j.State.Running {
+			// The helper is definitely running, so its image now owns the update.
+			pullCommitted = true
 			send("更新 helper 已确认启动")
 			return nil
 		}
@@ -348,6 +349,9 @@ func (m *Manager) StartSelfUpdate(ctx context.Context, ref, registryUsername, re
 		}
 		return fmt.Errorf("更新 helper 启动状态未确认，请查看其日志：%w", err)
 	}
+	// The helper start response was confirmed. Before this point a failure must
+	// restore the mutable tag to the old image kept by backupRef.
+	pullCommitted = true
 	send("独立更新 helper 已启动；健康检查最长 120 秒，失败自动回滚。进度见 dockerman-self-update 容器日志")
 	return nil
 }

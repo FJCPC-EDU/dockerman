@@ -232,7 +232,7 @@ func (f *selfUpdateFakeDocker) serve(w http.ResponseWriter, r *http.Request) {
 			fail(http.StatusConflict)
 			return
 		}
-		if f.fail == "create" && name != selfUpdateHelperName {
+		if (f.fail == "create" && name != selfUpdateHelperName) || (f.fail == "helper-create" && name == selfUpdateHelperName) {
 			f.fail = ""
 			fail(http.StatusInternalServerError)
 			return
@@ -676,6 +676,20 @@ func TestSelfUpdatePullFailureLeavesOldService(t *testing.T) {
 		if strings.Contains(err.Error()+strings.Join(logs, "\n"), secret) {
 			t.Fatal("pull failure leaked credentials")
 		}
+	}
+}
+
+func TestSelfUpdateHelperLaunchFailureRestoresMutableTag(t *testing.T) {
+	for _, mode := range []string{"helper-create", "helper-start-created"} {
+		t.Run(mode, func(t *testing.T) {
+			t.Setenv("DOCKERMAN_SELF_ID", "")
+			f, cli := newSelfUpdateDocker(t)
+			f.fail = mode
+			err := (&Manager{cli: cli, selfID: selfUpdateOldID[:12]}).StartSelfUpdate(context.Background(), selfUpdateTestRef, "", "", nil, nil)
+			if err == nil || f.tagRef != selfUpdateTestRef || f.containers[selfUpdateOldID] == nil || !f.containers[selfUpdateOldID].State.Running {
+				t.Fatalf("failed helper launch did not restore old tag/service: err=%v tag=%q", err, f.tagRef)
+			}
+		})
 	}
 }
 
