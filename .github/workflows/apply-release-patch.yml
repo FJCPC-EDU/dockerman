@@ -15,7 +15,7 @@ jobs:
           for f in dm-chunk-*.b64 dm-rest-*.b64; do base64 -d "$f" >> /tmp/release.patch; done
           sed -i '1s/^\xEF\xBB\xBF//' /tmp/release.patch
           sed -i 's/\r$//' /tmp/release.patch
-          git apply --index --ignore-whitespace /tmp/release.patch
+          git apply --index --ignore-whitespace --exclude=.github/workflows/ghcr.yml /tmp/release.patch
           rm -f dm-chunk-*.b64 dm-rest-*.b64 .release-trigger .release-trigger2 .release-trigger3 .release-trigger4
           git config user.name "DockerMan Release"
           git config user.email "release@example.com"
