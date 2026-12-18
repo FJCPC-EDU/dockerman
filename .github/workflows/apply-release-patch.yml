@@ -15,19 +15,8 @@ jobs:
           for f in dm-chunk-*.b64 dm-rest-*.b64; do base64 -d "$f" >> /tmp/release.patch; done
           sed -i '1s/^\xEF\xBB\xBF//' /tmp/release.patch
           sed -i 's/\r$//' /tmp/release.patch
-          if ! git apply --check --ignore-whitespace /tmp/release.patch > apply.log 2>&1; then
-            echo "--- sizes ---" >> apply.log
-            wc -c /tmp/release.patch >> apply.log
-            git add apply.log
-            git config user.name "DockerMan Release"
-            git config user.email "release@example.com"
-            git commit -m "ci: record release patch check failure"
-            git push origin HEAD:fix/perf-transfer
-            exit 1
-          fi
-          rm -f apply.log
           git apply --index --ignore-whitespace /tmp/release.patch
-          rm -f dm-chunk-*.b64 dm-rest-*.b64 .github/workflows/apply-release-patch.yml .release-trigger .release-trigger2
+          rm -f dm-chunk-*.b64 dm-rest-*.b64 .release-trigger .release-trigger2 .release-trigger3 .release-trigger4
           git config user.name "DockerMan Release"
           git config user.email "release@example.com"
           git add -A
