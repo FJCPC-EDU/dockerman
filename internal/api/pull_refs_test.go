@@ -2,8 +2,25 @@ package api
 
 import (
 	"reflect"
+	"strings"
 	"testing"
 )
+
+func TestServiceImageRefsExcludeBuildOnly(t *testing.T) {
+	refs, err := serviceImageRefs(strings.NewReader(`{"services":{
+		"web":{"build":{"context":"."}},"db":{"image":"postgres:16"},
+		"proxy":{"image":"nginx"},"duplicate":{"image":"docker.io/library/nginx:latest"}
+	}}`))
+	want := []string{"docker.io/library/nginx:latest", "docker.io/library/postgres:16"}
+	if err != nil || !reflect.DeepEqual(refs, want) || !reflect.DeepEqual(refsToPull(refs, nil, nil), want) {
+		t.Fatalf("force update refs %v, err %v", refs, err)
+	}
+	for _, invalid := range []string{`{}`, `{"services":`, `{"services":{}} {}`} {
+		if _, err := serviceImageRefs(strings.NewReader(invalid)); err == nil {
+			t.Fatal("accepted invalid configuration")
+		}
+	}
+}
 
 func TestRefsToPullKeepsOnlyChangedImages(t *testing.T) {
 	refs := []string{
@@ -28,8 +45,7 @@ func TestRefsToPullKeepsOnlyChangedImages(t *testing.T) {
 }
 
 func TestRefsToPullAlwaysRefetchesMovingTags(t *testing.T) {
-	// 旧逻辑只看 ":latest"，把 :daily 之类移动标签当成固定版本，强制更新时根本不拉取。
-	refs := []string{
+	// 鏃ч€昏緫鍙湅 ":latest"锛屾妸 :daily 涔嬬被绉诲姩鏍囩褰撴垚鍥哄畾鐗堟湰锛屽己鍒舵洿鏂版椂鏍规湰涓嶆媺鍙栥€?	refs := []string{
 		"ghcr.io/wjma-git/dockerman:latest",
 		"ghcr.io/yetone/magpie:daily",
 		"ghcr.io/wjma-git/other:1.2",
@@ -53,12 +69,12 @@ func TestRefsToPullAlwaysRefetchesMovingTags(t *testing.T) {
 func TestIsPinnedRef(t *testing.T) {
 	for _, ref := range []string{"nginx:1.25", "postgres:16", "nginx:v2", "nginx:16-alpine", "nginx@sha256:deadbeef"} {
 		if !isPinnedRef(ref) {
-			t.Errorf("%s 应视为固定引用", ref)
+			t.Errorf("%s 搴旇涓哄浐瀹氬紩鐢?, ref)
 		}
 	}
 	for _, ref := range []string{"nginx", "nginx:latest", "magpie:daily", "x:edge", "x:nightly", "x:main", ""} {
 		if isPinnedRef(ref) {
-			t.Errorf("%s 不应视为固定引用", ref)
+			t.Errorf("%s 涓嶅簲瑙嗕负鍥哄畾寮曠敤", ref)
 		}
 	}
 }
