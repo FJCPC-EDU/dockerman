@@ -17,7 +17,7 @@ const css = readFileSync(new URL('../styles.css', import.meta.url), 'utf8')
 require('postcss').parse(css)
 assert.doesNotMatch(css, /gradient\(/)
 assert.equal(MIN_PASSWORD_LENGTH, 6)
-assert.equal(DEFAULT_UPDATE_IMAGE, 'ghcr.io/wjma-git/dockerman:latest')
+assert.equal(DEFAULT_UPDATE_IMAGE, 'ghcr.io/fjcpc-edu/dockerman:latest')
 assert.equal(UPDATE_CHECK_WINDOW, 180_000)
 const before = { version: '1.0', commit: 'abc', self_update: { available: true, current_image: 'dockerman:1' } }
 assert.ok(isSystemInfo(before))

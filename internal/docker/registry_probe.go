@@ -52,7 +52,7 @@ func ProbeRegistries(ctx context.Context, settings RegistrySettings, targets []R
 		case "docker_hub":
 			repository = "library/alpine"
 		case "ghcr":
-			repository = "wjma-git/dockerman"
+			repository = "fjcpc-edu/dockerman"
 		default:
 			return nil, fmt.Errorf("registry probe target %d: registry must be docker_hub or ghcr", i+1)
 		}

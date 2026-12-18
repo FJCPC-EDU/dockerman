@@ -103,7 +103,7 @@ func TestRegistryProbeGHCRBearerAndRedirect(t *testing.T) {
 	realm := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		tokens.Add(1)
 		assertRegistryProbeHeaders(t, r)
-		if r.Header.Get("Authorization") != "" || r.URL.Query().Get("scope") != "repository:wjma-git/dockerman:pull" || r.URL.Query().Get("service") != "ghcr,fixture" {
+		if r.Header.Get("Authorization") != "" || r.URL.Query().Get("scope") != "repository:fjcpc-edu/dockerman:pull" || r.URL.Query().Get("service") != "ghcr,fixture" {
 			t.Error("token request leaked authorization or used the wrong GHCR scope/service")
 		}
 		_ = json.NewEncoder(w).Encode(map[string]string{"access_token": token})
@@ -121,13 +121,13 @@ func TestRegistryProbeGHCRBearerAndRedirect(t *testing.T) {
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		requests.Add(1)
 		assertRegistryProbeHeaders(t, r)
-		if r.URL.Path != "/v2/wjma-git/dockerman/manifests/latest" {
+		if r.URL.Path != "/v2/fjcpc-edu/dockerman/manifests/latest" {
 			t.Error("GHCR public probe requested the wrong repository or a blob")
 			w.WriteHeader(http.StatusNotFound)
 			return
 		}
 		if r.Header.Get("Authorization") == "" {
-			w.Header().Set("WWW-Authenticate", fmt.Sprintf(`Bearer realm="%s",service="ghcr,fixture",scope="repository:wjma-git/dockerman:pull"`, realm.URL))
+			w.Header().Set("WWW-Authenticate", fmt.Sprintf(`Bearer realm="%s",service="ghcr,fixture",scope="repository:fjcpc-edu/dockerman:pull"`, realm.URL))
 			w.WriteHeader(http.StatusUnauthorized)
 			_, _ = w.Write([]byte("<html>password=remote-secret " + token + "</html>"))
 			return
@@ -332,7 +332,7 @@ func TestRegistryProbeOrderNormalizationAndDeduplication(t *testing.T) {
 	var goodCalls, badCalls atomic.Int32
 	good := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		goodCalls.Add(1)
-		if r.URL.Path != "/v2/cache/wjma-git/dockerman/manifests/latest" && r.URL.Path != "/v2/cache/library/alpine/manifests/latest" {
+		if r.URL.Path != "/v2/cache/fjcpc-edu/dockerman/manifests/latest" && r.URL.Path != "/v2/cache/library/alpine/manifests/latest" {
 			t.Error("namespace/registry lost in request")
 		}
 		writeRegistryTestBody(w, ociManifest, body)
@@ -363,7 +363,7 @@ func TestRegistryProbeDraftProxyAndNoProxy(t *testing.T) {
 	proxy := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		proxyCalls.Add(1)
 		assertRegistryProbeHeaders(t, r)
-		if r.URL.Host == "registry-fixture.invalid" && r.URL.Path == "/v2/cache/wjma-git/dockerman/manifests/latest" {
+		if r.URL.Host == "registry-fixture.invalid" && r.URL.Path == "/v2/cache/fjcpc-edu/dockerman/manifests/latest" {
 			writeRegistryTestBody(w, ociIndex, body)
 		} else {
 			w.WriteHeader(http.StatusForbidden)
