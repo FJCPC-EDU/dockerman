@@ -1,5 +1,5 @@
 export const MIN_PASSWORD_LENGTH = 6
-export const DEFAULT_UPDATE_IMAGE = 'ghcr.io/wjma-git/dockerman:latest'
+export const DEFAULT_UPDATE_IMAGE = 'ghcr.io/fjcpc-edu/dockerman:latest'
 export const UPDATE_CHECK_WINDOW = 180_000
 
 export interface SystemInfo {
