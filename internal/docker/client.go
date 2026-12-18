@@ -175,34 +175,6 @@ func (c ContainerRow) ProtectedLabel() bool {
 	return c.Project == "dockerman"
 }
 
-// ProjectStatus implements compose.ProjectStatus by matching the real Compose label.
-func (m *Manager) ProjectStatus(ctx context.Context, project string) (running, total int, status string) {
-	rows, err := m.ListContainers(ctx)
-	if err != nil {
-		return 0, 0, "unknown"
-	}
-	for _, r := range rows {
-		if r.Project != project {
-			continue
-		}
-		total++
-		if r.State == "running" {
-			running++
-		}
-	}
-	switch {
-	case total == 0:
-		status = "stopped"
-	case running == total:
-		status = "running"
-	case running > 0:
-		status = "partial"
-	default:
-		status = "stopped"
-	}
-	return
-}
-
 // MonitorEvents keeps a bounded ring of real Docker events with reconnect and dedup.
 func (m *Manager) MonitorEvents(ctx context.Context, onEvent func(EventRow)) {
 	m.mu.Lock()

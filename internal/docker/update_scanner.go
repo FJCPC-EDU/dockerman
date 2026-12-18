@@ -413,7 +413,7 @@ func (s *UpdateScanner) SaveScanSettings(ctx context.Context, in ScanSettings) e
 		return errors.New("scanner database is unavailable")
 	}
 	next := s.next
-	if !in.Enabled || !s.running || len(s.works) > 0 {
+	if !in.Enabled || !s.running || s.stopping || s.state.Scanning {
 		next = time.Time{}
 	} else if !s.state.Settings.Enabled || s.state.Settings.IntervalMinutes != in.IntervalMinutes || next.IsZero() {
 		next = time.Now().Add(time.Duration(in.IntervalMinutes) * time.Minute)
@@ -471,7 +471,7 @@ func (s *UpdateScanner) Start(ctx context.Context, refs func(context.Context) ([
 	done := make(chan struct{})
 	s.cancel, s.done, s.running, s.stopping = cancel, done, true, false
 	s.next = time.Time{}
-	if s.state.Settings.Enabled && len(s.works) == 0 {
+	if s.state.Settings.Enabled && !s.state.Scanning {
 		s.next = time.Now()
 	}
 	s.state.NextScanAt = unixTimePointer(s.next)
@@ -519,6 +519,9 @@ func (s *UpdateScanner) run(ctx context.Context, done chan struct{}, refs func(c
 	for {
 		s.mu.Lock()
 		next := s.next
+		if len(s.works) > 0 {
+			next = time.Time{} // Keep the deadline. The last worker wakes us on release.
+		}
 		s.mu.Unlock()
 		var timer *time.Timer
 		var tick <-chan time.Time
@@ -609,7 +612,6 @@ func (s *UpdateScanner) beginWork(ctx context.Context, scanning, wait bool) (con
 		s.works = map[*activeWork]struct{}{}
 	}
 	s.works[work] = struct{}{}
-	s.next, s.state.NextScanAt = time.Time{}, nil
 	if scanning {
 		s.state.Scanning, s.state.StartedAt, s.state.Error = true, unixTimePointer(time.Now()), ""
 	}
@@ -622,7 +624,6 @@ func (s *UpdateScanner) beginWork(ctx context.Context, scanning, wait bool) (con
 		if scanning {
 			s.state.Scanning = false
 		}
-		s.scheduleAfterLocked(time.Now())
 		s.mu.Unlock()
 		close(work.done)
 		s.gate.release(need)
@@ -697,7 +698,7 @@ func (s *UpdateScanner) scanTargets(ctx context.Context, c *client.Client, extra
 	if len(extraRefs) > maxScanRefs {
 		return nil, errors.New("at most 2000 extra image references per scan")
 	}
-	images, err := s.dm.ListImages(ctx)
+	images, containers, err := s.dm.imageInventory(ctx)
 	if err != nil {
 		return nil, errors.New("list local images: " + redactRegistryMessage(err.Error()))
 	}
@@ -756,7 +757,8 @@ func (s *UpdateScanner) scanTargets(ctx context.Context, c *client.Client, extra
 			localInspectErr = errors.New("inspect configured local image: " + redactDaemonMessage(inspectErr.Error()))
 		}
 	}
-	containers, containerErr := s.dm.ListContainers(ctx)
+	var containerErr error
+	notFound := map[string]bool{}
 	sources := map[string]map[string]bool{}
 	running := map[string]map[string]bool{}
 	missing := map[string]bool{}
@@ -767,9 +769,6 @@ func (s *UpdateScanner) scanTargets(ctx context.Context, c *client.Client, extra
 	}
 	for _, row := range containers {
 		configured, refErr := normalizeImageReference(row.Image)
-		if refErr == nil {
-			addContainerSource(sources, running, configured.ref, row.ImageID, row.State == "running")
-		}
 		// Docker replaces summary.Image with the old ID when a configured tag is moved or removed.
 		needsInspect := refErr != nil && len(targets) > 0
 		for key := range missing {
@@ -779,18 +778,36 @@ func (s *UpdateScanner) scanTargets(ctx context.Context, c *client.Client, extra
 				break
 			}
 		}
-		if !needsInspect || ctx.Err() != nil {
-			continue
+		if needsInspect {
+			lookupCtx, cancel := context.WithTimeout(ctx, registryTimeout)
+			actual, inspectErr := c.ContainerInspect(lookupCtx, row.ID)
+			cancel()
+			if errdefs.IsNotFound(inspectErr) {
+				notFound[row.ID] = true
+				continue
+			}
+			if inspectErr != nil || actual.ContainerJSONBase == nil || actual.Config == nil || actual.Image != row.ImageID {
+				containerErr = errors.New("current container/image association is unavailable")
+				break
+			}
+			if ref, err := normalizeImageReference(actual.Config.Image); err == nil {
+				addContainerSource(sources, running, ref.ref, actual.Image, row.State == "running")
+			}
 		}
-		lookupCtx, cancel := context.WithTimeout(ctx, registryTimeout)
-		actual, inspectErr := c.ContainerInspect(lookupCtx, row.ID)
-		cancel()
-		if inspectErr != nil || actual.ContainerJSONBase == nil || actual.Config == nil || actual.Image != row.ImageID {
-			containerErr = errors.New("current container/image association is unavailable")
-			continue
+		if refErr == nil {
+			addContainerSource(sources, running, configured.ref, row.ImageID, row.State == "running")
 		}
-		if configured, err := normalizeImageReference(actual.Config.Image); err == nil {
-			addContainerSource(sources, running, configured.ref, actual.Image, row.State == "running")
+	}
+	// Confirm all inspect 404s in one recheck. A still-listed container with
+	// unreadable config could be running an older image behind a moved tag.
+	if len(notFound) > 0 && containerErr == nil {
+		current, err := s.dm.ListContainers(ctx)
+		containerErr = err
+		for _, row := range current {
+			if notFound[row.ID] {
+				containerErr = errors.New("current container/image association is unavailable")
+				break
+			}
 		}
 	}
 	out := make([]imageScanTarget, 0, len(targets))

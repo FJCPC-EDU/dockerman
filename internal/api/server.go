@@ -79,17 +79,46 @@ func (s *Server) StopTasks() {
 	s.tasks.Stop()
 }
 
-// projectStatusAdapter bridges docker.Manager's (int,int,string) signature to
-// the compose.ProjectStatus interface used by Scan.
-type projectStatusAdapter struct{ m *docker.Manager }
-
-func (a projectStatusAdapter) ProjectStatus(ctx context.Context, project string) compose.StatusInfo {
-	running, total, status := a.m.ProjectStatus(ctx, project)
-	return compose.StatusInfo{Running: running, Total: total, Status: status}
+// One lazy snapshot per scan. A nil index means Docker was unavailable,
+// while a missing key in a successful snapshot means no containers exist.
+type projectStatusAdapter struct {
+	list      func(context.Context) ([]docker.ContainerRow, error)
+	once      sync.Once
+	byProject map[string]compose.StatusInfo
 }
 
-func (s *Server) adapter() compose.ProjectStatus {
-	return projectStatusAdapter{m: s.docker}
+func (a *projectStatusAdapter) ProjectStatus(ctx context.Context, project string) compose.StatusInfo {
+	a.once.Do(func() {
+		rows, err := a.list(ctx)
+		if err != nil {
+			return
+		}
+		a.byProject = make(map[string]compose.StatusInfo, len(rows)/2)
+		for i := range rows {
+			row := &rows[i]
+			if row.Project == "" {
+				continue
+			}
+			st := a.byProject[row.Project]
+			st.Total++
+			if row.State == "running" {
+				st.Running++
+			}
+			a.byProject[row.Project] = st
+		}
+	})
+	st := a.byProject[project]
+	switch {
+	case a.byProject == nil:
+		st.Status = "unknown"
+	case st.Running == 0:
+		st.Status = "stopped"
+	case st.Running == st.Total:
+		st.Status = "running"
+	default:
+		st.Status = "partial"
+	}
+	return st
 }
 
 // Routes registers every endpoint. Auth and health routes stay unguarded by
@@ -238,7 +267,7 @@ func (s *Server) conn(r *http.Request) docker.Conn {
 
 // scanProjects is shared by GET projects and POST scan.
 func (s *Server) scanProjects(ctx context.Context) ([]compose.Project, error) {
-	return s.compose.Scan(ctx, s.adapter())
+	return s.compose.Scan(ctx, &projectStatusAdapter{list: s.docker.ListContainers})
 }
 
 // lockResource serializes conflicting manual ops on the same resource using the

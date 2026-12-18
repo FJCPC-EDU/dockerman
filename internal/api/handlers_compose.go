@@ -98,10 +98,7 @@ func (s *Server) handleProjectDetail(w http.ResponseWriter, r *http.Request) {
 	}
 
 	// Service state comes from real containers tagged with the compose project.
-	projectName := found.Files.Project
-	if projectName == "" {
-		projectName = dir
-	}
+	projectName := s.compose.ProjectName(found.Dir, found.Files)
 	services := []map[string]any{}
 	if rows, err := s.docker.ListContainers(r.Context()); err == nil {
 		for _, c := range rows {
@@ -402,6 +399,8 @@ func (s *Server) handleComposeOp(w http.ResponseWriter, r *http.Request) {
 				return fmt.Errorf("运行资源已移除，但项目目录删除失败：%w", err)
 			}
 			emit("Compose 项目目录已删除：" + abs)
+			s.compose.ForgetProject(ctx, dir)
+			s.invalidateProjectImages(dir)
 			return nil
 		}
 		s.compose.NoteLastOp(ctx, dir, in.Op)

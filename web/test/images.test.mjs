@@ -16,7 +16,7 @@ function harness(deleteResult = { deleted: [{ untagged: image.repo_tags[1] }] },
   const module = { exports: {} }
   const require = (name) => {
     if (name === 'react/jsx-runtime') return { jsx, jsxs: jsx }
-    if (name === 'react') return { useState(initial) {
+    if (name === 'react') return { useMemo: (create) => create(), useState(initial) {
       const i = stateIndex++
       if (!(i in states)) states[i] = initial
       return [states[i], (value) => { states[i] = value }]
@@ -82,7 +82,9 @@ test('rejected image deletion refreshes both snapshots because the server may ha
 test('matching update requires both the exact image identity and canonical tag', () => {
   const h = harness()
   const current = { ref: 'docker.io/library/alpine:latest', image_id: image.id, status: 'current', update_available: false }
-  assert.equal(h.exports.findImageUpdate(image, 'alpine', [current]), current)
-  assert.equal(h.exports.findImageUpdate({ ...image, id: 'new-image' }, 'alpine', [current]), undefined)
-  assert.equal(h.exports.findImageUpdate(image, 'other:latest', [current]), undefined)
+  const find = h.exports.indexImageUpdates([current, { ...current, ref: 'alpine', status: 'unknown' }])
+  assert.equal(find(image, 'alpine'), current)
+  assert.equal(find({ ...image, id: 'new-image' }, 'alpine'), undefined)
+  assert.equal(find(image, 'other:latest'), undefined)
+  assert.equal(h.exports.indexImageUpdates([])(image, 'alpine'), undefined)
 })

@@ -41,9 +41,29 @@ export default function ContainerFiles() {
   const [selected, setSelected] = useState('')
   const containers = list.data?.containers ?? []
   const current = containers.find((c) => c.id === selected) ?? containers[0]
-  const [path, setPath] = useState('/')
+  const listError = list.error ?? (list.data && (!list.data.connected || list.data.error) ? new ApiError(503, list.data.error || 'Docker 未连接') : null)
+
+  return <div className="page-body container-tools">
+    <div className="page-head"><div><h1>文件管理</h1><p className="text-muted">选择容器后管理其文件系统；写入与删除会直接改动容器可写层。</p></div></div>
+    <div className="container-tools-layout">
+      <aside className="container-sidebar" aria-label="容器列表">
+        <div className="container-sidebar-head"><strong>容器</strong><span className="text-muted small">{containers.length}</span></div>
+        {listError ? <StateBlock kind={classifyError(listError) ?? 'error'} message={listError.message} onRetry={list.reload} /> : list.loading ? <StateBlock kind="loading" /> : containers.length === 0 ? <StateBlock kind="empty" message="暂无容器" /> : <ul>{containers.map((c) => <li key={c.id}>
+          <button type="button" className={`container-sidebar-item ${current?.id === c.id ? 'active' : ''}`} onClick={() => setSelected(c.id)}>
+            <span className={`state-dot state-${c.state}`} aria-hidden="true" />
+            <span className="container-sidebar-name"><strong>{c.name}</strong><span className="text-muted small">{c.image}</span></span>
+            <span className="tag tag-muted">{containerStateLabel(c.state)}</span>
+          </button>
+        </li>)}</ul>}
+      </aside>
+      <FileBrowser key={current?.id} current={current} />
+    </div>
+  </div>
+}
+
+function FileBrowser({ current }: { current?: ContainersResp['containers'][number] }) {
+  const [activePath, setPath] = useState('/')
   const activeId = current?.id ?? ''
-  const activePath = path
   const files = useLoad<ContainerFilesResp>(
     () => activeId ? api.get<ContainerFilesResp>(`/api/containers/${seg(activeId)}/files${qs({ path: activePath })}`) : Promise.resolve({ path: activePath, entries: [] }),
     [activeId, activePath],
@@ -64,9 +84,6 @@ export default function ContainerFiles() {
     return q ? rows.filter((e) => e.name.toLowerCase().includes(q)) : rows
   }, [files.data, filter])
 
-  function choose(id: string) {
-    setSelected(id); setPath('/'); setFilter(''); setError(''); setEdit(null)
-  }
   function enter(e: ContainerFileEntry) {
     if (e.kind !== 'dir') return
     setPath(e.path); setFilter('')
@@ -134,21 +151,7 @@ export default function ContainerFiles() {
     }
   }
 
-  const listError = list.error ?? (list.data && (!list.data.connected || list.data.error) ? new ApiError(503, list.data.error || 'Docker 未连接') : null)
-
-  return <div className="page-body container-tools">
-    <div className="page-head"><div><h1>文件管理</h1><p className="text-muted">选择容器后管理其文件系统；写入与删除会直接改动容器可写层。</p></div></div>
-    <div className="container-tools-layout">
-      <aside className="container-sidebar" aria-label="容器列表">
-        <div className="container-sidebar-head"><strong>容器</strong><span className="text-muted small">{containers.length}</span></div>
-        {listError ? <StateBlock kind={classifyError(listError) ?? 'error'} message={listError.message} onRetry={list.reload} /> : list.loading ? <StateBlock kind="loading" /> : containers.length === 0 ? <StateBlock kind="empty" message="暂无容器" /> : <ul>{containers.map((c) => <li key={c.id}>
-          <button type="button" className={`container-sidebar-item ${current?.id === c.id ? 'active' : ''}`} onClick={() => choose(c.id)}>
-            <span className={`state-dot state-${c.state}`} aria-hidden="true" />
-            <span className="container-sidebar-name"><strong>{c.name}</strong><span className="text-muted small">{c.image}</span></span>
-            <span className="tag tag-muted">{containerStateLabel(c.state)}</span>
-          </button>
-        </li>)}</ul>}
-      </aside>
+  return <>
       <section className="container-tool-main" aria-label="文件浏览">
         <div className="container-tool-bar">
           <button type="button" className="btn btn-secondary btn-sm" disabled={activePath === '/' || !current} onClick={up}>上一级</button>
@@ -178,7 +181,6 @@ export default function ContainerFiles() {
           </table>
         </div> : null}
       </section>
-    </div>
     <Modal open={edit !== null} title={`编辑 · ${edit?.name ?? ''}`} onClose={() => { if (!busy) setEdit(null) }} wide footer={<>
       <button type="button" className="btn btn-secondary" disabled={busy} onClick={() => setEdit(null)}>关闭</button>
       <button type="button" className="btn btn-primary" disabled={busy || !edit || current?.protected} title={current?.protected ? 'DockerMan 自身容器受保护' : undefined} onClick={() => void save()}>{busy ? '写入中…' : current?.protected ? '受保护，不可写入' : '保存到容器'}</button>
@@ -193,5 +195,5 @@ export default function ContainerFiles() {
       <Field label="目录名" hint={`将创建在 ${activePath}`} htmlFor="container-dir-name"><input id="container-dir-name" className="input" value={mkdir ?? ''} onChange={(e) => setMkdir(e.target.value)} autoFocus /></Field>
     </Modal>
     <ConfirmDialog spec={confirm} busy={busy} onCancel={() => { setConfirm(null); confirmAction.current = null }} onConfirm={() => { const a = confirmAction.current; setConfirm(null); confirmAction.current = null; a?.() }} />
-  </div>
+  </>
 }

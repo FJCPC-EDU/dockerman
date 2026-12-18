@@ -94,6 +94,13 @@ export default function Compose() {
   const opRequestByDir = useRef<Record<string, number>>({})
   const busyDirsRef = useRef<Record<string, boolean>>({})
   const projects = [...(list.data?.projects ?? [])].sort((a, b) => Number(b.running > 0) - Number(a.running > 0))
+  const byProject = new Map<string, ContainerRow[]>()
+  for (const row of containerList?.containers ?? []) {
+    const group = byProject.get(row.project)
+    if (group) group.push(row)
+    else byProject.set(row.project, [row])
+  }
+  const updatesByDir = new Map(updates.data?.projects.map((u) => [u.dir, u]))
   const filteredProjects = projects.filter((p) => runningFilter === 'all' ? true : runningFilter === 'running' ? (p.running ?? 0) > 0 : (p.running ?? 0) === 0)
   const projectsRef = useRef(projects)
   projectsRef.current = projects
@@ -355,9 +362,9 @@ export default function Compose() {
   }
 
   function projectCard(p: ComposeProject) {
-    const rows = composeProjectContainers(p, containerList?.containers ?? [])
-    const self = isSelfProject(p, containerList?.containers ?? [])
-    const update = updates.data?.projects.find((u) => u.dir === p.dir)
+    const rows = byProject.get(p.files?.project || p.dir) ?? []
+    const self = rows.some((c) => c.protected)
+    const update = updatesByDir.get(p.dir)
     const unknown = !!update?.error || update?.update_available === null || !!update?.images?.some((i) => i.status === 'unknown')
     const updateAvailable = hasComposeUpdate(update)
     const busy = !!busyDirs[p.dir] || scanBusy || confirm !== null

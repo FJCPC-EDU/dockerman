@@ -2,8 +2,25 @@ package api
 
 import (
 	"reflect"
+	"strings"
 	"testing"
 )
+
+func TestServiceImageRefsExcludeBuildOnly(t *testing.T) {
+	refs, err := serviceImageRefs(strings.NewReader(`{"services":{
+		"web":{"build":{"context":"."}},"db":{"image":"postgres:16"},
+		"proxy":{"image":"nginx"},"duplicate":{"image":"docker.io/library/nginx:latest"}
+	}}`))
+	want := []string{"docker.io/library/nginx:latest", "docker.io/library/postgres:16"}
+	if err != nil || !reflect.DeepEqual(refs, want) || !reflect.DeepEqual(refsToPull(refs, nil, nil), want) {
+		t.Fatalf("force update refs %v, err %v", refs, err)
+	}
+	for _, invalid := range []string{`{}`, `{"services":`, `{"services":{}} {}`} {
+		if _, err := serviceImageRefs(strings.NewReader(invalid)); err == nil {
+			t.Fatal("accepted invalid configuration")
+		}
+	}
+}
 
 func TestRefsToPullKeepsOnlyChangedImages(t *testing.T) {
 	refs := []string{

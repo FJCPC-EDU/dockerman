@@ -32,9 +32,11 @@ func TestCronSundayAndRestrictedDayOR(t *testing.T) {
 
 type cancelExec struct{ started chan struct{} }
 
-func (e cancelExec) Execute(ctx context.Context, _ int64, _, _, _ string, _ func(string)) error {
+func (e cancelExec) Execute(ctx context.Context, _ int64, _, _, _ string, emit func(string)) error {
+	emit("waiting")
 	close(e.started)
 	<-ctx.Done()
+	emit("stopped")
 	return ctx.Err()
 }
 func TestCancelAndStopWaitForFinishedRecord(t *testing.T) {
@@ -67,6 +69,29 @@ func TestCancelAndStopWaitForFinishedRecord(t *testing.T) {
 		t.Fatal("stopped scheduler accepted a run")
 	}
 }
+func TestReloadSharesSparseCronComputation(t *testing.T) {
+	first := time.Date(2026, 3, 10, 10, 0, 0, 0, time.UTC)
+	s := schedule{cron: "0 0 29 2 *", tz: "UTC"}
+	cache := make(scheduleTimes)
+	next := cache.next(s, first)
+	if next.IsZero() || cache.next(s, first.Add(time.Second)) != next {
+		t.Fatal("sparse cron result should be reused while still upcoming")
+	}
+	if got := cache.next(s, next); got.IsZero() || !got.After(next) {
+		t.Fatalf("expired schedule should advance without catch-up: got %v after %v", got, next)
+	}
+}
+
+func BenchmarkNextSparseCron(b *testing.B) {
+	after := time.Date(2026, 3, 10, 10, 0, 0, 0, time.UTC)
+	b.ReportAllocs()
+	for i := 0; i < b.N; i++ {
+		if _, ok := Next("0 0 29 2 *", "UTC", after); !ok {
+			b.Fatal("no next occurrence")
+		}
+	}
+}
+
 func TestConcurrentManagersReloadAreIndependent(t *testing.T) {
 	db, err := store.Open(t.TempDir())
 	if err != nil {

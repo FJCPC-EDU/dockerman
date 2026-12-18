@@ -31,6 +31,7 @@ type Task struct {
 	Error    string `json:"error"`
 	Log      string `json:"log"`
 	cancel   context.CancelFunc
+	live     *store.RunLog
 }
 
 type Fn func(ctx context.Context, emit func(string)) error
@@ -63,7 +64,7 @@ func (m *Manager) Start(parent context.Context, kind, target string, fn Fn) (int
 		return 0, err
 	}
 	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Minute)
-	t := &Task{ID: r.ID, Kind: kind, Target: target, Status: Running, Started: r.Started, cancel: cancel}
+	t := &Task{ID: r.ID, Kind: kind, Target: target, Status: Running, Started: r.Started, cancel: cancel, live: m.db.NewRunLog(r.ID)}
 	m.tasks[r.ID] = t
 	m.runners++
 	m.workers.Add(1)
@@ -93,18 +94,8 @@ func (m *Manager) run(ctx context.Context, t *Task, fn Fn) {
 		m.PruneInMemory()
 	}()
 	defer t.cancel()
-	buf := &common.BoundedLog{}
-	var emitMu sync.Mutex
-	emit := func(s string) {
-		emitMu.Lock()
-		defer emitMu.Unlock()
-		line := common.Redact(s) + "\n"
-		_, _ = buf.Write([]byte(line))
-		m.mu.Lock()
-		t.Log = buf.String()
-		m.mu.Unlock()
-		m.db.AppendRunLog(context.Background(), t.ID, buf.String())
-	}
+	buf := t.live
+	emit := buf.Emit
 	status, errText := Success, ""
 	err := fn(ctx, emit)
 	if err == nil && ctx.Err() != nil {
@@ -121,12 +112,12 @@ func (m *Manager) run(ctx context.Context, t *Task, fn Fn) {
 	} else {
 		emit("命令执行完成")
 	}
+	text := buf.Finish(string(status), errText)
 	now := time.Now().Unix()
 	m.mu.Lock()
 	t.Status, t.Error, t.Finished = status, errText, &now
-	t.Log = buf.String()
+	t.Log, t.live = text, nil
 	m.mu.Unlock()
-	m.db.FinishRun(context.Background(), t.ID, string(status), errText, buf.String())
 }
 
 func (m *Manager) Get(id int64) (*Task, bool) {
@@ -136,6 +127,9 @@ func (m *Manager) Get(id int64) (*Task, bool) {
 		cp := *t
 		cp.cancel = nil
 		m.mu.RUnlock()
+		if cp.live != nil {
+			cp.Log, cp.live = cp.live.String(), nil
+		}
 		return &cp, true
 	}
 	m.mu.RUnlock()

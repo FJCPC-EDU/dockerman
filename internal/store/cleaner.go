@@ -53,5 +53,6 @@ func TruncateLog(s string) string {
 	if len(s) <= maxLogRun {
 		return s
 	}
-	return "…[较早日志已截断]\n" + s[len(s)-maxLogRun:]
+	const marker = "…[较早日志已截断]\n"
+	return marker + s[len(s)-(maxLogRun-len(marker)):]
 }
