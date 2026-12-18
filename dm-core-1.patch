@@ -1,0 +1,342 @@
+diff --git a/internal/api/compose_update.go b/internal/api/compose_update.go
+index 94f572e..0b55e50 100644
+--- a/internal/api/compose_update.go
++++ b/internal/api/compose_update.go
+@@ -60,7 +60,9 @@ func (s *Server) updateProject(ctx context.Context, dir string, files compose.Fi
+ 		emit("原镜像身份读取失败，本次跳过旧镜像回收：" + common.Redact(err.Error()))
+ 		previous = nil
+ 	}
+-	if err := s.pullProject(ctx, files, abs, previous, emit); err != nil {
++	// A forced update must re-check mutable tags, including versions like
++	// postgres:16. Keep the old IDs only for post-deployment cleanup.
++	if err := s.pullProject(ctx, files, abs, nil, emit); err != nil {
+ 		return err
+ 	}
+ 	if err := s.upPulledProject(ctx, files, abs, emit); err != nil {
+@@ -86,11 +88,7 @@ func (s *Server) refreshProjectUpdates(ctx context.Context, dir string, files co
+ 		emit("部署成功；重新解析项目镜像未完成：" + common.Redact(err.Error()))
+ 		return
+ 	}
+-	s.projectRefsMu.Lock()
+-	if version == s.projectRefsVersion {
+-		s.projectRefs[dir] = projectImageRefs{Refs: refs}
+-	}
+-	s.projectRefsMu.Unlock()
++	s.cacheProjectRefresh(version, dir, refs)
+ 	checkCtx, cancel := context.WithTimeout(ctx, 45*time.Second)
+ 	defer cancel()
+ 	if err := s.updates.RefreshReferences(checkCtx, refs, emit); err != nil {
+diff --git a/internal/api/enhancements_test.go b/internal/api/enhancements_test.go
+index 12e747a..678631c 100644
+--- a/internal/api/enhancements_test.go
++++ b/internal/api/enhancements_test.go
+@@ -103,6 +103,21 @@ func TestCanonicalProjectImageReferencesMatchScanner(t *testing.T) {
+ 	}
+ }
+ 
++func TestProjectRefreshBeforeFirstScan(t *testing.T) {
++	s := &Server{}
++	s.invalidateProjectImages("demo")
++	version := s.projectRefsVersion
++	s.cacheProjectRefresh(version, "demo", []string{"docker.io/library/alpine:latest"})
++	if len(s.projectRefs["demo"].Refs) != 1 {
++		t.Fatal("first deployment did not populate the image cache")
++	}
++	s.invalidateProjectImages("demo")
++	s.cacheProjectRefresh(version, "demo", []string{"stale"})
++	if _, ok := s.projectRefs["demo"]; ok {
++		t.Fatal("stale deployment overwrote invalidation")
++	}
++}
++
+ func TestProjectImageCacheInvalidationRejectsStaleScan(t *testing.T) {
+ 	old := projectImageRefs{Refs: []string{"docker.io/library/alpine:latest"}}
+ 	s := &Server{projectRefs: map[string]projectImageRefs{"demo": old, "other": old}}
+diff --git a/internal/api/handlers_compose.go b/internal/api/handlers_compose.go
+index ae2355e..caeab61 100644
+--- a/internal/api/handlers_compose.go
++++ b/internal/api/handlers_compose.go
+@@ -98,10 +98,7 @@ func (s *Server) handleProjectDetail(w http.ResponseWriter, r *http.Request) {
+ 	}
+ 
+ 	// Service state comes from real containers tagged with the compose project.
+-	projectName := found.Files.Project
+-	if projectName == "" {
+-		projectName = dir
+-	}
++	projectName := s.compose.ProjectName(found.Dir, found.Files)
+ 	services := []map[string]any{}
+ 	if rows, err := s.docker.ListContainers(r.Context()); err == nil {
+ 		for _, c := range rows {
+@@ -402,6 +399,8 @@ func (s *Server) handleComposeOp(w http.ResponseWriter, r *http.Request) {
+ 				return fmt.Errorf("运行资源已移除，但项目目录删除失败：%w", err)
+ 			}
+ 			emit("Compose 项目目录已删除：" + abs)
++			s.compose.ForgetProject(ctx, dir)
++			s.invalidateProjectImages(dir)
+ 			return nil
+ 		}
+ 		s.compose.NoteLastOp(ctx, dir, in.Op)
+diff --git a/internal/api/image_updates.go b/internal/api/image_updates.go
+index e0ee3c2..517e67a 100644
+--- a/internal/api/image_updates.go
++++ b/internal/api/image_updates.go
+@@ -4,7 +4,9 @@ import (
+ 	"context"
+ 	"encoding/json"
+ 	"fmt"
++	"io"
+ 	"net/http"
++	"os/exec"
+ 	"sort"
+ 	"strings"
+ 	"sync"
+@@ -44,13 +46,46 @@ func canonicalImageRef(value string) string {
+ func projectImages(ctx context.Context, files compose.Files, abs string) ([]string, error) {
+ 	ctx, cancel := context.WithTimeout(ctx, 10*time.Second)
+ 	defer cancel()
+-	text, err := composeCapture(ctx, abs, files.Selected, files.Project, files.Profile, "config", "--images")
++	// --images also emits generated names for build-only services. Only use
++	// explicit service images. Never expose the resolved config in logs/errors.
++	args, err := composeArgs(abs, files.Selected, files.Project, files.Profile, "config", "--format", "json")
+ 	if err != nil {
+ 		return nil, err
+ 	}
++	cmd := exec.CommandContext(ctx, "docker", args...)
++	cmd.Dir = abs
++	stdout, err := cmd.StdoutPipe()
++	if err != nil {
++		return nil, err
++	}
++	if err := cmd.Start(); err != nil {
++		return nil, err
++	}
++	refs, parseErr := serviceImageRefs(io.LimitReader(stdout, 16<<20))
++	if parseErr != nil {
++		cancel()
++	}
++	waitErr := cmd.Wait()
++	if parseErr != nil {
++		return nil, parseErr
++	}
++	if waitErr != nil {
++		return nil, fmt.Errorf("解析 Compose 镜像失败：%w", waitErr)
++	}
++	return refs, nil
++}
++
++func serviceImageRefs(input io.Reader) ([]string, error) {
++	var config struct {
++		Services map[string]struct{ Image string }
++	}
++	dec := json.NewDecoder(input)
++	if dec.Decode(&config) != nil || len(config.Services) == 0 || dec.Decode(new(any)) != io.EOF {
++		return nil, fmt.Errorf("无法读取 Compose 服务配置，请检查文件及配置大小（上限 16 MiB）")
++	}
+ 	set := map[string]bool{}
+-	for _, line := range strings.Split(text, "\n") {
+-		if ref := strings.TrimSpace(line); ref != "" {
++	for _, service := range config.Services {
++		if ref := strings.TrimSpace(service.Image); ref != "" {
+ 			set[canonicalImageRef(ref)] = true
+ 		}
+ 	}
+@@ -69,6 +104,19 @@ func (s *Server) invalidateProjectImages(dir string) {
+ 	s.projectRefsMu.Unlock()
+ }
+ 
++// A deployment can finish before the first scheduled scan, or while scans are disabled.
++func (s *Server) cacheProjectRefresh(version uint64, dir string, refs []string) {
++	s.projectRefsMu.Lock()
++	defer s.projectRefsMu.Unlock()
++	if version != s.projectRefsVersion {
++		return
++	}
++	if s.projectRefs == nil {
++		s.projectRefs = make(map[string]projectImageRefs)
++	}
++	s.projectRefs[dir] = projectImageRefs{Refs: refs}
++}
++
+ func (s *Server) cacheProjectImages(version uint64, resolved map[string]projectImageRefs) {
+ 	s.projectRefsMu.Lock()
+ 	defer s.projectRefsMu.Unlock()
+@@ -340,10 +388,7 @@ func (s *Server) handleDockerSettingsPut(w http.ResponseWriter, r *http.Request)
+ }
+ 
+ func (s *Server) protectSelfProject(ctx context.Context, files compose.Files, dir string) error {
+-	project := files.Project
+-	if project == "" {
+-		project = dir
+-	}
++	project := s.compose.ProjectName(dir, files)
+ 	if project == "dockerman" {
+ 		return fmt.Errorf("DockerMan 自身请使用右上角专用更新入口，普通 Compose 操作会中断当前服务")
+ 	}
+@@ -466,7 +511,7 @@ func (s *Server) pullProject(ctx context.Context, files compose.Files, abs strin
+ 		return nil
+ 	}
+ 	for _, ref := range refs {
+-		emit("新镜像引用，仅拉取这一项：" + ref)
++		emit("拉取项目镜像：" + ref)
+ 		if err := s.updates.PullImageSingle(ctx, ref, emit); err != nil {
+ 			return err
+ 		}
+diff --git a/internal/api/project_status_test.go b/internal/api/project_status_test.go
+new file mode 100644
+index 0000000..aefce67
+--- /dev/null
++++ b/internal/api/project_status_test.go
+@@ -0,0 +1,91 @@
++package api
++
++import (
++	"context"
++	"errors"
++	"fmt"
++	"testing"
++
++	"dockerman/internal/compose"
++	"dockerman/internal/docker"
++)
++
++func TestProjectStatusSnapshot(t *testing.T) {
++	calls := 0
++	list := func(context.Context) ([]docker.ContainerRow, error) {
++		calls++
++		if calls == 1 {
++			return nil, errors.New("offline")
++		}
++		return []docker.ContainerRow{
++			{Project: "a", State: "running"}, {Project: "a", State: "exited"},
++			{Project: "ab", State: "running"}, {Project: "paused", State: "paused"},
++		}, nil
++	}
++	ctx := context.Background()
++	offline := &projectStatusAdapter{list: list}
++	for _, name := range []string{"a", "ab"} {
++		if got := offline.ProjectStatus(ctx, name); got.Status != "unknown" {
++			t.Fatalf("offline %s: %+v", name, got)
++		}
++	}
++	fresh := &projectStatusAdapter{list: list}
++	for name, want := range map[string]compose.StatusInfo{
++		"a":       {Status: "partial", Running: 1, Total: 2},
++		"ab":      {Status: "running", Running: 1, Total: 1},
++		"paused":  {Status: "stopped", Total: 1},
++		"missing": {Status: "stopped"},
++	} {
++		if got := fresh.ProjectStatus(ctx, name); got != want {
++			t.Fatalf("%s: %+v, want %+v", name, got, want)
++		}
++	}
++	if calls != 2 {
++		t.Fatalf("got %d inventory reads across two scans", calls)
++	}
++}
++
++// Measure complete per-scan indexing and lookup, excluding Engine I/O.
++func BenchmarkProjectStatus(b *testing.B) {
++	ctx := context.Background()
++	for _, n := range []int{100, 1000} {
++		rows := make([]docker.ContainerRow, 0, n*3)
++		names := make([]string, n)
++		for i := range names {
++			names[i] = fmt.Sprintf("project-%04d", i)
++			for j := 0; j < 3; j++ {
++				rows = append(rows, docker.ContainerRow{Project: names[i], State: "running"})
++			}
+		}
++		list := func(context.Context) ([]docker.ContainerRow, error) { return rows, nil }
++		b.Run(fmt.Sprintf("linear/%d", n), func(b *testing.B) {
++			for i := 0; i < b.N; i++ {
++				for _, name := range names {
++					running, total := 0, 0
++					for _, r := range rows {
+					if r.Project == name {
+						total++
+						if r.State == "running" {
+							running++
+						}
+					}
+				}
+				if running != 3 || total != 3 {
+					b.Fatal(name)
+				}
+			}
+		}
+	})
++		b.Run(fmt.Sprintf("indexed/%d", n), func(b *testing.B) {
++			for i := 0; i < b.N; i++ {
++				snapshot := &projectStatusAdapter{list: list}
++				for _, name := range names {
++					st := snapshot.ProjectStatus(ctx, name)
++					if st.Running != 3 || st.Total != 3 {
+					b.Fatal(name)
+				}
+			}
+		}
+	})
+	}
+}
+diff --git a/internal/api/pull_refs_test.go b/internal/api/pull_refs_test.go
+index 8ad794e..e43d5bc 100644
+--- a/internal/api/pull_refs_test.go
++++ b/internal/api/pull_refs_test.go
+@@ -2,9 +2,26 @@ package api
+ 
+ import (
+ 	"reflect"
++	"strings"
+ 	"testing"
+ )
+ 
++func TestServiceImageRefsExcludeBuildOnly(t *testing.T) {
++	refs, err := serviceImageRefs(strings.NewReader(`{"services":{
++		"web":{"build":{"context":"."}},"db":{"image":"postgres:16"},
++		"proxy":{"image":"nginx"},"duplicate":{"image":"docker.io/library/nginx:latest"}
++	}}`))
++	want := []string{"docker.io/library/nginx:latest", "docker.io/library/postgres:16"}
++	if err != nil || !reflect.DeepEqual(refs, want) || !reflect.DeepEqual(refsToPull(refs, nil, nil), want) {
++		t.Fatalf("force update refs %v, err %v", refs, err)
++	}
++	for _, invalid := range []string{`{}`, `{"services":`, `{"services":{}} {}`} {
+ 		if _, err := serviceImageRefs(strings.NewReader(invalid)); err == nil {
++			t.Fatal("accepted invalid configuration")
++		}
++	}
++}
++
+ func TestRefsToPullKeepsOnlyChangedImages(t *testing.T) {
+ 	refs := []string{
+ 		"docker.io/library/nginx:1.25",
+@@ -69,4 +86,4 @@ func TestRefsToPullWithoutDeploymentPullsEverythingPullable(t *testing.T) {
+ 	if !reflect.DeepEqual(got, []string{"docker.io/library/nginx:1.25"}) {
+ 		t.Fatalf("first deployment pulled %v", got)
+ 	}
+-}
+\ No newline at end of file
++}
+diff --git a/internal/api/server.go b/internal/api/server.go
+index f43ea76..a31a7bd 100644
+--- a/internal/api/server.go
++++ b/internal/api/server.go
+@@ -79,17 +79,46 @@ func (s *Server) StopTasks() {
+ 	s.tasks.Stop()
+ }
+ 
+-// projectStatusAdapter bridges docker.Manager's (int,int,string) signature to
+-// the compose.ProjectStatus interface used by Scan.
+-type projectStatusAdapter struct{ m *docker.Manager }
+-
+-func (a projectStatusAdapter) ProjectStatus(ctx context.Context, project string) compose.StatusInfo {
+-	running, total, status := a.m.ProjectStatus(ctx, project)
+-	return compose.StatusInfo{Running: running, Total: total, Status: status}
++// One lazy snapshot per scan. A nil index means Docker was unavailable,
++// while a missing key in a successful snapshot means no containers exist.
++type projectStatusAdapter struct {
++	list      func(context.Context) ([]docker.ContainerRow, error)
++	once      sync.Once
++	byProject map[string]compose.StatusInfo
+ }
+ 
