@@ -68,8 +68,9 @@ try {
   const external = { '../api': { api, qs: () => '', seg: encodeURIComponent, ApiError: class extends Error {} }, '../lib': mockLib }
   const images = load('pages/Images.tsx', external), compose = load('pages/Compose.tsx', external), dashboard = load('pages/Dashboard.tsx', external), cleanup = load('pages/Cleanup.tsx', external), registry = load('components/RegistrySettingsDialog.tsx', external)
   const image = { id: 'sha256:new' }, result = { ref: 'nginx:latest', image_id: image.id, remote_image_id: 'sha256:remote', update_available: false, status: 'current', checked_at: 1, error: '' }
-  assert.equal(images.findImageUpdate(image, result.ref, [{ ...result, image_id: 'sha256:old' }, result]), result)
-  assert.equal(images.findImageUpdate(image, 'nginx:other', [result]), undefined)
+  const find = images.indexImageUpdates([{ ...result, image_id: 'sha256:old' }, result])
+  assert.equal(find(image, result.ref), result)
+  assert.equal(find(image, 'nginx:other'), undefined)
   for (const [familiar, full] of [
     ['nginx', 'docker.io/library/nginx:latest'], ['nginx:main', 'docker.io/library/nginx:main'],
     ['owner/app:main', 'docker.io/owner/app:main'], ['docker.io/nginx:main', 'docker.io/library/nginx:main'],
@@ -83,11 +84,12 @@ try {
     ['localhost:5000/app:main@sha256:digest', 'localhost:5000/app@sha256:digest'],
   ]) {
     const normalized = { ...result, ref: full }
-    assert.equal(images.findImageUpdate(image, familiar, [normalized]), normalized)
-    assert.equal(images.findImageUpdate({ id: 'sha256:old' }, familiar, [normalized]), undefined)
+    const lookup = images.indexImageUpdates([normalized])
+    assert.equal(lookup(image, familiar), normalized)
+    assert.equal(lookup({ id: 'sha256:old' }, familiar), undefined)
   }
   const untagged = { ...result, ref: image.id, status: 'untagged' }
-  assert.equal(images.findImageUpdate(image, '', [untagged]), untagged)
+  assert.equal(images.indexImageUpdates([untagged])(image, ''), untagged)
   assert.equal(images.imageUpdateLabel().label, '未扫描')
   assert.equal(images.imageUpdateLabel(result).label, '已是最新')
   assert.equal(images.imageUpdateLabel({ ...result, update_available: null }).label, '检查未知')

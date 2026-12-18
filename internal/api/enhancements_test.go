@@ -103,6 +103,21 @@ func TestCanonicalProjectImageReferencesMatchScanner(t *testing.T) {
 	}
 }
 
+func TestProjectRefreshBeforeFirstScan(t *testing.T) {
+	s := &Server{}
+	s.invalidateProjectImages("demo")
+	version := s.projectRefsVersion
+	s.cacheProjectRefresh(version, "demo", []string{"docker.io/library/alpine:latest"})
+	if len(s.projectRefs["demo"].Refs) != 1 {
+		t.Fatal("first deployment did not populate the image cache")
+	}
+	s.invalidateProjectImages("demo")
+	s.cacheProjectRefresh(version, "demo", []string{"stale"})
+	if _, ok := s.projectRefs["demo"]; ok {
+		t.Fatal("stale deployment overwrote invalidation")
+	}
+}
+
 func TestProjectImageCacheInvalidationRejectsStaleScan(t *testing.T) {
 	old := projectImageRefs{Refs: []string{"docker.io/library/alpine:latest"}}
 	s := &Server{projectRefs: map[string]projectImageRefs{"demo": old, "other": old}}

@@ -57,6 +57,7 @@ export default function Navigation() {
   const custom = config.custom
 
   async function save(next: NavigationConfig): Promise<boolean> {
+    if (!saved.data) { notify('导航配置尚未读取成功，暂不能保存，请稍后重试', 'warning'); return false }
     const previous = config
     setConfig(next)
     setSaving(true)
@@ -123,7 +124,7 @@ export default function Navigation() {
 
   const editingExistingCustom = editor?.kind === 'custom' && custom.some((x) => x.id === editor.id)
   const needle = query.trim().toLowerCase()
-  const visibleApps = apps.filter(({ container, primary }) => !needle || `${container.name} ${container.project} ${container.service} ${primary.url}`.toLowerCase().includes(needle))
+  const visibleApps = apps.filter(({ container, primary, override }) => !needle || `${container.name} ${container.project} ${container.service} ${primary.url} ${override?.title ?? ''}`.toLowerCase().includes(needle))
   const visibleCustom = custom.filter((item) => !needle || `${item.title} ${item.url}`.toLowerCase().includes(needle))
 
   return <div className="page-body navigation-page">

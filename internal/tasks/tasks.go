@@ -20,6 +20,20 @@ type Exec interface {
 	Execute(ctx context.Context, runID int64, kind, target, options string, emit func(string)) error
 }
 
+type schedule struct{ cron, tz string }
+
+// Share scans only within one reload. A slow reload can cross a minute boundary.
+type scheduleTimes map[schedule]time.Time
+
+func (times scheduleTimes) next(s schedule, now time.Time) time.Time {
+	if next, ok := times[s]; ok && (next.IsZero() || next.After(now)) {
+		return next
+	}
+	next, _ := Next(s.cron, s.tz, now)
+	times[s] = next
+	return next
+}
+
 type Manager struct {
 	db      *store.DB
 	exec    Exec
@@ -27,7 +41,7 @@ type Manager struct {
 	mu      sync.Mutex
 	locks   map[string]bool
 	timers  map[int64]*time.Timer
-	wanted  map[int64]string
+	wanted  map[int64]schedule
 	running map[int64]context.CancelFunc
 	workers sync.WaitGroup
 	ctx     context.Context
@@ -36,7 +50,7 @@ type Manager struct {
 
 func New(db *store.DB, exec Exec, n *notify.Manager) *Manager {
 	ctx, cancel := context.WithCancel(context.Background())
-	return &Manager{db: db, exec: exec, notify: n, locks: map[string]bool{}, timers: map[int64]*time.Timer{}, wanted: map[int64]string{}, running: map[int64]context.CancelFunc{}, ctx: ctx, cancel: cancel}
+	return &Manager{db: db, exec: exec, notify: n, locks: map[string]bool{}, timers: map[int64]*time.Timer{}, wanted: map[int64]schedule{}, running: map[int64]context.CancelFunc{}, ctx: ctx, cancel: cancel}
 }
 
 // Start recovers valid schedules after restart; missed runs are NOT backfilled.
@@ -87,21 +101,24 @@ func (m *Manager) Reload() {
 	if m.ctx.Err() != nil {
 		return
 	}
-	valid := map[int64]bool{}
+	valid := make(map[int64]bool, len(list))
+	upcoming := make(scheduleTimes)
 	for _, t := range list {
 		if !t.Enabled {
 			continue
 		}
-		next, ok := Next(t.Cron, t.TZ, time.Now())
-		if !ok {
+		want := schedule{t.Cron, t.TZ}
+		old := m.timers[t.ID]
+		if old != nil && m.wanted[t.ID] == want {
+			valid[t.ID] = true
+			continue
+		}
+		next := upcoming.next(want, time.Now())
+		if next.IsZero() {
 			continue
 		}
 		valid[t.ID] = true
-		want := t.Cron + "\x00" + t.TZ
-		if old := m.timers[t.ID]; old != nil {
-			if m.wanted[t.ID] == want {
-				continue
-			}
+		if old != nil {
 			old.Stop()
 		}
 		id, cron, tz := t.ID, t.Cron, t.TZ
@@ -223,14 +240,8 @@ func (m *Manager) Cancel(runID int64) error {
 }
 
 func (m *Manager) execute(ctx context.Context, runID int64, t store.Task, source string) {
-	buf := &common.BoundedLog{}
-	var emitMu sync.Mutex
-	emit := func(s string) {
-		emitMu.Lock()
-		defer emitMu.Unlock()
-		_, _ = buf.Write([]byte(common.Redact(s) + "\n"))
-		m.db.AppendRunLog(context.Background(), runID, buf.String())
-	}
+	buf := m.db.NewRunLog(runID)
+	emit := buf.Emit
 	emit(fmt.Sprintf("开始执行：%s / %s（来源：%s）", t.Kind, t.Target, source))
 	start := time.Now()
 	err := m.exec.Execute(ctx, runID, t.Kind, t.Target, t.Options, emit)
@@ -244,7 +255,7 @@ func (m *Manager) execute(ctx context.Context, runID int64, t store.Task, source
 	} else {
 		emit(fmt.Sprintf("执行完成，耗时 %s", time.Since(start).Round(time.Millisecond)))
 	}
-	m.db.FinishRun(context.Background(), runID, status, errText, buf.String())
+	buf.Finish(status, errText)
 	m.notify.Event(m.ctx, "task", t.Name, status, fmt.Sprintf("任务 %s 对 %s 执行%s", t.Name, t.Target, statusLabel(status)))
 	m.db.Audit(context.Background(), "scheduler", "task."+t.Kind, t.Target, status)
 }

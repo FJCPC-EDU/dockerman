@@ -54,10 +54,13 @@ func (m *Manager) listContainers(ctx context.Context, size bool) ([]ContainerRow
 		}
 		health := "none"
 		st := x.Status
-		if strings.Contains(st, "healthy") && !strings.Contains(st, "unhealthy") {
-			health = "healthy"
-		} else if strings.Contains(st, "unhealthy") {
+		switch {
+		case strings.Contains(st, "(health: starting)"), strings.Contains(st, "(starting)"):
+			health = "starting"
+		case strings.Contains(st, "unhealthy"):
 			health = "unhealthy"
+		case strings.Contains(st, "healthy"):
+			health = "healthy"
 		}
 		r := ContainerRow{
 			ID: x.ID, ShortID: common.ShortID(x.ID), Name: name, Image: x.Image, ImageID: x.ImageID,
@@ -459,20 +462,26 @@ func (m *Manager) AggregateStats(ctx context.Context) StatsView {
 // ---- images ----
 
 func (m *Manager) ListImages(ctx context.Context) ([]ImageRow, error) {
+	images, _, err := m.imageInventory(ctx)
+	return images, err
+}
+
+// Return the same container snapshot used to compute usage and names.
+func (m *Manager) imageInventory(ctx context.Context) ([]ImageRow, []ContainerRow, error) {
 	c, err := m.raw()
 	if err != nil {
-		return nil, err
+		return nil, nil, err
 	}
 	ctx, cancel := context.WithTimeout(ctx, 20*time.Second)
 	defer cancel()
-	list, err := c.ImageList(ctx, image.ListOptions{All: true, ContainerCount: true})
+	list, err := c.ImageList(ctx, image.ListOptions{All: true})
 	if err != nil {
-		return nil, err
+		return nil, nil, err
 	}
 	// Some Engine versions return Containers=-1; actual container ImageID is authoritative.
 	containers, err := m.ListContainers(ctx)
 	if err != nil {
-		return nil, fmt.Errorf("读取镜像关联容器失败：%w", err)
+		return nil, nil, fmt.Errorf("读取镜像关联容器失败：%w", err)
 	}
 	usage := make(map[string][]string)
 	for _, ctr := range containers {
@@ -485,11 +494,11 @@ func (m *Manager) ListImages(ctx context.Context) ([]ImageRow, error) {
 		sort.Strings(names)
 		out = append(out, ImageRow{ID: x.ID, ShortID: common.ShortID(x.ID), RepoTags: x.RepoTags, Size: x.Size, Created: x.Created, Dangling: dangling, Used: len(names) > 0, Containers: int64(len(names)), ContainerNames: names})
 	}
-	return out, nil
+	return out, containers, nil
 }
 
 func (m *Manager) ImageDetail(ctx context.Context, id string) (ImageRow, []ContainerRow, error) {
-	imgs, err := m.ListImages(ctx)
+	imgs, containers, err := m.imageInventory(ctx)
 	if err != nil {
 		return ImageRow{}, nil, err
 	}
@@ -502,10 +511,6 @@ func (m *Manager) ImageDetail(ctx context.Context, id string) (ImageRow, []Conta
 	}
 	if found == nil {
 		return ImageRow{}, nil, errors.New("镜像不存在")
-	}
-	containers, err := m.ListContainers(ctx)
-	if err != nil {
-		return ImageRow{}, nil, err
 	}
 	related := []ContainerRow{}
 	for _, c := range containers {

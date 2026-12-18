@@ -55,6 +55,36 @@ func NewWithStore(root string, db *store.DB) (*ManagerStore, error) {
 
 func (m *ManagerStore) metaKey(dir string) string { return metaKeyPrefix + dir }
 
+// ProjectName follows Compose: an explicit project setting wins, then the
+// top-level name in the first selected file, then the directory name.
+func (m *ManagerStore) ProjectName(dir string, files Files) string {
+	if files.Project != "" {
+		return files.Project
+	}
+	if len(files.Selected) > 0 {
+		abs, err := m.ProjectDir(dir)
+		if err == nil {
+			if b, err := readComposeFile(filepath.Join(abs, files.Selected[0])); err == nil {
+				var doc struct {
+					Name string `yaml:"name"`
+				}
+				if yaml.Unmarshal(b, &doc) == nil {
+					if name := strings.TrimSpace(doc.Name); name != "" && !strings.Contains(name, "$") {
+						return name
+					}
+				}
+			}
+		}
+	}
+	return dir
+}
+
+// ForgetProject clears metadata that must not leak into a recreated project.
+func (m *ManagerStore) ForgetProject(ctx context.Context, dir string) {
+	_ = m.db.SetSetting(ctx, m.metaKey(dir), "")
+	_ = m.db.SetSetting(ctx, "compose.last:"+dir, "")
+}
+
 func (m *ManagerStore) loadMeta(dir string) Files {
 	f := Files{Mains: []string{}, Overrides: []string{}, Selected: []string{}, Profile: []string{}}
 	_ = m.db.GetJSON(context.Background(), m.metaKey(dir), &f)
@@ -134,10 +164,7 @@ func (m *ManagerStore) Scan(ctx context.Context, docker ProjectStatus) ([]Projec
 				}
 			}
 			// 通过 Compose 标签关联容器；不盲信标签中的路径或名称
-			name := p.Files.Project
-			if name == "" {
-				name = e.Name()
-			}
+			name := m.ProjectName(e.Name(), p.Files)
 			if docker != nil {
 				st := docker.ProjectStatus(ctx, name)
 				p.Running, p.Total = st.Running, st.Total

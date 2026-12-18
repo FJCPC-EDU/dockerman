@@ -1,4 +1,4 @@
-import { useState } from 'react'
+import { useMemo, useState } from 'react'
 import {
   api, seg, ApiError, type ImageDeleteResp, type ImageRow,
   type ImagesResp, type RunIdResp, type ImageUpdateResult, type ScanSettings, type ImageUpdatesResp as ImageUpdates,
@@ -12,7 +12,7 @@ import LogPanel from '../components/LogPanel'
 import { Field, Modal } from '../components/Modal'
 import StateBlock from '../components/StateBlock'
 
-export function findImageUpdate(image: ImageRow, ref: string, results: ImageUpdateResult[]): ImageUpdateResult | undefined {
+export function indexImageUpdates(results: ImageUpdateResult[]) {
   // Engine tags may be familiar names; scanner references use Docker's fully qualified form.
   function canonical(value: string): string {
     if (!value || value.startsWith('sha256:')) return value
@@ -27,7 +27,13 @@ export function findImageUpdate(image: ImageRow, ref: string, results: ImageUpda
     if (at >= 0) return name.slice(0, at).replace(/:[^/]*$/, '') + name.slice(at)
     return name.slice(name.lastIndexOf('/') + 1).includes(':') ? name : `${name}:latest`
   }
-  return results.find((r) => r.image_id === image.id && canonical(r.ref) === canonical(ref || image.id))
+  const index = new Map<string, ImageUpdateResult>()
+  const key = (id: string, ref: string) => `${id}\0${canonical(ref)}`
+  for (const result of results) {
+    const k = key(result.image_id, result.ref)
+    if (!index.has(k)) index.set(k, result)
+  }
+  return (image: ImageRow, ref: string) => index.get(key(image.id, ref || image.id))
 }
 export function imageUpdateLabel(result?: ImageUpdateResult): { label: string; tone: string } {
   if (!result) return { label: '未扫描', tone: 'muted' }
@@ -43,6 +49,7 @@ export function imageUpdateLabel(result?: ImageUpdateResult): { label: string; t
 export default function Images() {
   const list = useLoad<ImagesResp>(() => api.get<ImagesResp>('/api/images'))
   const updates = useLoad<ImageUpdates>(() => api.get<ImageUpdates>('/api/images/updates'))
+  const findImageUpdate = useMemo(() => indexImageUpdates(updates.data?.results ?? []), [updates.data?.results])
   const [scanBusy, setScanBusy] = useState(false)
   const [scanRunActive, setScanRunActive] = useState(false)
   const [scanRunId, setScanRunId] = useState<number | null>(null)
@@ -155,7 +162,7 @@ export default function Images() {
     { key: 'repo', title: '仓库 / 标签', render: (i) => i.repo_tags?.length ? <div className="cell-stack">{i.repo_tags.map((t) => <div className="repo-tag-line" key={t}><Copyable value={t} truncate={36} />{(i.repo_tags?.length ?? 0) > 1 && <button type="button" className="link-btn" disabled={deleteBusy || runActive} onClick={() => askRemoveTag(i, t)}>移除</button>}</div>)}</div> : <span className="cell-stack"><span className="tag tag-muted" title="已没有标签，只剩摘要引用">无标签</span><span className="cell-sub mono text-muted">{(i.id || '').replace(/^sha256:/, '').slice(0, 12)}</span></span>, sortValue: (i) => i.repo_tags?.[0] ?? '' },
     { key: 'id', title: '镜像 ID', render: (i) => <span className="mono-id"><Copyable value={i.id} label={i.short_id} display={(i.id || '').replace(/^sha256:/, '').slice(0, 12)} /></span> },
     { key: 'updates', title: '更新状态', render: (i) => <div className="cell-stack">{(i.repo_tags?.length ? i.repo_tags : ['']).map((ref) => {
-      const result = findImageUpdate(i, ref, updates.data?.results ?? [])
+      const result = findImageUpdate(i, ref)
       const state = imageUpdateLabel(result)
       return <div className="image-update-line" key={ref || i.id}><span className={`tag tag-${state.tone}`} title={result?.error || (result?.checked_at ? `检查于 ${fmtTime(result.checked_at)}` : '尚无此引用与镜像 ID 的检查结果')}>{state.label}</span>{(i.repo_tags?.length ?? 0) > 1 && <span className="mono small">{ref}</span>}{result?.error && <span className="small text-danger cell-sub" title={result.error}>{result.error}</span>}</div>
     })}</div> },

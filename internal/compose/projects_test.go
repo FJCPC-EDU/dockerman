@@ -37,6 +37,39 @@ func writeProjectFile(t *testing.T, root, dir, name, content string) {
 	}
 }
 
+func TestProjectNameAndForgetProject(t *testing.T) {
+	ms, root := newProjectStore(t)
+	ctx := context.Background()
+	writeProjectFile(t, root, "named", "compose.yaml", "name: declared-name\nservices:\n  web:\n    image: nginx\n")
+	writeProjectFile(t, root, "plain", "compose.yaml", "services:\n  web:\n    image: nginx\n")
+	cases := []struct {
+		dir  string
+		in   Files
+		want string
+	}{
+		{"named", Files{Selected: []string{"compose.yaml"}}, "declared-name"},
+		{"named", Files{Selected: []string{"compose.yaml"}, Project: "explicit"}, "explicit"},
+		{"plain", Files{Selected: []string{"compose.yaml"}}, "plain"},
+		{"missing", Files{}, "missing"},
+	}
+	for _, tc := range cases {
+		if got := ms.ProjectName(tc.dir, tc.in); got != tc.want {
+			t.Errorf("ProjectName(%q, %+v) = %q, want %q", tc.dir, tc.in, got, tc.want)
+		}
+	}
+	if err := ms.saveMeta("named", Files{Selected: []string{"compose.yaml"}, Project: "explicit"}); err != nil {
+		t.Fatal(err)
+	}
+	_ = ms.db.SetSetting(ctx, "compose.last:named", "2026-01-01 up")
+	ms.ForgetProject(ctx, "named")
+	if meta := ms.loadMeta("named"); len(meta.Selected) != 0 || meta.Project != "" {
+		t.Fatalf("metadata survived deletion: %+v", meta)
+	}
+	if last, _ := ms.db.Setting(ctx, "compose.last:named"); last != "" {
+		t.Fatalf("last operation survived deletion: %q", last)
+	}
+}
+
 func TestConfigureSelection(t *testing.T) {
 	ms, root := newProjectStore(t)
 	ctx := context.Background()

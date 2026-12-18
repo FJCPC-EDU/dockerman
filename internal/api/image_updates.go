@@ -4,7 +4,9 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"io"
 	"net/http"
+	"os/exec"
 	"sort"
 	"strings"
 	"sync"
@@ -44,13 +46,46 @@ func canonicalImageRef(value string) string {
 func projectImages(ctx context.Context, files compose.Files, abs string) ([]string, error) {
 	ctx, cancel := context.WithTimeout(ctx, 10*time.Second)
 	defer cancel()
-	text, err := composeCapture(ctx, abs, files.Selected, files.Project, files.Profile, "config", "--images")
+	// --images also emits generated names for build-only services. Only use
+	// explicit service images. Never expose the resolved config in logs/errors.
+	args, err := composeArgs(abs, files.Selected, files.Project, files.Profile, "config", "--format", "json")
 	if err != nil {
 		return nil, err
 	}
+	cmd := exec.CommandContext(ctx, "docker", args...)
+	cmd.Dir = abs
+	stdout, err := cmd.StdoutPipe()
+	if err != nil {
+		return nil, err
+	}
+	if err := cmd.Start(); err != nil {
+		return nil, err
+	}
+	refs, parseErr := serviceImageRefs(io.LimitReader(stdout, 16<<20))
+	if parseErr != nil {
+		cancel()
+	}
+	waitErr := cmd.Wait()
+	if parseErr != nil {
+		return nil, parseErr
+	}
+	if waitErr != nil {
+		return nil, fmt.Errorf("解析 Compose 镜像失败：%w", waitErr)
+	}
+	return refs, nil
+}
+
+func serviceImageRefs(input io.Reader) ([]string, error) {
+	var config struct {
+		Services map[string]struct{ Image string }
+	}
+	dec := json.NewDecoder(input)
+	if dec.Decode(&config) != nil || len(config.Services) == 0 || dec.Decode(new(any)) != io.EOF {
+		return nil, fmt.Errorf("无法读取 Compose 服务配置，请检查文件及配置大小（上限 16 MiB）")
+	}
 	set := map[string]bool{}
-	for _, line := range strings.Split(text, "\n") {
-		if ref := strings.TrimSpace(line); ref != "" {
+	for _, service := range config.Services {
+		if ref := strings.TrimSpace(service.Image); ref != "" {
 			set[canonicalImageRef(ref)] = true
 		}
 	}
@@ -67,6 +102,19 @@ func (s *Server) invalidateProjectImages(dir string) {
 	delete(s.projectRefs, dir)
 	s.projectRefsVersion++
 	s.projectRefsMu.Unlock()
+}
+
+// A deployment can finish before the first scheduled scan, or while scans are disabled.
+func (s *Server) cacheProjectRefresh(version uint64, dir string, refs []string) {
+	s.projectRefsMu.Lock()
+	defer s.projectRefsMu.Unlock()
+	if version != s.projectRefsVersion {
+		return
+	}
+	if s.projectRefs == nil {
+		s.projectRefs = make(map[string]projectImageRefs)
+	}
+	s.projectRefs[dir] = projectImageRefs{Refs: refs}
 }
 
 func (s *Server) cacheProjectImages(version uint64, resolved map[string]projectImageRefs) {
@@ -340,10 +388,7 @@ func (s *Server) handleDockerSettingsPut(w http.ResponseWriter, r *http.Request)
 }
 
 func (s *Server) protectSelfProject(ctx context.Context, files compose.Files, dir string) error {
-	project := files.Project
-	if project == "" {
-		project = dir
-	}
+	project := s.compose.ProjectName(dir, files)
 	if project == "dockerman" {
 		return fmt.Errorf("DockerMan 自身请使用右上角专用更新入口，普通 Compose 操作会中断当前服务")
 	}
@@ -466,7 +511,7 @@ func (s *Server) pullProject(ctx context.Context, files compose.Files, abs strin
 		return nil
 	}
 	for _, ref := range refs {
-		emit("新镜像引用，仅拉取这一项：" + ref)
+		emit("拉取项目镜像：" + ref)
 		if err := s.updates.PullImageSingle(ctx, ref, emit); err != nil {
 			return err
 		}

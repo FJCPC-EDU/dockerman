@@ -113,10 +113,11 @@ func (d *DB) FinishRun(ctx context.Context, id int64, status, errText, logText s
 	_, _ = d.sql.ExecContext(ctx, `UPDATE runs SET status=?,finished=?,error=?,log=? WHERE id=?`, status, now, errText, TruncateLog(logText), id)
 }
 
+// AppendRunLog publishes a bounded snapshot only while the run is active.
 func (d *DB) AppendRunLog(ctx context.Context, id int64, text string) {
 	d.mu.Lock()
 	defer d.mu.Unlock()
-	_, _ = d.sql.ExecContext(ctx, `UPDATE runs SET log=? WHERE id=?`, TruncateLog(text), id)
+	_, _ = d.sql.ExecContext(ctx, `UPDATE runs SET log=? WHERE id=? AND status='running'`, TruncateLog(text), id)
 }
 
 // InterruptRunning marks orphaned executions after a crash as "interrupted" (never success).

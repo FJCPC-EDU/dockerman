@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from 'react'
+import { useEffect, useMemo, useRef, useState } from 'react'
 import { api, getCsrf, qs } from '../api'
 import { fmtBytes, notify } from '../lib'
 import Icon from '../components/Icon'
@@ -22,14 +22,17 @@ export default function HostFiles() {
   const [error, setError] = useState('')
   const [filter, setFilter] = useState('')
   const [sort, setSort] = useState<{ key: SortKey; desc: boolean }>({ key: 'name', desc: false })
+  const request = useRef(0)
 
   async function load(nextPath = path) {
+    const id = ++request.current
     setBusy(true); setError('')
     try {
       const result = await api.get<Listing>(`/api/host/files${qs({ path: nextPath })}`)
+      if (id !== request.current) return
       setData(result); setPath(nextPath)
-    } catch (e) { setError(e instanceof Error ? e.message : '读取失败') }
-    finally { setBusy(false) }
+    } catch (e) { if (id === request.current) setError(e instanceof Error ? e.message : '读取失败') }
+    finally { if (id === request.current) setBusy(false) }
   }
 
   useEffect(() => { void load('') }, [])

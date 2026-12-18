@@ -60,7 +60,9 @@ func (s *Server) updateProject(ctx context.Context, dir string, files compose.Fi
 		emit("原镜像身份读取失败，本次跳过旧镜像回收：" + common.Redact(err.Error()))
 		previous = nil
 	}
-	if err := s.pullProject(ctx, files, abs, previous, emit); err != nil {
+	// A forced update must re-check mutable tags, including versions like
+	// postgres:16. Keep the old IDs only for post-deployment cleanup.
+	if err := s.pullProject(ctx, files, abs, nil, emit); err != nil {
 		return err
 	}
 	if err := s.upPulledProject(ctx, files, abs, emit); err != nil {
@@ -86,11 +88,7 @@ func (s *Server) refreshProjectUpdates(ctx context.Context, dir string, files co
 		emit("部署成功；重新解析项目镜像未完成：" + common.Redact(err.Error()))
 		return
 	}
-	s.projectRefsMu.Lock()
-	if version == s.projectRefsVersion {
-		s.projectRefs[dir] = projectImageRefs{Refs: refs}
-	}
-	s.projectRefsMu.Unlock()
+	s.cacheProjectRefresh(version, dir, refs)
 	checkCtx, cancel := context.WithTimeout(ctx, 45*time.Second)
 	defer cancel()
 	if err := s.updates.RefreshReferences(checkCtx, refs, emit); err != nil {

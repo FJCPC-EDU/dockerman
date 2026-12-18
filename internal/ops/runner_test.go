@@ -43,14 +43,23 @@ func TestConcurrentEmitAndStop(t *testing.T) {
 		t.Fatal("finished run canceled")
 	}
 	started := make(chan struct{})
-	id, err = m.Start(context.Background(), "test", "cancel", func(ctx context.Context, _ func(string)) error { close(started); <-ctx.Done(); return nil })
+	id, err = m.Start(context.Background(), "test", "cancel", func(ctx context.Context, emit func(string)) error {
+		emit("live")
+		close(started)
+		<-ctx.Done()
+		emit("last line")
+		return nil
+	})
 	if err != nil {
 		t.Fatal(err)
 	}
 	<-started
+	if live, ok := m.Get(id); !ok || live.Log != "live\n" {
+		t.Fatal("live log not immediately visible")
+	}
 	m.Stop()
 	r, err = db.Run(context.Background(), id)
-	if err != nil || r.Status != "canceled" {
+	if err != nil || r.Status != "canceled" || !strings.HasPrefix(r.Log, "live\nlast line\n") || !strings.Contains(r.Log, "取消") {
 		t.Fatalf("%+v %v", r, err)
 	}
 	if _, err := m.Start(context.Background(), "test", "closed", func(context.Context, func(string)) error { return nil }); err == nil {
