@@ -9,7 +9,7 @@ import (
 )
 
 // Build identity is injected by Dockerfile, and survives a mutable latest tag.
-var Version = "0.8.28"
+var Version = "0.8.29"
 var Commit = "unknown"
 
 func (s *Server) handleSystem(w http.ResponseWriter, r *http.Request) {
@@ -17,9 +17,15 @@ func (s *Server) handleSystem(w http.ResponseWriter, r *http.Request) {
 	defer cancel()
 	writeJSON(w, http.StatusOK, map[string]any{
 		"version": Version, "commit": Commit,
+		"default_update_image": DefaultSelfUpdateImage,
 		"self_update": s.docker.SelfUpdateInfo(ctx),
 	})
 }
+
+// DefaultSelfUpdateImage is the only implicit target. Build-time repository
+// metadata does not follow transferred repositories, so keep the supported
+// registry in one place for both the API and its web client.
+const DefaultSelfUpdateImage = "ghcr.io/fjcpc-edu/dockerman:latest"
 
 type selfUpdateInput struct {
 	Image                  string `json:"image"`

@@ -6,7 +6,7 @@ import { Field, Modal } from './Modal'
 import Copyable from './Copyable'
 import Icon from './Icon'
 import StatusTag from './StatusTag'
-import { DEFAULT_UPDATE_IMAGE, UPDATE_CHECK_WINDOW, isSystemInfo, isSelfUpdateCheck, canApplySelfUpdate, readMonitor, updateOutcome, type SelfUpdateCheck, type SystemInfo, type UpdateReceipt } from './account'
+import { DEFAULT_UPDATE_IMAGE, UPDATE_CHECK_WINDOW, defaultUpdateImage, isSystemInfo, isSelfUpdateCheck, canApplySelfUpdate, readMonitor, updateOutcome, type SelfUpdateCheck, type SystemInfo, type UpdateReceipt } from './account'
 
 interface Monitor {
   phase: 'checking' | 'timeout' | 'verified' | 'failed'
@@ -134,8 +134,9 @@ export default function AccountPanel({ open, onClose, username, system, systemBu
   function openUpdate() {
     setUpdateOpen(true)
     if (checking || monitor?.phase === 'timeout' || submissionPending.current) return
-    setMonitor(null); setImage(DEFAULT_UPDATE_IMAGE); invalidateCheck(); clearCredentials()
-    void checkForUpdate(DEFAULT_UPDATE_IMAGE, '', '')
+    const target = defaultUpdateImage(system)
+    setMonitor(null); setImage(target); invalidateCheck(); clearCredentials()
+    void checkForUpdate(target, '', '')
   }
   useEffect(() => {
     if (!open) { autoRan.current = false; return }

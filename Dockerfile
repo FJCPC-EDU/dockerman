@@ -6,7 +6,12 @@ WORKDIR /src/web
 COPY web/package.json web/package-lock.json ./
 RUN npm ci
 COPY web/ ./
-RUN npm run build
+RUN npm run build && \
+    test "$(find /src/internal/frontend/dist/assets -maxdepth 1 -name 'index-*.js' | wc -l)" -eq 1 && \
+    entry=$(sed -n 's/.*src="\/assets\/\(index-[^"]*\.js\)".*/\1/p' /src/internal/frontend/dist/index.html) && \
+    test -n "$entry" && test -f "/src/internal/frontend/dist/assets/$entry" && \
+    grep -Fq 'ghcr.io/fjcpc-edu/dockerman:latest' "/src/internal/frontend/dist/assets/$entry" && \
+    ! grep -R -F -q 'ghcr.io/wjma-git/dockerman:latest' /src/internal/frontend/dist
 
 # ---- 阶段 2：Go 编译。modernc.org/sqlite 是纯 Go，CGO 必须关 ----
 FROM golang:1.23-alpine AS go-builder
@@ -16,8 +21,10 @@ ARG GIT_COMMIT=unknown
 WORKDIR /src
 COPY go.mod go.sum* ./
 RUN go mod download
+# 不把历史 dist 带进编译阶段；只使用阶段 1 刚生成且已核验的入口与资源。
 COPY . .
-# go:embed all:dist 需要此目录；用阶段 1 的新产物覆盖构建上下文里的旧产物
+# go:embed all:dist 需要此目录；先清掉构建上下文里的旧产物，再复制阶段 1 的新产物。
+RUN rm -rf /src/internal/frontend/dist
 COPY --from=web-builder /src/internal/frontend/dist ./internal/frontend/dist
 RUN mkdir -p /out && \
     CGO_ENABLED=0 GOOS=linux go build -trimpath -ldflags="-s -w -X dockerman/internal/api.Version=${VERSION} -X dockerman/internal/api.Commit=${GIT_COMMIT}" -o /out/dockerman .

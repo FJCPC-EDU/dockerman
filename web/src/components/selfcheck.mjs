@@ -11,7 +11,7 @@ function load(name) {
   new Function('module', 'exports', code)(module, module.exports)
   return module.exports
 }
-const { MIN_PASSWORD_LENGTH, DEFAULT_UPDATE_IMAGE, UPDATE_CHECK_WINDOW, isSystemInfo, isSelfUpdateCheck, canApplySelfUpdate, updateOutcome, readMonitor } = load('account.ts')
+const { MIN_PASSWORD_LENGTH, DEFAULT_UPDATE_IMAGE, UPDATE_CHECK_WINDOW, defaultUpdateImage, isSystemInfo, isSelfUpdateCheck, canApplySelfUpdate, updateOutcome, readMonitor } = load('account.ts')
 const { copyText } = load('clipboard.ts')
 const css = readFileSync(new URL('../styles.css', import.meta.url), 'utf8')
 require('postcss').parse(css)
@@ -19,6 +19,9 @@ assert.doesNotMatch(css, /gradient\(/)
 assert.equal(MIN_PASSWORD_LENGTH, 6)
 assert.equal(DEFAULT_UPDATE_IMAGE, 'ghcr.io/fjcpc-edu/dockerman:latest')
 assert.equal(UPDATE_CHECK_WINDOW, 180_000)
+assert.equal(defaultUpdateImage(null), DEFAULT_UPDATE_IMAGE)
+assert.equal(defaultUpdateImage({ version: '0.8.29', default_update_image: 'registry.example/team/dockerman:stable' }), 'registry.example/team/dockerman:stable')
+assert.equal(defaultUpdateImage({ version: '0.8.29', default_update_image: '  ' }), DEFAULT_UPDATE_IMAGE)
 const before = { version: '1.0', commit: 'abc', self_update: { available: true, current_image: 'dockerman:1' } }
 assert.ok(isSystemInfo(before))
 assert.ok(isSystemInfo({ version: 'dev' }))

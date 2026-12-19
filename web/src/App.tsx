@@ -9,7 +9,7 @@ import Icon, { type IconName } from './components/Icon'
 import AccountPanel from './components/AccountPanel'
 import ThemePicker from './components/ThemePicker'
 import { clearDashboardCache } from './dashboard-cache'
-import { DEFAULT_UPDATE_IMAGE, MIN_PASSWORD_LENGTH, isSelfUpdateCheck, isSystemInfo, type SystemInfo } from './components/account'
+import { defaultUpdateImage, MIN_PASSWORD_LENGTH, isSelfUpdateCheck, isSystemInfo, type SystemInfo } from './components/account'
 import Login from './pages/Login'
 import NotFound, { Forbidden } from './pages/NotFound'
 import Dashboard from './pages/Dashboard'
@@ -143,14 +143,14 @@ export default function App() {
     let timer = 0
     const check = async () => {
       try {
-        const raw = await api.post<unknown>('/api/system/update/check', { image: DEFAULT_UPDATE_IMAGE })
+        const raw = await api.post<unknown>('/api/system/update/check', { image: defaultUpdateImage(system) })
         if (alive) setUpdateNotice(isSelfUpdateCheck(raw) && raw.update_available === true)
       } catch { if (alive) setUpdateNotice(false) }
       if (alive) timer = window.setTimeout(() => void check(), 15 * 60 * 1000)
     }
     timer = window.setTimeout(() => void check(), 2000)
     return () => { alive = false; window.clearTimeout(timer) }
-  }, [status?.authenticated, system?.self_update?.available, system?.self_update?.current_image_id, updating])
+  }, [status?.authenticated, system?.self_update?.available, system?.self_update?.current_image_id, system?.default_update_image, updating])
 
   useEffect(() => {
     let id = 0

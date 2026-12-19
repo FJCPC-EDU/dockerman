@@ -123,11 +123,11 @@ docker compose up -d --build
 每次 push 到 `main` 会由 GitHub Actions 构建并发布多架构镜像（`linux/amd64`、`linux/arm64`）到私有仓库的 GHCR。私有镜像拉取前先登录（用具备 `read:packages` 权限的 GitHub PAT）：
 
 ```bash
-echo <PAT> | docker login ghcr.io -u WJMA-GIT --password-stdin
-docker pull ghcr.io/wjma-git/dockerman:latest
+echo <PAT> | docker login ghcr.io -u FJCPC-EDU --password-stdin
+docker pull ghcr.io/fjcpc-edu/dockerman:latest
 ```
 
-把 `compose.yaml` 的 `image:` 改为 `ghcr.io/wjma-git/dockerman:latest`、删除 `build: .` 一行，再执行 `docker compose up -d`（不带 `--build`）。其余挂载（socket、`/opt/stacks`、`./data`）保持完全一致。
+把 `compose.yaml` 的 `image:` 改为 `ghcr.io/fjcpc-edu/dockerman:latest`、删除 `build: .` 一行，再执行 `docker compose up -d`（不带 `--build`）。其余挂载（socket、`/opt/stacks`、`./data`）保持完全一致。
 
 可用标签：`latest`（main 最新）、`main`（分支）、`v*`（版本 tag）、`sha-<commit>`（固定 commit）。镜像来自私有仓库，未登录或权限不足时拉取会返回未授权。
 
@@ -283,7 +283,7 @@ powershell -ExecutionPolicy Bypass -File scripts/verify.ps1
 
 ## 更新 DockerMan 自身
 
-登录后打开右上角 **账户与关于 → 检查更新**，默认检查 `ghcr.io/wjma-git/dockerman:latest`。检查只读取注册表元数据，不拉取镜像、不重建容器；比较当前运行容器的实际 ImageID 与远端对应架构的 config digest，有更新才允许确认。修改目标或凭据后必须重新检查；失败显示未知，不当作最新。私有镜像的一次性凭据只在本轮检查/更新使用，提交或关闭即清除，不保存到数据库或浏览器存储；只发给原仓库 HTTPS 与受限认证端点，不发给第三方镜像源。
+登录后打开右上角 **账户与关于 → 检查更新**，默认检查 `ghcr.io/fjcpc-edu/dockerman:latest`。检查只读取注册表元数据，不拉取镜像、不重建容器；比较当前运行容器的实际 ImageID 与远端对应架构的 config digest，有更新才允许确认。修改目标或凭据后必须重新检查；失败显示未知，不当作最新。私有镜像的一次性凭据只在本轮检查/更新使用，提交或关闭即清除，不保存到数据库或浏览器存储；只发给原仓库 HTTPS 与受限认证端点，不发给第三方镜像源。
 
 - 确认时服务端再次检查目标与运行身份，变化或同镜像则拒绝执行。按核验成功镜像源的固定 manifest/index digest 拉取，并核对实际 ImageID，再启动独立的 `dockerman-self-update` 助手。
 - 助手在旧进程之外替换自身容器，保留现有真实数据挂载、端口、环境、重启策略和网络；不是重新套用示例部署文件。

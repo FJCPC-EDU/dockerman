@@ -7,6 +7,24 @@ import (
 	"testing"
 )
 
+func TestSystemAdvertisesSingleCurrentUpdateTarget(t *testing.T) {
+	if DefaultSelfUpdateImage != "ghcr.io/fjcpc-edu/dockerman:latest" {
+		t.Fatalf("unexpected default image: %q", DefaultSelfUpdateImage)
+	}
+	// The embedded entry bundle is checked against this same value by the
+	// frontend package's release guard; Docker manager behavior has its own
+	// self-update integration tests.
+	payload := struct {
+		Version            string `json:"version"`
+		Commit             string `json:"commit"`
+		DefaultUpdateImage string `json:"default_update_image"`
+	}{Version: Version, Commit: Commit, DefaultUpdateImage: DefaultSelfUpdateImage}
+	data, err := json.Marshal(payload)
+	if err != nil || !strings.Contains(string(data), `"default_update_image":"`+DefaultSelfUpdateImage+`"`) {
+		t.Fatalf("default image missing from system response shape: %s, %v", data, err)
+	}
+}
+
 func TestDecodeSelfUpdateInput(t *testing.T) {
 	for _, body := range []string{
 		`{`, `{}`, `{"image":"   "}`,

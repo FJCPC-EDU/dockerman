@@ -32,7 +32,12 @@ func Handler() http.Handler {
 		name := strings.TrimPrefix(path.Clean("/"+r.URL.Path), "/")
 		if name != "" {
 			if info, err := fs.Stat(root, name); err == nil && !info.IsDir() {
-				w.Header().Set("Cache-Control", "no-cache")
+				if strings.HasPrefix(name, "assets/") {
+					// Vite 文件名含内容摘要；HTML 不缓存，摘要资源可长期缓存。
+					w.Header().Set("Cache-Control", "public, max-age=31536000, immutable")
+				} else {
+					w.Header().Set("Cache-Control", "no-cache")
+				}
 				fileServer.ServeHTTP(w, r)
 				return
 			}

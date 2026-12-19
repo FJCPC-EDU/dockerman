@@ -6,6 +6,11 @@ export interface SystemInfo {
   version: string
   commit?: string
   self_update?: { available: boolean; current_image?: string; current_image_id?: string; container_id?: string; container_name?: string; reason?: string }
+  default_update_image?: string
+}
+
+export function defaultUpdateImage(system: SystemInfo | null): string {
+  return system?.default_update_image?.trim() || DEFAULT_UPDATE_IMAGE
 }
 
 export interface UpdateReceipt { run_id: number; restarting: boolean }
@@ -41,6 +46,7 @@ export function isSystemInfo(value: unknown): value is SystemInfo {
   const info = value as SystemInfo
   return typeof info.version === 'string' && !!info.version.trim()
     && (info.commit === undefined || typeof info.commit === 'string')
+    && (info.default_update_image === undefined || (typeof info.default_update_image === 'string' && info.default_update_image.length <= 512))
     && (info.self_update === undefined || (typeof info.self_update === 'object' && info.self_update !== null
       && typeof info.self_update.available === 'boolean'
       && [info.self_update.current_image, info.self_update.current_image_id, info.self_update.container_id, info.self_update.container_name, info.self_update.reason].every((v) => v === undefined || typeof v === 'string')))
