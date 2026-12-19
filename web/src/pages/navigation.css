@@ -110,3 +110,21 @@
   .nav-search { width: 100%; }
   .nav-grid { grid-template-columns: 1fr; }
 }
+
+.nav-card-head > *,
+.nav-card-title,
+.nav-card-foot > * {
+  min-width: 0;
+  max-width: 100%;
+}
+
+.nav-card-title .small,
+.nav-card-foot,
+.nav-port {
+  overflow-wrap: anywhere;
+}
+
+.nav-ports {
+  min-width: 0;
+  max-width: 100%;
+}

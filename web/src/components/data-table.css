@@ -39,3 +39,31 @@
 @media (max-width: 700px) {
   .list-layout-table .table-scroll { max-height: none; }
 }
+
+/* Card fields can be narrower than the table's readable note width. Reset the table-only floor so long notes wrap inside the card. */
+.data-card .cell-wrap,
+.data-card .cell-sub,
+.data-card .cell-nowrap,
+.data-card .copyable,
+.data-card .copy-text {
+  min-width: 0;
+  max-width: 100%;
+}
+
+.data-card .cell-wrap {
+  display: block;
+  min-width: 0;
+  max-width: 100%;
+  white-space: normal;
+  overflow-wrap: anywhere;
+}
+
+.data-card .cell-inline,
+.data-card .cell-stack {
+  min-width: 0;
+  max-width: 100%;
+}
+
+.data-card-field dd > * {
+  max-width: 100%;
+}

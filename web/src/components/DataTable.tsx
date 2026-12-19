@@ -5,10 +5,11 @@ import './data-table.css'
 
 const nameOrder = new Intl.Collator('zh-CN', { numeric: true, sensitivity: 'base' })
 
-// 窄屏下表格只能横向滚动，信息密度与可读性都下降，因此未显式指定布局时按视口回落到卡片。
-const NARROW_QUERY = '(max-width: 700px)'
+// 平板及窄屏下表格信息密度过高，默认回落到卡片，避免操作组和长引用被压进固定列。
+const NARROW_QUERY = '(max-width: 780px)'
 const WIDTH_STORE = 'dockerman.table-widths'
-const NATURAL_STORE = 'dockerman.table-natural'
+// Body-cell measurement changed in v2; do not reuse header-only natural widths from older builds.
+const NATURAL_STORE = 'dockerman.table-natural.v2'
 const MIN_COLUMN = 56
 const MAX_COLUMN = 760
 // 超过这个宽度的列才会在容器放不下时被压缩，窄列（标签/勾选框）保持内容原宽。
@@ -76,15 +77,17 @@ function fitToBox(natural: Record<string, number>, available: number, locked: st
  * 变窄时腾出的宽度交给右邻（末列则交给左邻）；变宽时从右邻开始依次向右借，
  * 右边全部贴到 MIN_COLUMN 就把手柄卡在那里，不回头压左边的列。
  */
-function trade(start: Record<string, number>, order: string[], key: string, nextA: number): Record<string, number> {
+function trade(start: Record<string, number>, order: string[], key: string, nextA: number, locked: string[] = []): Record<string, number> {
   const index = order.indexOf(key)
-  if (index < 0 || start[key] == null) return { ...start }
+  if (index < 0 || start[key] == null || locked.includes(key)) return { ...start }
   const out = { ...start }
   const target = Math.max(MIN_COLUMN, Math.round(nextA))
   const delta = target - start[key]
   if (delta === 0) return out
-  const after = order.slice(index + 1)
-  const before = order.slice(0, index).reverse()
+  // Protected columns (currently 操作) never lend width to another column and never receive
+  // width when a neighboring column is made narrower. They must remain usable button groups.
+  const after = order.slice(index + 1).filter((column) => !locked.includes(column))
+  const before = order.slice(0, index).reverse().filter((column) => !locked.includes(column))
   if (delta < 0) {
     const recipient = after[0] ?? before[0]
     if (recipient) out[recipient] += -delta
@@ -151,6 +154,8 @@ export interface Column<T> {
   render: (row: T) => ReactNode
   sortValue?: (row: T) => string | number | null | undefined
   hideCardLabel?: boolean
+  /** Keep this column at its measured content width; it may force the table to scroll instead of clipping controls. */
+  lockWidth?: boolean
 }
 
 export interface TableFilter<T> {
@@ -200,6 +205,13 @@ export default function DataTable<T>(props: Props<T>) {
   const [selectedKey, setSelectedKey] = useState<string | null>(null)
 
   const storeKey = useMemo(() => tableKey ?? caption ?? columns.map((c) => c.key).join(','), [tableKey, caption, columns])
+  const observedRows = useRef(rows)
+  const rowsEpoch = useRef(0)
+  if (observedRows.current !== rows) {
+    observedRows.current = rows
+    rowsEpoch.current += 1
+  }
+  const measureKey = `${storeKey}|${rowsEpoch.current}|${page}|${q}|${JSON.stringify(filterValues)}|${sort?.key ?? ''}|${sort?.dir ?? ''}`
   const [widths, setWidths] = useState<Record<string, number>>(() => (typeof window === 'undefined' ? {} : readWidths(storeKey)))
   /** 未手动调宽时按内容自然宽度铺开（超宽则削最宽的列）；有手动宽度时以手动为准。 */
   const [fit, setFit] = useState<Record<string, number> | null>(null)
@@ -207,17 +219,19 @@ export default function DataTable<T>(props: Props<T>) {
   const drag = useRef<{ key: string; startX: number; start: Record<string, number>; order: string[]; maxA: number } | null>(null)
   // 自适应布局下的“内容原宽”，双击表头分隔线时按它复位该列。
   const natural = useRef<Record<string, number>>(typeof window === 'undefined' ? {} : readNatural(storeKey))
+  const naturalMeasureKey = useRef('')
   const tableRef = useRef<HTMLTableElement | null>(null)
   const scrollRef = useRef<HTMLDivElement | null>(null)
-  // 操作列（按钮组）和勾选框列不参与压缩，否则按钮会被裁掉。
+  // 操作列（按钮组）和显式锁定列不参与压缩，否则交互控件会被裁掉。
   const locked = useRef<string[]>([])
-  locked.current = columns.filter((column) => column.title === '操作').map((column) => column.key)
+  locked.current = columns.filter((column) => column.title === '操作' || column.lockWidth).map((column) => column.key)
   const pixelWidths = Object.keys(widths).length > 0
   const fixed = pixelWidths || fit !== null
 
   useEffect(() => {
     const stored = readWidths(storeKey)
     const measured = readNatural(storeKey)
+    naturalMeasureKey.current = ''
     natural.current = measured
     setWidths(stored)
     const box = scrollRef.current
@@ -232,6 +246,14 @@ export default function DataTable<T>(props: Props<T>) {
     if (!table || !box) return
     const available = box.clientWidth - 1
     if (available <= 0) return
+    if (naturalMeasureKey.current !== measureKey) {
+      // Re-measure when rows, filters, sorting or paging change; a prior page may have
+      // had shorter names or fewer action buttons than the newly visible page.
+      naturalMeasureKey.current = measureKey
+      natural.current = {}
+      setFit(null)
+      return
+    }
     if (Object.keys(natural.current).length) {
       setFit((current) => {
         const next = fitToBox(natural.current, available, locked.current)
@@ -245,10 +267,12 @@ export default function DataTable<T>(props: Props<T>) {
     table.style.width = 'max-content'
     if (filler) filler.style.width = '0px'
     const headers = Array.from(table.querySelectorAll('thead th'))
+    const bodyRows = Array.from(table.tBodies).flatMap((body) => Array.from(body.rows))
     const measured: Record<string, number> = {}
     columns.forEach((column, index) => {
-      const node = headers[index]
-      const width = node ? node.getBoundingClientRect().width : 0
+      // Measure rendered cells as well as headers. Action columns often have a much wider button group than their short label.
+      const cells = [headers[index], ...bodyRows.map((row) => row.cells[index])].filter((node): node is HTMLTableCellElement => !!node)
+      const width = Math.max(0, ...cells.map((node) => Math.max(node.getBoundingClientRect().width, node.scrollWidth)))
       if (width > 0) measured[column.key] = Math.round(width)
     })
     table.style.width = tableWidth
@@ -257,7 +281,7 @@ export default function DataTable<T>(props: Props<T>) {
     natural.current = measured
     writeNatural(storeKey, measured)
     setFit(fitToBox(measured, box.clientWidth - 1, locked.current))
-  }, [resolvedLayout, pixelWidths, fit, columns, storeKey, rows])
+  }, [resolvedLayout, pixelWidths, fit, columns, storeKey, rows, measureKey])
 
   // 容器变窄时按比例收一下像素宽度，保证始终不产生横向滚动。
   useEffect(() => {
@@ -280,7 +304,7 @@ export default function DataTable<T>(props: Props<T>) {
       if (!state) return
       const delta = event.clientX - state.startX
       const nextA = Math.round(Math.min(state.maxA, Math.max(MIN_COLUMN, state.start[state.key] + delta)))
-      setWidths(trade(state.start, state.order, state.key, nextA))
+      setWidths(trade(state.start, state.order, state.key, nextA, locked.current))
     }
     const onUp = () => {
       if (!drag.current) return
@@ -312,6 +336,7 @@ export default function DataTable<T>(props: Props<T>) {
   }
 
   function beginResize(event: PointerEvent<HTMLElement>, key: string) {
+    if (locked.current.includes(key)) return
     const header = event.currentTarget.parentElement
     const start = snapshot()
     if (!header || !start) return
@@ -333,12 +358,15 @@ export default function DataTable<T>(props: Props<T>) {
       total = sumWidths(start)
     }
     setWidths(start)
+    const order = columns.map((c) => c.key)
+    const lockedWidth = order.filter((column) => column !== key && locked.current.includes(column)).reduce((sum, column) => sum + start[column], 0)
+    const flexibleOthers = order.filter((column) => column !== key && !locked.current.includes(column)).length
     drag.current = {
       key,
       startX: event.clientX,
       start,
-      order: columns.map((c) => c.key),
-      maxA: Math.min(MAX_COLUMN, Math.max(MIN_COLUMN, total - MIN_COLUMN * (Object.keys(start).length - 1))),
+      order,
+      maxA: Math.min(MAX_COLUMN, Math.max(MIN_COLUMN, total - lockedWidth - MIN_COLUMN * flexibleOthers)),
     }
     setDragKey(key)
   }

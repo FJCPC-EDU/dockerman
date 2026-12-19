@@ -25,3 +25,29 @@
   .mcp-config-heading { flex-wrap: wrap; }
   .mcp-section-title { flex-wrap: wrap; }
 }
+
+.mcp-section-title > *,
+.mcp-config-heading > *,
+.mcp-connection-grid > div,
+.mcp-tool-item,
+.mcp-tool-example {
+  min-width: 0;
+  max-width: 100%;
+}
+
+.mcp-section-title p,
+.mcp-config-heading span,
+.mcp-tool-item summary,
+.mcp-tool-item summary span {
+  overflow-wrap: anywhere;
+}
+
+.mcp-config-heading > button {
+  flex: 0 1 auto;
+}
+
+.mcp-config-code,
+.mcp-tool-example pre {
+  max-width: 100%;
+  white-space: pre;
+}

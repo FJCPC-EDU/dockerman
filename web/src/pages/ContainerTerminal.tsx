@@ -73,7 +73,7 @@ export default function ContainerTerminal() {
         </li>)}</ul>}
       </aside>
       <section className="container-tool-main" aria-label="容器终端">
-        <div className="container-tool-bar"><span className="text-muted small">{current ? `${current.name} · ${containerStateLabel(current.state)}` : '未选择容器'}</span><button type="button" className="btn btn-secondary btn-sm" disabled={!entries.length} onClick={clear}>清空</button><span className="text-muted small">共 {entries.length} 次执行</span></div>
+        <div className="container-tool-bar"><span className="text-muted small terminal-current">{current ? `${current.name} · ${containerStateLabel(current.state)}` : '未选择容器'}</span><button type="button" className="btn btn-secondary btn-sm" disabled={!entries.length} onClick={clear}>清空</button><span className="text-muted small">共 {entries.length} 次执行</span></div>
         {current?.protected && <div className="callout callout-warn">DockerMan 自身容器受保护，终端命令执行已禁用。</div>}
         {error && <div className="callout callout-danger">{error}</div>}
         {!current ? <StateBlock kind="empty" message="从左侧选择一个容器" /> : <div className="container-terminal">

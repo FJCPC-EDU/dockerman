@@ -160,7 +160,7 @@ export default function Images() {
   ]
   const columns: Array<Column<ImageRow>> = [
     { key: 'repo', title: '仓库 / 标签', render: (i) => i.repo_tags?.length ? <div className="cell-stack">{i.repo_tags.map((t) => <div className="repo-tag-line" key={t}><Copyable value={t} truncate={36} />{(i.repo_tags?.length ?? 0) > 1 && <button type="button" className="link-btn" disabled={deleteBusy || runActive} onClick={() => askRemoveTag(i, t)}>移除</button>}</div>)}</div> : <span className="cell-stack"><span className="tag tag-muted" title="已没有标签，只剩摘要引用">无标签</span><span className="cell-sub mono text-muted">{(i.id || '').replace(/^sha256:/, '').slice(0, 12)}</span></span>, sortValue: (i) => i.repo_tags?.[0] ?? '' },
-    { key: 'id', title: '镜像 ID', render: (i) => <span className="mono-id"><Copyable value={i.id} label={i.short_id} display={(i.id || '').replace(/^sha256:/, '').slice(0, 12)} /></span> },
+    { key: 'id', title: '镜像 ID', lockWidth: true, render: (i) => <span className="mono-id"><Copyable value={i.id} label={i.short_id} display={(i.id || '').replace(/^sha256:/, '').slice(0, 12)} /></span> },
     { key: 'updates', title: '更新状态', render: (i) => <div className="cell-stack">{(i.repo_tags?.length ? i.repo_tags : ['']).map((ref) => {
       const result = findImageUpdate(i, ref)
       const state = imageUpdateLabel(result)
