@@ -111,6 +111,7 @@ try {
   assert.match(html, /浏览器缓存快照/); assert.match(html, /正在校验登录状态/); assert.match(html, /cached-docker-version/)
   assert.match(html, /<progress max="100" value="25"/); assert.equal((html.match(/<progress /g) ?? []).length, 2)
   assert.match(html, /400\.0%/); assert.match(html, /网络接收（累计）/); assert.match(html, /0 MB/)
+assert.match(html, /已用 0\.00MB/, 'The dashboard memory hint shows the usage alone'); assert.doesNotMatch(html, /宿主机 0 MB/, 'The dashboard memory hint no longer shows a total')
   assert.ok(calls.includes('/api/dashboard'), 'A cache hit must still invoke the authenticated API loader')
   response = { key: 'alice', snapshot: { ...data, docker: { ...data.docker, version: 'latest-docker-version' }, refreshing: true, cached: true } }; loading = false
   html = render(); assert.match(html, /latest-docker-version/); assert.match(html, /后端正在刷新/)
@@ -134,6 +135,7 @@ try {
   assert.equal(lib.fmtBytes(119799808), '约 114.25 MB ≈ 0.11 GB')
   assert.equal(lib.fmtBytes(1023), '0 MB')
   assert.equal(lib.fmtBytes(0), '0 MB')
+  assert.equal(lib.fmtMemBytes(119814149), '114.26MB'); assert.equal(lib.fmtMemBytes(1.23 * 1024 ** 2), '1.23MB'); assert.equal(lib.fmtMemBytes(1.23 * 1024 ** 3), '1.23GB')
   assert.deepEqual(cleanup.cleanupTargets([{ ...category, value: 'dangling_images', objects: [{ ...object, id: 'same' }] }, { ...category, value: 'unused_images', objects: [{ ...object, id: 'same' }, { ...object, id: 'other' }] }]), [{ category: 'dangling_images', id: 'same' }, { category: 'unused_images', id: 'other' }])
   const settings = { config: { docker_hub_mirrors: ['https://mirror.example.com'], ghcr_mirrors: [], proxy_url: '', no_proxy: '', use_mirrors: true }, catalog: { docker_hub: [{ name: 'mirror', url: 'https://mirror.example.com' }], ghcr: [] }, daemon: { registry_mirrors: [], http_proxy: '', https_proxy: '', no_proxy: '' }, scope: 'application registry checks' }
   assert.ok(registry.isRegistrySettings(settings)); assert.equal(registry.isRegistrySettings({ ...settings, daemon: null }), false); assert.equal(registry.isRegistrySettings({ ...settings, config: { ...settings.config, docker_hub_mirrors: [1] } }), false)

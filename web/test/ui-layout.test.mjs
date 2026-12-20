@@ -54,6 +54,11 @@ test('compose resource details wrap long values inside cards', () => {
   assert.match(pill, /max-width:\s*100%/)
   assert.match(pill, /white-space:\s*normal/)
   assert.match(pill, /overflow-wrap:\s*anywhere/)
+  assert.match(rule(css, '.compose-memory-usage'), /white-space:\s*nowrap/)
+
+  const compose = source('pages/Compose.tsx')
+  assert.match(compose, /fmtMemBytes\(sample\?\.mem_bytes\)/)
+  assert.doesNotMatch(compose, /fmtMemBytes\(sample\?\.mem_limit\)|fmtBytes\(sample\?\.mem_limit\)/, 'The container card shows memory usage without a total')
 })
 
 test('secondary page toolbars expose shrink and wrap guardrails', () => {

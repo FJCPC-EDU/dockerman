@@ -67,6 +67,14 @@ export function fmtBytes(n: number | null | undefined): string {
   return mb < 0.01 ? '0 MB' : `约 ${mb.toFixed(2)} MB ≈ ${(mb / 1024).toFixed(2)} GB`
 }
 
+/** 内存只显示使用量：1 GiB 以下用 MB，以上用 GB；固定两位小数，不含空格与换行。 */
+export function fmtMemBytes(n: number | null | undefined): string {
+  if (n === null || n === undefined || !Number.isFinite(n) || n < 0) return '未知'
+  // 先按两位小数取整再选单位，避免 1023.999 MB 被显示成“1024.00MB”。
+  const mb = Math.round((n / 1024 ** 2) * 100) / 100
+  return mb < 1024 ? `${mb.toFixed(2)}MB` : `${(mb / 1024).toFixed(2)}GB`
+}
+
 export function fmtNum(n: number | null | undefined): string {
   return n === null || n === undefined || !Number.isFinite(n) ? '未知' : String(n)
 }
