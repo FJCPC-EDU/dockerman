@@ -183,7 +183,7 @@ interface Props<T> {
   toolbar?: ReactNode
   caption?: string
   cardFooter?: (row: T) => ReactNode
-  /** 省略时宽屏用表格、窄屏（≤700px）回落到卡片。 */
+  /** 省略时宽屏用表格、窄屏（≤780px）回落到卡片。 */
   layout?: 'cards' | 'table'
   /** 列宽拖动结果的持久化键；同一页面有多张表时必须区分。 */
   tableKey?: string
@@ -211,56 +211,35 @@ export default function DataTable<T>(props: Props<T>) {
     observedRows.current = rows
     rowsEpoch.current += 1
   }
-  const measureKey = `${storeKey}|${rowsEpoch.current}|${page}|${q}|${JSON.stringify(filterValues)}|${sort?.key ?? ''}|${sort?.dir ?? ''}`
-  const [widths, setWidths] = useState<Record<string, number>>(() => (typeof window === 'undefined' ? {} : readWidths(storeKey)))
+  // 当前内容没有测量结果时，先以自动布局渲染，包括首屏、翻页和手动调宽后刷新数据。
+  const measureKey = `${storeKey}|${resolvedLayout}|${rowsEpoch.current}|${page}|${q}|${JSON.stringify(filterValues)}|${sort?.key ?? ''}|${sort?.dir ?? ''}`
+  const [measuredFor, setMeasuredFor] = useState<string | null>(null)
+  const [widths, setWidths] = useState<Record<string, number>>({})
   /** 未手动调宽时按内容自然宽度铺开（超宽则削最宽的列）；有手动宽度时以手动为准。 */
   const [fit, setFit] = useState<Record<string, number> | null>(null)
   const [dragKey, setDragKey] = useState<string | null>(null)
   const drag = useRef<{ key: string; startX: number; start: Record<string, number>; order: string[]; maxA: number } | null>(null)
   // 自适应布局下的“内容原宽”，双击表头分隔线时按它复位该列。
-  const natural = useRef<Record<string, number>>(typeof window === 'undefined' ? {} : readNatural(storeKey))
-  const naturalMeasureKey = useRef('')
+  const natural = useRef<Record<string, number>>({})
   const tableRef = useRef<HTMLTableElement | null>(null)
   const scrollRef = useRef<HTMLDivElement | null>(null)
   // 操作列（按钮组）和显式锁定列不参与压缩，否则交互控件会被裁掉。
   const locked = useRef<string[]>([])
   locked.current = columns.filter((column) => column.title === '操作' || column.lockWidth).map((column) => column.key)
-  const pixelWidths = Object.keys(widths).length > 0
-  const fixed = pixelWidths || fit !== null
+  const fixed = measuredFor === measureKey
 
-  useEffect(() => {
-    const stored = readWidths(storeKey)
-    const measured = readNatural(storeKey)
-    naturalMeasureKey.current = ''
-    natural.current = measured
-    setWidths(stored)
-    const box = scrollRef.current
-    setFit(Object.keys(stored).length || !Object.keys(measured).length || !box ? null : fitToBox(measured, box.clientWidth - 1, locked.current))
+  useLayoutEffect(() => {
+    natural.current = readNatural(storeKey)
+    setWidths(readWidths(storeKey))
   }, [storeKey])
 
-  // 把“每列最长内容”的宽度铺到当前容器里：先量一次 max-content，之后只按容器宽度重新收放。
+  // 在绘制前测量本页实际内容。即使没有缓存，也不能等一次额外渲染才开始测量。
   useLayoutEffect(() => {
-    if (resolvedLayout !== 'table' || pixelWidths) return
+    if (resolvedLayout !== 'table' || fixed) return
     const table = tableRef.current
     const box = scrollRef.current
     if (!table || !box) return
     const available = box.clientWidth - 1
-    if (available <= 0) return
-    if (naturalMeasureKey.current !== measureKey) {
-      // Re-measure when rows, filters, sorting or paging change; a prior page may have
-      // had shorter names or fewer action buttons than the newly visible page.
-      naturalMeasureKey.current = measureKey
-      natural.current = {}
-      setFit(null)
-      return
-    }
-    if (Object.keys(natural.current).length) {
-      setFit((current) => {
-        const next = fitToBox(natural.current, available, locked.current)
-        return current && sumWidths(current) === sumWidths(next) ? current : next
-      })
-      return
-    }
     const filler = table.querySelector('col.col-filler') as HTMLTableColElement | null
     const fillerWidth = filler?.style.width ?? ''
     const tableWidth = table.style.width
@@ -278,12 +257,26 @@ export default function DataTable<T>(props: Props<T>) {
     table.style.width = tableWidth
     if (filler) filler.style.width = fillerWidth
     if (!Object.keys(measured).length) return
+    const keys = Object.keys(measured)
+    if (keys.length !== Object.keys(natural.current).length || keys.some((key) => measured[key] !== natural.current[key])) {
+      writeNatural(storeKey, measured)
+    }
     natural.current = measured
-    writeNatural(storeKey, measured)
-    setFit(fitToBox(measured, box.clientWidth - 1, locked.current))
-  }, [resolvedLayout, pixelWidths, fit, columns, storeKey, rows, measureKey])
+    const protectedKeys = locked.current
+    setFit(fitToBox(measured, available, protectedKeys))
+    setWidths((current) => {
+      if (!Object.keys(current).length) return current
+      // 手动宽度只对可调列有效；受保护列以本页按钮和复制控件的实际宽度为准。
+      const next = { ...measured }
+      for (const key of keys) {
+        if (current[key] != null && !protectedKeys.includes(key)) next[key] = current[key]
+      }
+      return fitToBox(next, available, protectedKeys)
+    })
+    setMeasuredFor(measureKey)
+  }, [resolvedLayout, fixed, columns, storeKey, measureKey])
 
-  // 容器变窄时按比例收一下像素宽度，保证始终不产生横向滚动。
+  // 最小可用列宽仍超出容器时由表格内部滚动，锁定列不能继续压缩。
   useEffect(() => {
     const box = scrollRef.current
     if (!box || typeof ResizeObserver === 'undefined') return
@@ -296,7 +289,7 @@ export default function DataTable<T>(props: Props<T>) {
     })
     observer.observe(box)
     return () => observer.disconnect()
-  }, [resolvedLayout, rows !== null])
+  }, [measureKey])
 
   useEffect(() => {
     const onMove = (event: globalThis.PointerEvent) => {
@@ -351,10 +344,7 @@ export default function DataTable<T>(props: Props<T>) {
     const available = (scrollRef.current?.clientWidth ?? 0) - 1
     let total = sumWidths(start)
     if (available > 0 && total > available) {
-      const ratio = available / total
-      for (const colon of Object.keys(start)) start[colon] = Math.max(MIN_COLUMN, Math.round(start[colon] * ratio))
-      const fitted = fitToBox(start, available, locked.current)
-      for (const colon of Object.keys(start)) start[colon] = fitted[colon]
+      Object.assign(start, fitToBox(start, available, locked.current))
       total = sumWidths(start)
     }
     setWidths(start)
@@ -548,7 +538,7 @@ export default function DataTable<T>(props: Props<T>) {
                 {caption && <caption>{caption}</caption>}
                 <colgroup>
                   {columns.map((c) => {
-                    const width = widths[c.key] ?? fit?.[c.key]
+                    const width = fixed ? widths[c.key] ?? fit?.[c.key] : undefined
                     return <col key={c.key} style={width ? { width: `${width}px` } : undefined} />
                   })}
                   <col className="col-filler" style={fixed ? undefined : { width: '100%' }} />
@@ -567,7 +557,7 @@ export default function DataTable<T>(props: Props<T>) {
                             {c.title}{sort?.key === c.key && <span aria-hidden="true">{sort.dir === 'asc' ? ' ▲' : ' ▼'}</span>}
                           </button>
                         ) : c.title}
-                        {index < columns.length - 1 && (
+                        {index < columns.length - 1 && !locked.current.includes(c.key) && (
                           <span
                             className="col-resize"
                             role="separator"

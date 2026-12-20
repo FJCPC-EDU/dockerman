@@ -29,7 +29,8 @@
 .data-card-field .row-actions { flex-wrap: wrap; }
 .data-card-footer { display: grid; gap: 6px; margin-top: auto; padding-top: 10px; width: 100%; min-width: 0; max-width: 100%; border-top: 1px solid var(--border); }
 .data-card-actions { min-width: 0; max-width: 100%; overflow-x: auto; overscroll-behavior-x: contain; scrollbar-width: thin; }
-.data-card-actions .row-actions { width: max-content; min-width: 100%; flex-wrap: nowrap; }
+/* 居中且不换行会把首个按钮挤到滚动起点左侧，窄卡片按按钮换行。 */
+.data-card-actions .row-actions { flex-wrap: wrap; justify-content: flex-start; }
 .data-card-extra { width: 100%; min-width: 0; max-width: 100%; }
 
 /* 表格布局：表头固定在滚动容器顶部，长列表滚动时不丢列名。 */

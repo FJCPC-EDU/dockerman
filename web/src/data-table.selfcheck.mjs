@@ -59,7 +59,8 @@ assert.match(render({ loading: true }), /正在刷新[\s\S]*?data-row-key="hundr
 assert.match(render({ error: { status: 503, message: 'stale fixture' } }), /保留上次成功的数据[\s\S]*?stale fixture[\s\S]*?data-row-key="hundred"/)
 for (const [extra, state] of [[{ rows: null, loading: true }, 'loading'], [{ rows: [] }, 'empty'], [{ rows: null, error: { status: 401 } }, 'unauthorized'], [{ rows: null, error: { status: 403 } }, 'forbidden'], [{ rows: null, error: { status: 0 } }, 'disconnected']]) assert.match(render(extra), new RegExp(`state-${state}`))
 assert.match(render({ defaultSort: { key: 'value', dir: 'desc' } }), /aria-sort="descending"/)
-const css = readFileSync(new URL('styles.css', import.meta.url), 'utf8') + readFileSync(new URL('components/data-table.css', import.meta.url), 'utf8')
+const css = ['styles.css', 'components/data-table.css', 'pages/containers.css']
+  .map((path) => readFileSync(new URL(path, import.meta.url), 'utf8')).join('\n')
 require('postcss').parse(css)
 console.log('PASS: cards/table parity, immutable numeric and natural-name sorting, stable ties, null/undefined/NaN/infinity/blank last in both directions, first sortable title, retained checkbox/fields/footer, snapshot/error/loading and table accessibility')
 
@@ -86,11 +87,11 @@ const browserCode = esbuild.buildSync({
       { key: 'value', title: '大小', sortValue: (r) => r.value, render: (r) => String(r.value ?? '未知') },
       { key: 'state', title: '状态', sortValue: (r) => r.group, render: (r) => <span className="tag tag-muted">{r.group}</span> },
       { key: 'note', title: '完整信息', render: () => 'long-unbroken-fixture-'.repeat(12) },
-      { key: 'act', title: '操作', render: (r) => <div className="row-actions">{['详情', '日志', '重启', '停止', '删除', '其他动作'].map((name) => <button key={name} type="button" className="btn btn-secondary btn-xs" onClick={() => log('button', r)}><svg width="16" height="16"><path d="M1 1h12v12H1z" /></svg>{name}</button>)}</div> },
+      { key: 'act', title: '操作', render: (r) => <div className="row-actions container-actions">{['详情', '日志', '重启', '停止', '删除', '其他动作'].map((name) => <button key={name} type="button" className="btn btn-secondary btn-xs" onClick={() => log('button', r)}><svg width="16" height="16"><path d="M1 1h12v12H1z" /></svg>{name}</button>)}</div> },
     ];
     function Fixture() {
       const [extra, setExtra] = useState({}); window.patchFixture = (patch) => setExtra((previous) => ({ ...previous, ...patch }));
-      return <main className="page"><section className="card-section"><DataTable columns={columns} rows={rows} rowKey={(r) => r.id} searchText={(r) => r.name} searchPlaceholder="搜索测试" pageSize={3} caption="测试资源" filters={[{ key: 'state', label: '状态过滤', options: [{ value: 'active', label: '运行中' }, { value: 'stopped', label: '已停止' }], apply: (r, value) => r.group === value }]} onRowClick={(r) => log('row', r)} cardFooter={(r) => <div className="fixture-stats"><span>CPU 12% · 内存 1 GB · 网络 2 MB / 3 MB · IO 4 MB / 5 MB</span><select aria-label={'操作选择-' + r.id} className="input" onChange={() => log('select', r)}><option value="ps">ps</option><option value="logs">logs</option></select><button type="button" className="btn btn-secondary btn-xs" onClick={() => log('footer', r)}>执行</button></div>} {...extra} /></section></main>;
+      return <main className="page containers-page"><section className="card-section"><DataTable columns={columns} rows={rows} rowKey={(r) => r.id} searchText={(r) => r.name} searchPlaceholder="搜索测试" pageSize={3} caption="测试资源" filters={[{ key: 'state', label: '状态过滤', options: [{ value: 'active', label: '运行中' }, { value: 'stopped', label: '已停止' }], apply: (r, value) => r.group === value }]} onRowClick={(r) => log('row', r)} cardFooter={(r) => <div className="fixture-stats"><span>CPU 12% · 内存 1 GB · 网络 2 MB / 3 MB · IO 4 MB / 5 MB</span><select aria-label={'操作选择-' + r.id} className="input" onChange={() => log('select', r)}><option value="ps">ps</option><option value="logs">logs</option></select><button type="button" className="btn btn-secondary btn-xs" onClick={() => log('footer', r)}>执行</button></div>} {...extra} /></section></main>;
     }
     createRoot(document.getElementById('fixture')).render(<Fixture />);
   `, loader: 'tsx', resolveDir: fileURLToPath(new URL('.', import.meta.url)), sourcefile: 'data-table-fixture.tsx' },
@@ -100,19 +101,20 @@ process.env.PLAYWRIGHT_BROWSERS_PATH ??= fileURLToPath(new URL('../../.toolchain
 const { chromium } = await import(process.env.DOCKERMAN_PLAYWRIGHT_MODULE || new URL('../../.toolchain/browser-tool/node_modules/playwright/index.mjs', import.meta.url))
 const browser = await chromium.launch({ headless: true })
 try {
-  for (const width of [390, 395, 1440]) {
+  for (const width of [390, 395, 768, 780, 781, 1440]) {
     const page = await browser.newPage({ viewport: { width, height: 960 } }), errors = [], requests = []
     page.on('pageerror', (error) => errors.push(error.message))
     await page.route('**/*', (route) => { requests.push(route.request().url()); return route.abort() })
-    await page.setContent(`<style>${css}\n.fixture-stats { display: flex; align-items: center; gap: 6px; overflow-x: auto; white-space: nowrap; min-width: 0; max-width: 100%; } .fixture-stats > * { flex: 0 0 auto; } .fixture-stats .input { width: 85px; } .page { max-width: 1100px; margin-inline: auto; }</style><div id="fixture"></div>`)
+    await page.setContent(`<!doctype html><style>${css}\n.fixture-stats { display: flex; align-items: center; gap: 6px; overflow-x: auto; white-space: nowrap; min-width: 0; max-width: 100%; } .fixture-stats > * { flex: 0 0 auto; } .fixture-stats .input { width: 85px; } .page { max-width: 1100px; margin-inline: auto; }</style><div id="fixture"></div>`)
     await page.addScriptTag({ content: browserCode })
-    // 未显式指定布局时：≤700px 回落卡片，宽屏用表格。
-    if (width <= 700) {
+    // 未显式指定布局时：≤780px 回落卡片，宽屏用表格。
+    if (width <= 780) {
       await page.locator('article.data-card').first().waitFor()
       assert.equal(await page.locator('table').count(), 0, 'Narrow viewports fall back to cards')
     } else {
       await page.locator('table.data-table').waitFor()
       assert.equal(await page.locator('article.data-card').count(), 0, 'Wide viewports default to the table layout')
+      assert.equal(await page.locator('table.has-col-widths').count(), 1, 'First render measures columns even without saved widths')
       assert.deepEqual(await page.locator('tbody tr').evaluateAll((els) => els.map((el) => el.dataset.rowKey)), ['row/10:[x]', 'row2', 'row1'], 'Default table keeps the original order')
       assert.match(await page.locator('.table-count').textContent(), /共 7 条 · 原始顺序/)
     }
