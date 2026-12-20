@@ -59,3 +59,21 @@
   .host-entry-name .link-btn, .host-entry-label { max-width: 52vw; }
   .host-files-foot { padding: 9px 10px; }
 }
+
+.host-files-toolbar > *,
+.host-files-crumbs,
+.host-files-actions,
+.host-files-meta > *,
+.host-files-filter,
+.host-files-foot > * {
+  min-width: 0;
+  max-width: 100%;
+}
+
+.host-files-actions {
+  flex-wrap: wrap;
+}
+
+.host-files-foot span {
+  overflow-wrap: anywhere;
+}

@@ -176,3 +176,44 @@
   .container-sidebar { position: static; max-height: 260px; }
   .container-terminal { height: 55vh; }
 }
+
+.container-tool-bar > *,
+.container-sidebar,
+.container-tool-main,
+.terminal-quick {
+  min-width: 0;
+  max-width: 100%;
+}
+
+.container-filter {
+  flex: 0 1 150px;
+  min-width: min(150px, 100%);
+}
+
+.terminal-current {
+  flex: 1 1 160px;
+  min-width: 0;
+  max-width: 100%;
+  overflow-wrap: anywhere;
+}
+
+.container-sidebar-item > * {
+  min-width: 0;
+  max-width: 100%;
+}
+
+.container-sidebar-item .tag {
+  flex: 0 1 auto;
+  overflow-wrap: anywhere;
+}
+
+.file-actions {
+  flex-wrap: wrap;
+  min-width: 0;
+}
+
+.terminal-prompt {
+  min-width: 0;
+  max-width: 100%;
+  overflow-wrap: anywhere;
+}

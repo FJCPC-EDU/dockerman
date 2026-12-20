@@ -1586,8 +1586,8 @@ select.input {
 .data-table .cell-wrap {
   display: inline-block;
   white-space: normal;
-  overflow-wrap: break-word;
-  min-width: 180px;
+  overflow-wrap: anywhere;
+  min-width: 0;
   max-width: 420px;
 }
 
@@ -1617,9 +1617,17 @@ select.input {
 .data-table .cell-stack > .tag {
   display: inline-block;
   max-width: 200px;
-  white-space: nowrap;
+  white-space: normal;
+  overflow-wrap: anywhere;
   overflow: hidden;
   text-overflow: ellipsis;
+}
+
+.data-table td > .tag,
+.data-table .cell-inline > .tag {
+  max-width: 100%;
+  white-space: normal;
+  overflow-wrap: anywhere;
 }
 
 .data-table .image-update-line .cell-sub,
@@ -2177,6 +2185,15 @@ select.input {
 
 .log-head .btn:last-child {
   margin-left: auto;
+}
+
+.log-head > * {
+  min-width: 0;
+  max-width: 100%;
+}
+
+.log-head h4 {
+  overflow-wrap: anywhere;
 }
 
 .log-controls {
@@ -3189,5 +3206,68 @@ select.input {
 }
 
 .list-layout-table .table-scroll {
-  overflow-x: hidden;
+  /* Dense desktop tables may legitimately be wider than the work area. Let users scroll instead of clipping cells. */
+  overflow-x: auto;
+}
+
+/* Industrial layout guardrails: every flexible region may shrink or wrap; no content is allowed to paint over its neighbor. */
+.page-head > *,
+.head-actions,
+.op-grid,
+.row-actions,
+.card-section,
+.table-toolbar,
+.table-count,
+.callout,
+.stat-card,
+.spark-card,
+.dialog-header-actions,
+.modal-foot > *,
+.drawer-foot > * {
+  min-width: 0;
+  max-width: 100%;
+}
+
+.page-head > :first-child {
+  flex: 1 1 240px;
+}
+
+.head-actions,
+.op-grid,
+.row-actions {
+  overflow-wrap: anywhere;
+}
+
+.stat-label,
+.stat-hint,
+.spark-title,
+.spark-foot,
+.timeline-list li,
+.login-feature-list li {
+  overflow-wrap: anywhere;
+}
+
+.spark-title > * {
+  min-width: 0;
+}
+
+.spark-title > .spark-value {
+  text-align: right;
+}
+
+.update-progress > .callout p,
+.login-feature-list li > span,
+.host-files-meta > *,
+.mcp-section-title > *,
+.mcp-config-heading > div {
+  min-width: 0;
+}
+
+.modal-foot .btn,
+.drawer-foot .btn {
+  max-width: 100%;
+}
+
+.login-overview {
+  min-width: 0;
 }

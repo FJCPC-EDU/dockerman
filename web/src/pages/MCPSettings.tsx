@@ -38,6 +38,7 @@ export default function MCPSettings() {
     ? `[mcp_servers.dockerman]\ncommand = ${tomlString(command)}\nargs = []\n\n[mcp_servers.dockerman.env]\nDOCKERMAN_URL = ${tomlString(origin)}\nDOCKERMAN_USERNAME = ${tomlString(env.DOCKERMAN_USERNAME)}\nDOCKERMAN_PASSWORD = ${tomlString(env['DOCKERMAN_' + 'PASSWORD'])}`
     : JSON.stringify({ mcpServers: { dockerman: { command, args: [], env } } }, null, 2)
   const selectedTarget = configTargets.find((target) => target.id === configTarget)!
+  const toolList = Array.isArray(tools.data?.tools) ? tools.data.tools : []
 
   async function toggle(next: boolean) {
     setBusy(true)
@@ -81,7 +82,7 @@ export default function MCPSettings() {
     </section>
 
     <section className="card-section mcp-tools-card"><div className="mcp-section-title"><div><h2>工具与最小调用参数</h2><p>以下清单来自服务端 MCP manifest；示例对应 MCP <code>tools/call</code> 的 <code>name</code> 与 <code>arguments</code>。</p></div></div>
-      {tools.error ? <StateBlock kind="error" message={tools.error.message} onRetry={tools.reload} /> : tools.loading ? <StateBlock kind="loading" message="正在读取工具目录…" /> : <div className="mcp-tool-list">{tools.data?.tools.map((tool) => {
+      {tools.error ? <StateBlock kind="error" message={tools.error.message} onRetry={tools.reload} /> : tools.loading ? <StateBlock kind="loading" message="正在读取工具目录…" /> : toolList.length === 0 ? <StateBlock kind="empty" message="服务端尚未发布可用 MCP 工具" /> : <div className="mcp-tool-list">{toolList.map((tool) => {
         const example = JSON.stringify({ name: tool.name, arguments: tool.example }, null, 2)
         return <details className="mcp-tool-item" key={tool.name}><summary><code>{tool.name}</code><span>{tool.description}</span></summary><div className="mcp-tool-example"><pre><code>{example}</code></pre><button type="button" className="btn btn-secondary btn-xs" onClick={() => void copyText(example).then(() => notify(`已复制 ${tool.name} 示例`, 'success')).catch((e: unknown) => notify(e instanceof Error ? e.message : '复制失败', 'error'))}><Icon name="copy" size={14} />复制调用示例</button></div></details>
       })}</div>}
