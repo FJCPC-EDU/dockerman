@@ -155,6 +155,8 @@
   line-height: 1.5;
 }
 .compose-resource-pill strong { color: var(--text); font-weight: 600; }
+/* 内存使用量固定单行，不在数字和单位之间折行。 */
+.compose-memory-usage { white-space: nowrap; }
 
 .compose-resource-state { font-size: 13px; color: var(--muted); }
 

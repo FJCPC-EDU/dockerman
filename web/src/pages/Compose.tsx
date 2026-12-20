@@ -5,7 +5,7 @@ import {
   type FileView, type ProjectsResp, type Run, type RunIdResp,
   type SaveFileResp, type SystemResp, type ComposeUpdatesResp as ComposeUpdates,
 } from '../api'
-import { fmtBytes, fmtNum, fmtPercent, fmtTime, notify, shortImage, useInterval, useLoad } from '../lib'
+import { fmtMemBytes, fmtNum, fmtPercent, fmtTime, notify, shortImage, useInterval, useLoad } from '../lib'
 import './enhancements.css'
 import './compose-cards.css'
 import StatusTag from '../components/StatusTag'
@@ -341,7 +341,8 @@ export default function Compose() {
     const snapshot = resources[c.id]?.key === JSON.stringify([c.id, c.state]) ? resources[c.id] : null
     const sample = snapshot?.sample
     const stale = !!sample && (!!containerError || snapshot?.stale)
-    const unknown = sample && Object.entries(sample).some(([key, value]) => key !== 'available' && key !== 'error' && (typeof value !== 'number' || !Number.isFinite(value) || value < 0))
+    // 内存只展示使用量，限额不再显示；限额缺失不算“部分指标未知”。
+    const unknown = sample && Object.entries(sample).some(([key, value]) => key !== 'available' && key !== 'error' && key !== 'mem_limit' && (typeof value !== 'number' || !Number.isFinite(value) || value < 0))
     const state = containerError ? '归属暂不可用' : c.state !== 'running' ? '非运行中 · 暂不可用' : snapshot?.error ? `采样失败：${snapshot.error}` : !sample || snapshot?.stale ? '等待采样' : unknown ? '部分指标未知' : ''
     const ports = containerPortMappings(c.ports ?? [])
     const portLinks = new Map(containerPortLinks(c.ports ?? []).map((link) => [link.label, link.url]))
@@ -353,7 +354,7 @@ export default function Compose() {
         <div><dt>端口映射</dt><dd className="mono compose-port-list">{ports.length ? ports.map((port) => portLinks.has(port) ? <a key={port} className="port-link" href={portLinks.get(port)} target="_blank" rel="noreferrer">{port}</a> : <span key={port}>{port}</span>) : '—'}</dd></div>
         <div className="compose-resource-pair">
           <span className="compose-resource-pill" title="CPU 使用率，多核可超过 100%">CPU <strong>{fmtPercent(sample?.cpu_percent, 2)}</strong></span>
-          <span className="compose-resource-pill" title="内存用量 / 限额">内存 <strong>{fmtBytes(sample?.mem_bytes)} / {fmtBytes(sample?.mem_limit)}</strong></span>
+          <span className="compose-resource-pill" title="内存使用量">内存 <strong className="compose-memory-usage">{fmtMemBytes(sample?.mem_bytes)}</strong></span>
         </div>
         <div><dt>创建时间</dt><dd>{fmtTime(c.created)}</dd></div>
       </dl>

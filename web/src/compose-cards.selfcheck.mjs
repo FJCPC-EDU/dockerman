@@ -21,7 +21,7 @@ const CopyText = ({ value, display, className }) => React.createElement('span', 
 const LEAVES = new Set([DataTable, Modal, LogPanel, ConfirmDialog, Dummy])
 const project = (dir, name = dir) => ({ dir, path: `/fixtures/${dir}`, files: { mains: ['compose.yml'], overrides: ['override.yml'], selected: ['compose.yml'], profile: [], project: name }, running: 1, total: 1, services: 1, status: 'running', issue: '', last_op: '' })
 const row = (id, name, state = 'running', protectedContainer = false) => ({ id, short_id: id, name: id, image: 'fixture/image:stable', image_id: '', state, status: state, health: '', created: 1, project: name, service: id, ports: [], protected: protectedContainer })
-const stats = (cpu = 150) => ({ available: true, cpu_percent: cpu, mem_bytes: 1024, mem_limit: 4096, net_rx: 2000, net_tx: 3000, io_read: 4000, io_write: 5000 })
+const stats = (cpu = 150) => ({ available: true, cpu_percent: cpu, mem_bytes: Math.round(109.12 * 1024 ** 2), mem_limit: Math.round(31.13 * 1024 ** 3), net_rx: 2000, net_tx: 3000, io_read: 4000, io_write: 5000 })
 const children = (node) => React.Children.toArray(node?.props?.children), walk = (node) => !React.isValidElement(node) ? [] : [node, ...children(node).flatMap(walk)]
 const settle = async () => { for (let i = 0; i < 30; i++) await Promise.resolve() }
 function harness() {
@@ -154,7 +154,7 @@ assert.equal(module.composeResourceSnapshot({ ...exactRows[0], id: 'replacement'
 assert.equal(module.composeResourceSnapshot(exactRows[0], { sample: { ...stats(), available: false, cpu_percent: 0 }, error: '' }, 100).sample, null, 'Unavailable API placeholder zeros are ignored')
 assert.equal(module.composeResourceSnapshot(exactRows[0], { sample: { ...stats(), error: 'unavailable' }, error: '' }, 100).sample, null)
 const zero = module.composeResourceSnapshot(exactRows[0], { sample: { ...stats(0), net_rx: 0, mem_bytes: 0 }, error: '' }, 100)
-assert.equal(lib.fmtPercent(zero.sample.cpu_percent, 2), '0.00%'); assert.equal(lib.fmtBytes(zero.sample.mem_bytes), '0 MB')
+assert.equal(lib.fmtPercent(zero.sample.cpu_percent, 2), '0.00%'); assert.equal(lib.fmtMemBytes(zero.sample.mem_bytes), '0.00MB')
 for (const value of [null, NaN, -1, Infinity, '2', undefined]) {
   const sample = module.composeResourceSnapshot(exactRows[0], { sample: { ...stats(), cpu_percent: value, net_rx: value }, error: '' }, 100).sample
   assert.equal(lib.fmtPercent(sample.cpu_percent, 2), '未知'); assert.equal(lib.fmtBytes(sample.net_rx), '未知')
@@ -188,7 +188,11 @@ for (const branch of branches) {
   assert.equal(inside.filter((n) => n.type === 'details').length, 0, 'Container branches are not separately collapsible')
 }
 assert.match(h.markupRow('a1'), /150\.00%/); assert.match(h.markupRow('a2'), /150\.00%/); assert.doesNotMatch(h.markup(), /750\.00%/)
-assert.ok(h.markupRow('a1').includes(`${lib.fmtBytes(1024)} / ${lib.fmtBytes(4096)}`), 'Memory shows usage over limit')
+const usageRow = h.markupRow('a1')
+assert.equal(lib.fmtMemBytes(stats().mem_bytes), '109.12MB'); assert.equal(lib.fmtMemBytes(stats().mem_limit), '31.13GB')
+assert.ok(usageRow.includes(`内存 <strong class="compose-memory-usage">${lib.fmtMemBytes(stats().mem_bytes)}</strong>`), 'Memory shows the usage alone, as one two-decimal value')
+assert.ok(!usageRow.includes(lib.fmtMemBytes(stats().mem_limit)), 'The memory limit is not displayed')
+assert.doesNotMatch(usageRow, /内存[^<]*\//, 'Memory never shows a usage / limit pair')
 assert.match(h.markupRow('a1'), /title="CPU 使用率，多核可超过 100%"/)
 assert.match(h.markupRow('a1'), /fixture\/image:stable/); assert.match(h.markupRow('a1'), /fixture-port-mapping/); assert.ok(h.portCalls.includes(h.rows[0].ports), 'Compose reuses the container port helper')
 const portList = walk(h.branch('a1')).find((n) => n.props.className === 'mono compose-port-list')
@@ -205,6 +209,9 @@ await h.round(); assert.match(h.markupRow('a1'), /333\.00%/); assert.doesNotMatc
 assert.match(h.markupRow('a2'), /旧快照.*采样失败/); assert.match(h.markupRow('a2'), /150\.00%/); assert.doesNotMatch(h.markupRow('a3'), /旧快照/)
 await h.tick(3000); h.resolve({ ...stats(), cpu_percent: null }, (item) => item.path.includes('/a2/')); await h.flush(); await h.round()
 assert.match(h.markupRow('a2'), /CPU <strong>未知/); assert.match(h.markupRow('a2'), /部分指标未知/); assert.doesNotMatch(h.markupRow('a2'), /旧快照/)
+await h.tick(3000); h.resolve({ ...stats(), mem_limit: null }, (item) => item.path.includes('/a2/')); await h.flush(); await h.round()
+assert.ok(h.markupRow('a2').includes('内存 <strong class="compose-memory-usage">109.12MB</strong>'), 'A missing limit leaves the usage untouched')
+assert.doesNotMatch(h.markupRow('a2'), /部分指标未知/, 'A hidden limit is not reported as an unknown metric')
 
 for (const p of h.projects) {
   const heading = walk(h.card(p)).find((n) => n.props.className === 'compose-project-title')
