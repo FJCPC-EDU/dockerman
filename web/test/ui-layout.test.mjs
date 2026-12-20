@@ -36,6 +36,15 @@ test('mobile data cards remove table-only minimum widths', () => {
   assert.match(css, /\.data-card-field dd\s*>\s*\*\s*\{[\s\S]*?max-width:\s*100%/)
 })
 
+test('narrow cards wrap action buttons without clipping the first action', () => {
+  const actions = rule(source('components/data-table.css'), '.data-card-actions .row-actions')
+  assert.match(actions, /flex-wrap:\s*wrap/)
+  assert.match(actions, /justify-content:\s*flex-start/)
+  assert.doesNotMatch(actions, /width:\s*max-content/)
+  const containers = source('pages/containers.css')
+  assert.doesNotMatch(containers, /\.containers-page\s+\.container-actions\s*\{[^}]*flex-wrap:\s*nowrap/)
+})
+
 test('compose resource details wrap long values inside cards', () => {
   const css = source('pages/compose-cards.css')
   const title = rule(css, '.compose-project-title > strong')
